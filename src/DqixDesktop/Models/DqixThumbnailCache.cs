@@ -28,10 +28,10 @@ public sealed class DqixThumbnailLookup
     public string UnavailableReason;
 }
 
-// Cache-local bitmap copy and display-centering helpers. Resizing itself uses the existing
-// shared DqixThumbnailImage.Fit in DqixTextureViewer.cs; display images are derived from one
-// canonical 256x256 master and are never written back to disk. Every method returns a fresh
-// Bitmap that the caller owns; the cache keeps its own private copies.
+// Cache-local bitmap copy and display helpers. Display images use the limiting-axis uniform
+// nearest fit and are derived from one canonical 256x256 master; they are never written back
+// to disk. Every method returns a fresh Bitmap that the caller owns; the cache keeps its own
+// private copies.
 internal static class DqixThumbnailBitmapTools
 {
     public const int BackgroundR = 28, BackgroundG = 32, BackgroundB = 42;
@@ -81,39 +81,59 @@ internal static class DqixThumbnailBitmapTools
         }
     }
 
-    // Fit the master through the existing DqixThumbnailImage.Fit (premultiplied area
-    // average), then centre the result on an exact width x height canvas filled with the
-    // canonical background so display lookups get the requested tile size while preserving
-    // the master aspect ratio.
+    // Fit the 256x256 master with one uniform scale from the occupied bounding box's limiting
+    // axis, clamp so the occupied box fits both axes, centre the scaled master canvas on the
+    // exact requested canvas over the canonical background, and copy with nearest-neighbour
+    // pixels. This keeps release framing and avoids the edge halo of area averaging or bicubic.
     public static Bitmap FitDisplay(Bitmap source, int width, int height)
     {
         if (source == null) throw new ArgumentNullException("source");
         if (width < 1 || height < 1 || width > 256 || height > 256) throw new ArgumentOutOfRangeException("height", "Thumbnail display size must be 1..256.");
         if (source.Width == width && source.Height == height) return CloneArgb(source);
-        using (Bitmap fitted = DqixThumbnailImage.Fit(source, width, height))
+        int sourceWidth = source.Width, sourceHeight = source.Height;
+        int minX = sourceWidth, minY = sourceHeight, maxX = -1, maxY = -1;
+        BitmapData bits = source.LockBits(new Rectangle(0, 0, sourceWidth, sourceHeight), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
         {
-            if (fitted == null) throw new InvalidOperationException("Thumbnail fit returned no image.");
-            if (fitted.Width == width && fitted.Height == height) return CloneArgb(fitted);
-            Bitmap output = new Bitmap(width, height, PixelFormat.Format32bppArgb);
-            try
+            int[] pixels = new int[sourceWidth * sourceHeight];
+            for (int y = 0; y < sourceHeight; y++)
+                Marshal.Copy(IntPtr.Add(bits.Scan0, y * bits.Stride), pixels, y * sourceWidth, sourceWidth);
+            int background = Color.FromArgb(255, BackgroundR, BackgroundG, BackgroundB).ToArgb() & 0x00FFFFFF;
+            for (int y = 0; y < sourceHeight; y++)
             {
-                using (Graphics graphics = Graphics.FromImage(output))
+                int row = y * sourceWidth;
+                for (int x = 0; x < sourceWidth; x++)
                 {
-                    graphics.Clear(Color.FromArgb(255, BackgroundR, BackgroundG, BackgroundB));
-                    graphics.CompositingMode = CompositingMode.SourceOver;
-                    graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
-                    graphics.PixelOffsetMode = PixelOffsetMode.Half;
-                    int x = (width - fitted.Width) / 2, y = (height - fitted.Height) / 2;
-                    graphics.DrawImage(fitted, new Rectangle(x, y, fitted.Width, fitted.Height), 0, 0, fitted.Width, fitted.Height, GraphicsUnit.Pixel);
+                    if ((pixels[row + x] & 0x00FFFFFF) == background) continue;
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
                 }
-                return output;
-            }
-            catch (Exception)
-            {
-                output.Dispose();
-                throw;
             }
         }
+        finally { source.UnlockBits(bits); }
+
+        Bitmap target = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        using (Graphics graphics = Graphics.FromImage(target))
+        {
+            graphics.Clear(Color.FromArgb(255, BackgroundR, BackgroundG, BackgroundB));
+            if (maxX < minX || maxY < minY) return target;
+            int boxWidth = maxX - minX + 1, boxHeight = maxY - minY + 1;
+            double scale = boxWidth > boxHeight ? width / (double)sourceWidth : height / (double)sourceHeight;
+            scale = Math.Min(scale, Math.Min(width / (double)boxWidth, height / (double)boxHeight));
+            int drawWidth = Math.Max(1, (int)Math.Round(sourceWidth * scale));
+            int drawHeight = Math.Max(1, (int)Math.Round(sourceHeight * scale));
+            int drawX = (int)Math.Round((width - drawWidth) / 2.0);
+            int drawY = (int)Math.Round((height - drawHeight) / 2.0);
+            graphics.CompositingMode = CompositingMode.SourceCopy;
+            graphics.CompositingQuality = CompositingQuality.HighSpeed;
+            graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+            graphics.PixelOffsetMode = PixelOffsetMode.Half;
+            graphics.SmoothingMode = SmoothingMode.None;
+            graphics.DrawImage(source, new Rectangle(drawX, drawY, drawWidth, drawHeight), 0, 0, sourceWidth, sourceHeight, GraphicsUnit.Pixel);
+        }
+        return target;
     }
 }
 

@@ -301,6 +301,47 @@ try{
     $sub.Dispose()
     Close-Sched $o
 
+    # --- Display fit: release framing, aspect preservation and no edge halo ---
+    $fitDisplay=[DqixThumbnailCache].Assembly.GetType('DqixThumbnailBitmapTools').GetMethod('FitDisplay',[Reflection.BindingFlags]'Public,NonPublic,Static')
+    if($fitDisplay -eq $null){ throw 'DqixThumbnailBitmapTools.FitDisplay was not found.' }
+    function New-FitMaster([int]$X,[int]$Y,[int]$W,[int]$H){
+        $bmp=[Drawing.Bitmap]::new(256,256,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+        $g=[Drawing.Graphics]::FromImage($bmp)
+        $g.Clear([Drawing.Color]::FromArgb(255,28,32,42))
+        $brush=[Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(255,220,80,60))
+        try{ $g.FillRectangle($brush,$X,$Y,$W,$H) } finally { $brush.Dispose();$g.Dispose() }
+        return $bmp
+    }
+    function Measure-Fit([Drawing.Bitmap]$Bmp){
+        $minX=$Bmp.Width;$minY=$Bmp.Height;$maxX=-1;$maxY=-1;$n=0;$blend=0
+        for($y=0;$y -lt $Bmp.Height;$y++){
+            for($x=0;$x -lt $Bmp.Width;$x++){
+                $c=$Bmp.GetPixel($x,$y)
+                if($c.R -eq 28 -and $c.G -eq 32 -and $c.B -eq 42){ continue }
+                $n++; if($c.R -ne 220 -or $c.G -ne 80 -or $c.B -ne 60){ $blend++ }
+                if($x -lt $minX){$minX=$x}; if($x -gt $maxX){$maxX=$x}
+                if($y -lt $minY){$minY=$y}; if($y -gt $maxY){$maxY=$y}
+            }
+        }
+        return [pscustomobject]@{ Count=$n; Blend=$blend; MinX=$minX; MinY=$minY; MaxX=$maxX; MaxY=$maxY; W=($maxX-$minX+1); H=($maxY-$minY+1) }
+    }
+    $tallMaster=New-FitMaster 100 18 56 220
+    $wideMaster=New-FitMaster 14 98 228 60
+    try{
+        $tallOut=[Drawing.Bitmap]$fitDisplay.Invoke($null,@($tallMaster,102,94))
+        $wideOut=[Drawing.Bitmap]$fitDisplay.Invoke($null,@($wideMaster,102,94))
+        try{
+            $tm=Measure-Fit $tallOut
+            $wm=Measure-Fit $wideOut
+            $tallAspect=[Math]::Abs(($tm.W/[double]$tm.H) - (56.0/220.0))
+            Assert 'Real cache fit keeps a height-limited master aspect ratio with hard nearest edges' ($tallOut.Width -eq 102 -and $tallOut.Height -eq 94 -and $tm.Blend -eq 0 -and $tm.Count -eq ($tm.W*$tm.H) -and $tm.H -ge 79 -and $tm.H -le 82 -and $tallAspect -lt 0.02)
+            $wideAspect=[Math]::Abs(($wm.W/[double]$wm.H) - (228.0/60.0))
+            Assert 'Real cache fit fills the release width axis for a width-limited master instead of shrinking to fit height' ($wm.Blend -eq 0 -and $wm.Count -eq ($wm.W*$wm.H) -and $wm.W -ge 89 -and $wm.W -le 92 -and $wm.H -ge 23 -and $wm.H -le 25 -and $wideAspect -lt 0.25)
+            $tcx=($tm.MinX+$tm.MaxX)/2.0;$tcy=($tm.MinY+$tm.MaxY)/2.0;$wcx=($wm.MinX+$wm.MaxX)/2.0;$wcy=($wm.MinY+$wm.MaxY)/2.0
+            Assert 'Real cache fit centres the model at the requested size on the canonical background' ([Math]::Abs($tcx-51) -le 1 -and [Math]::Abs($tcy-47) -le 1 -and [Math]::Abs($wcx-51) -le 1 -and [Math]::Abs($wcy-47) -le 1 -and $tallOut.GetPixel(0,0).ToArgb() -eq [Drawing.Color]::FromArgb(255,28,32,42).ToArgb() -and $wideOut.GetPixel(0,0).ToArgb() -eq [Drawing.Color]::FromArgb(255,28,32,42).ToArgb())
+        } finally { $tallOut.Dispose();$wideOut.Dispose() }
+    } finally { $tallMaster.Dispose();$wideMaster.Dispose() }
+
     # --- Cancellation: queued, shared in-flight, and no failure sentinel ---
     [SchedProbeGenerator]::Reset()
     $o=New-Sched 'cancel' 1
