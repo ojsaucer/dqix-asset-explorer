@@ -20,7 +20,7 @@ function Protect($p,$expected=''){
 $sourcePath=Join-Path $Workspace 'src\DqixDesktop\Models\DqixModelGeometry.cs'
 $startupPath=Join-Path $Workspace 'src\DqixDesktop\DqixViewerStartup.cs'
 foreach($p in @($sourcePath,$startupPath,$PriorTransitions,(Join-Path $CensusDirectory 'model-results.csv'),(Join-Path $CensusDirectory 'contexts.csv'))){Protect $p}
-foreach($name in @('DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixExportRules.cs','DqixModelPreview.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixAllFilesBrowser.cs','Start-DqixTextureViewer.ps1')){ $hit = @(Get-ChildItem -LiteralPath (Join-Path $Workspace 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -First 1); if ($hit.Count -gt 0) { Protect $hit[0].FullName } else { Protect (Join-Path $Workspace ('scripts\' + $name)) } }
+foreach($name in @('DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixExportRules.cs','DqixModelPreview.cs','DqixThumbnailIdentity.cs','DqixThumbnailGenerator.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixAllFilesBrowser.cs','Start-DqixTextureViewer.ps1')){ $hit = @(Get-ChildItem -LiteralPath (Join-Path $Workspace 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -First 1); if ($hit.Count -gt 0) { Protect $hit[0].FullName } else { Protect (Join-Path $Workspace ('scripts\' + $name)) } }
 $source=[IO.File]::ReadAllText($sourcePath)
 $startup=[IO.File]::ReadAllText($startupPath)
 $start=$startup.IndexOf('    public static void NoLinks(string path)')

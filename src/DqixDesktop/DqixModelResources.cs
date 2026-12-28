@@ -2059,6 +2059,20 @@ public sealed class DqixModelResources
 
     // Export binding from an already admitted preview context: exact admitted rows first, then the same
     // game-rule fallback, so the GUI export uses the identical production bindings the preview showed.
+    // Phase 6 native thumbnail generator: read-only verification accessors. They reuse the
+    // exact VerifyNative / ReadAnimationMember hash and wrapper rules without changing cache policy.
+    public byte[] VerifiedNativeBytes(DqixModelContext context, CancellationToken token)
+    {
+        return VerifyNative(context, token);
+    }
+    public byte[] VerifiedAnimationMemberBytes(DqixAnimationMember member, CancellationToken token)
+    {
+        if (member == null) throw new ArgumentNullException("member");
+        byte[] bytes = ReadAnimationMember(member, token);
+        Check(member.Bytes <= 0 || bytes.LongLength == member.Bytes, "Animation member byte length differs from its source context: " + member.Name);
+        Check(HashText(member.SHA256) && Same(HashBytes(bytes), member.SHA256), "Animation member SHA-256 differs from its source context: " + member.Name);
+        return bytes;
+    }
     public List<DqixModelExportTexture> ResolveExportBindings(DqixModelContext context, CancellationToken token)
     {
         if (context == null) throw new ArgumentNullException("context");
@@ -2123,6 +2137,31 @@ public sealed class DqixModelResources
     const int BindingListCacheLimit = 64;
     const int DecodedPixelsCacheLimit = 256;
     const long DecodedPixelsMaxBytes = 64L * 1024L * 1024L;
+    // Cached bindings must behave like fresh resolutions: callers own their Addressing and the
+    // material animation (DqixModelSkin.ApplyMaterialAnimation) mutates it in place. Copy it both
+    // into and out of the shared cache so one caller's animated UV transform cannot leak into the
+    // next caller's static addressing.
+    static Addressing CopyAddressing(Addressing source)
+    {
+        if (source == null) return null;
+        return new Addressing
+        {
+            Parameters = source.Parameters, Mask = source.Mask,
+            DiffuseAmbient = source.DiffuseAmbient, SpecularEmission = source.SpecularEmission, PolygonAttr = source.PolygonAttr,
+            Offset = source.Offset, Width = source.Width, Height = source.Height,
+            FlatColor = source.FlatColor, FlatR = source.FlatR, FlatG = source.FlatG, FlatB = source.FlatB,
+            Block = source.Block, ModelInBlock = source.ModelInBlock, Material = source.Material,
+            MaterialName = source.MaterialName, ModelName = source.ModelName,
+            ConverterMaterialName = source.ConverterMaterialName, ConverterModelName = source.ConverterModelName,
+            UnsupportedReason = source.UnsupportedReason,
+            MaterialNameBytes = source.MaterialNameBytes == null ? null : (byte[])source.MaterialNameBytes.Clone(),
+            ModelNameBytes = source.ModelNameBytes == null ? null : (byte[])source.ModelNameBytes.Clone(),
+            CallbackType = source.CallbackType, Flags = source.Flags,
+            ScaleX = source.ScaleX, ScaleY = source.ScaleY, TranslateX = source.TranslateX, TranslateY = source.TranslateY,
+            UMultiplier = source.UMultiplier, VMultiplier = source.VMultiplier, UOffset = source.UOffset, VOffset = source.VOffset,
+            TransformResolved = source.TransformResolved
+        };
+    }
     private List<Binding> ResolveBindings(DqixModelContext context, byte[] native, string copy, Dictionary<string, string> paletteHashes, CancellationToken token)
     {
         string bindingKey = workspace + "|" + context.Id + "|" + context.SourceSHA256 + "|" + context.NativeSHA256 + "|" +
@@ -2172,7 +2211,7 @@ public sealed class DqixModelResources
                         Alpha = snapshot.Alpha, FlatColor = snapshot.FlatColor, DoubleSided = snapshot.DoubleSided, NativeTexture = snapshot.NativeTexture,
                         TextureOrigin = snapshot.TextureOrigin, TextureContentHash = snapshot.TextureContentHash,
                         FlatR = snapshot.FlatR, FlatG = snapshot.FlatG, FlatB = snapshot.FlatB, NativeAlpha = snapshot.NativeAlpha,
-                        Address = snapshot.Address, Pixels = pixels
+                        Address = CopyAddressing(snapshot.Address), Pixels = pixels
                     });
                 }
                 entry.LastUseUtc = DateTime.UtcNow;
@@ -2226,7 +2265,7 @@ public sealed class DqixModelResources
                     FlatColor = binding.FlatColor, DoubleSided = binding.DoubleSided, NativeTexture = binding.NativeTexture,
                     TextureOrigin = binding.TextureOrigin, TextureContentHash = binding.TextureContentHash,
                     FlatR = binding.FlatR, FlatG = binding.FlatG, FlatB = binding.FlatB, NativeAlpha = binding.NativeAlpha,
-                    Address = binding.Address, PixelKey = pixelKey
+                    Address = CopyAddressing(binding.Address), PixelKey = pixelKey
                 });
             }
             if (bindingListCache.Count >= BindingListCacheLimit && !bindingListCache.ContainsKey(bindingKey))
@@ -8681,6 +8720,10 @@ public sealed class DqixNsbcaAnimation
 {
     public string Source, Name;
     public int Frames, DeclaredTracks, UnknownHeader;
+    // Mirrors apicula's CurveInfo check (start_frame < end_frame): one invalid sampled curve
+    // makes the converter drop the whole animation, so the clip list must drop it too.
+    public bool ConverterRejected;
+    public string ConverterRejectReason = "";
     public readonly List<DqixNsbcaTrack> Tracks = new List<DqixNsbcaTrack>();
     public readonly List<float[]> PivotMatrices = new List<float[]>();
     public readonly List<float[]> BasisMatrices = new List<float[]>();
@@ -8890,9 +8933,9 @@ public static class DqixNsbca
         track.ConstantScale = (flags & 0x0800) != 0 && (flags & 0x1000) != 0 && (flags & 0x2000) != 0;
         if (track.HasTranslation)
         {
-            track.TranslationX = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x08) != 0, false, "translation X");
-            track.TranslationY = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x10) != 0, false, "translation Y");
-            track.TranslationZ = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x20) != 0, false, "translation Z");
+            track.TranslationX = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x08) != 0, false, "translation X", animation);
+            track.TranslationY = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x10) != 0, false, "translation Y", animation);
+            track.TranslationZ = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x20) != 0, false, "translation Z", animation);
             if (track.TranslationX == null || track.TranslationY == null || track.TranslationZ == null) track.HasTranslation = false;
         }
         if (track.HasRotation)
@@ -8911,14 +8954,14 @@ public static class DqixNsbca
         }
         if (track.HasScale)
         {
-            track.ScaleX = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x0800) != 0, true, "scale X");
-            track.ScaleY = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x1000) != 0, true, "scale Y");
-            track.ScaleZ = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x2000) != 0, true, "scale Z");
+            track.ScaleX = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x0800) != 0, true, "scale X", animation);
+            track.ScaleY = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x1000) != 0, true, "scale Y", animation);
+            track.ScaleZ = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x2000) != 0, true, "scale Z", animation);
             if (track.ScaleX == null || track.ScaleY == null || track.ScaleZ == null) track.HasScale = false;
         }
         return track;
     }
-    static double[] Axis(byte[] b, int start, int size, int anim, ref int cursor, int frames, bool constant, bool scale, string what)
+    static double[] Axis(byte[] b, int start, int size, int anim, ref int cursor, int frames, bool constant, bool scale, string what, DqixNsbcaAnimation animation)
     {
         if (constant)
         {
@@ -8932,7 +8975,15 @@ public static class DqixNsbca
         int end = (frameInfo >> 16) & 0xFFF;
         int width = (frameInfo >> 28) & 3;
         int rate = 1 << ((frameInfo >> 30) & 3);
-        if (begin >= end) return null;
+        if (begin >= end)
+        {
+            if (animation != null && !animation.ConverterRejected)
+            {
+                animation.ConverterRejected = true;
+                animation.ConverterRejectReason = "sampled " + what + " curve has start_frame " + begin + " >= end_frame " + end + " (apicula rejects the animation)";
+            }
+            return null;
+        }
         Need(end <= frames, "BCA0: " + what + " curve range " + begin + ".." + end + " leaves " + frames + " frames.");
         int count = (end - begin + rate - 1) / rate;
         int sampleBytes = scale ? (width == 0 ? 8 : 4) : (width == 0 ? 4 : 2);
@@ -8956,7 +9007,15 @@ public static class DqixNsbca
         int begin = frameInfo & 0xFFFF;
         int end = (frameInfo >> 16) & 0xFFF;
         int rate = 1 << ((frameInfo >> 30) & 3);
-        if (begin >= end) { indices = null; pivot = null; return; }
+        if (begin >= end)
+        {
+            if (!animation.ConverterRejected)
+            {
+                animation.ConverterRejected = true;
+                animation.ConverterRejectReason = "sampled rotation curve has start_frame " + begin + " >= end_frame " + end + " (apicula rejects the animation)";
+            }
+            indices = null; pivot = null; return;
+        }
         Need(end <= animation.Frames, "BCA0: rotation curve range " + begin + ".." + end + " leaves " + animation.Frames + " frames.");
         int count = (end - begin + rate - 1) / rate;
         Range(b, start, size, anim, offset, count * 2, "rotation");
@@ -9181,6 +9240,89 @@ public static class DqixModelPoseBuilder
         SkinShapes(model, pose, world);
         return pose;
     }
+    // Fractional-frame overload used by the native thumbnail generator: the converter path samples
+    // DAE joint matrices with smooth row-scaled decomposition and shortest-arc slerp (DqixModelSkin),
+    // so the native pose uses the exact same interpolation between NSBCA frames.
+    public static DqixModelPose Build(DqixNsbmdModel model, DqixNsbcaAnimation animation, double frame)
+    {
+        Need(model != null, "A parsed model is required for a pose.");
+        Need(animation != null, "A parsed clip is required for a pose.");
+        Need(model.Nodes.Count > 0, "Model \"" + model.ModelName + "\" has no bones to pose.");
+        int frames = animation.Frames < 1 ? 1 : animation.Frames;
+        double at = frame;
+        if (double.IsNaN(at) || double.IsInfinity(at) || at < 0) at = 0;
+        if (at > frames - 1) at = frames - 1;
+        int k = (int)Math.Floor(at);
+        if (k < 0) k = 0;
+        if (k > frames - 1) k = frames - 1;
+        double u = at - k;
+        if (k >= frames - 1 || !(u > 0)) u = 0;
+        int k1 = u > 0 ? k + 1 : k;
+        DqixModelPose pose = new DqixModelPose();
+        pose.ModelName = model.ModelName; pose.ClipName = animation.Name; pose.Source = animation.Source;
+        pose.Frame = k; pose.Frames = frames;
+        DqixNsbcaTrack[] tracks = new DqixNsbcaTrack[model.Nodes.Count];
+        foreach (DqixNsbcaTrack track in animation.Tracks)
+        {
+            if (track.Target >= 0 && track.Target < tracks.Length)
+            {
+                if (tracks[track.Target] == null) { tracks[track.Target] = track; pose.AppliedTracks++; }
+            }
+            else pose.UnboundTracks++;
+        }
+        int count = model.Nodes.Count;
+        Matrix3D[] nodeWorld = new Matrix3D[count];
+        for (int i = 0; i < count; i++)
+        {
+            DqixNsbmdNode node = model.Nodes[i];
+            Need(node.Index == i, "Node " + i + " reports index " + node.Index + "; the pose needs the file's own node order.");
+            DqixNsbcaTrack track = tracks[i];
+            if (track != null) track.TargetName = node.Name;
+            Matrix3D local = NodeLocalMatrix(node, track, animation, k);
+            if (u > 0)
+                local = DqixModelSkin.InterpolateSmooth(local, NodeLocalMatrix(node, track, animation, k1), u);
+            if (node.Parent >= 0 && node.Parent < count && node.Parent < i) local.Append(nodeWorld[node.Parent]);
+            nodeWorld[i] = local;
+            pose.NodeNames.Add(node.Name);
+            pose.Parents.Add(node.Parent);
+            pose.Positions.Add(new float[] { (float)local.OffsetX, (float)local.OffsetY, (float)local.OffsetZ });
+        }
+        double[][] world = new double[count][];
+        for (int i = 0; i < count; i++) world[i] = WorldFromMatrix(nodeWorld[i]);
+        SkinShapes(model, pose, world);
+        return pose;
+    }
+    static Matrix3D NodeLocalMatrix(DqixNsbmdNode node, DqixNsbcaTrack track, DqixNsbcaAnimation animation, int at)
+    {
+        double[] rotation = Rest(node);
+        double[] scale = new double[] { node.Scale[0], node.Scale[1], node.Scale[2] };
+        double[] position = new double[] { node.Translation[0], node.Translation[1], node.Translation[2] };
+        if (track != null)
+        {
+            if (track.HasTranslation && track.TranslationX != null && at < track.TranslationX.Length)
+                position = new double[] { track.TranslationX[at], track.TranslationY[at], track.TranslationZ[at] };
+            if (track.HasRotation && animation != null)
+            {
+                float[] matrix = animation.RotationAt(at, track.Index);
+                if (matrix != null) { rotation = new double[9]; for (int q = 0; q < 9; q++) rotation[q] = matrix[q]; }
+            }
+            if (track.HasScale && track.ScaleX != null && at < track.ScaleX.Length)
+                scale = new double[] { track.ScaleX[at], track.ScaleY[at], track.ScaleZ[at] };
+        }
+        double l0 = rotation[0] * scale[0], l1 = rotation[1] * scale[1], l2 = rotation[2] * scale[2];
+        double l3 = rotation[3] * scale[0], l4 = rotation[4] * scale[1], l5 = rotation[5] * scale[2];
+        double l6 = rotation[6] * scale[0], l7 = rotation[7] * scale[1], l8 = rotation[8] * scale[2];
+        // Row-vector WPF matrix matching DqixModelGeometry.Matrix (rows are the transposed linear block).
+        return new Matrix3D(l0, l3, l6, 0, l1, l4, l7, 0, l2, l5, l8, 0, position[0], position[1], position[2], 1);
+    }
+    static double[] WorldFromMatrix(Matrix3D m)
+    {
+        return new double[]
+        {
+            m.M11, m.M21, m.M31, m.M12, m.M22, m.M32, m.M13, m.M23, m.M33,
+            m.OffsetX, m.OffsetY, m.OffsetZ
+        };
+    }
     // The skinning equation the render script describes. A single-bone mesh is drawn with that
     // bone's world matrix (its vertices are stored in bone space); a blended mesh is the weighted
     // sum of each bone's world matrix times that bone's inverse bind matrix (column-major 3x4).
@@ -9197,14 +9339,30 @@ public static class DqixModelPoseBuilder
             if (matrix == null) continue;
             DqixModelPoseShape posed = new DqixModelPoseShape();
             posed.ShapeIndex = shape.Index; posed.Name = shape.Name; posed.Skin = skin.Describe();
-            foreach (float[] position in shape.Positions)
+            // Match the converter/OBJ preview geometry exactly: per-vertex restored matrix slots
+            // and GPU scale are applied after the skin expression (see export vertices).
+            var matrixCache = new Dictionary<int, double[]> { { -1, matrix } };
+            for (int v = 0; v < shape.Positions.Count; v++)
             {
+                int slot = v < shape.VertexSlots.Count ? shape.VertexSlots[v] : -1;
+                double[] vertexMatrix;
+                if (!matrixCache.TryGetValue(slot, out vertexMatrix))
+                {
+                    DqixSkinExpression restored = null;
+                    if (slot >= 0 && !shape.Restored.TryGetValue(slot, out restored)) restored = null;
+                    vertexMatrix = restored != null ? DqixNsbmdExport.EvaluatePreviewSkin(model, restored, world) : null;
+                    if (vertexMatrix == null) vertexMatrix = matrix;
+                    matrixCache[slot] = vertexMatrix;
+                }
+                float[] scale = v < shape.VertexScales.Count ? shape.VertexScales[v] : null;
+                double[] m = DqixNsbmdExport.ScalePreviewMatrix(vertexMatrix, scale);
+                float[] position = shape.Positions[v];
                 double x = position[0], y = position[1], z = position[2];
                 posed.Positions.Add(new float[]
                 {
-                    (float)(matrix[0] * x + matrix[1] * y + matrix[2] * z + matrix[9]),
-                    (float)(matrix[3] * x + matrix[4] * y + matrix[5] * z + matrix[10]),
-                    (float)(matrix[6] * x + matrix[7] * y + matrix[8] * z + matrix[11])
+                    (float)(m[0] * x + m[1] * y + m[2] * z + m[9]),
+                    (float)(m[3] * x + m[4] * y + m[5] * z + m[10]),
+                    (float)(m[6] * x + m[7] * y + m[8] * z + m[11])
                 });
             }
             posed.Triangles.AddRange(shape.Triangles);
@@ -9213,9 +9371,11 @@ public static class DqixModelPoseBuilder
             pose.PosedTriangles += posed.Triangles.Count / 3;
         }
     }
+    // Preview geometry contract: a render-script scale (x32) scales the linear 3x3 block
+    // while the node hierarchy translation stays in node units (EvaluatePreviewSkin).
     static double[] SkinMatrix(DqixNsbmdModel model, DqixNsbmdSkin skin, double[][] world)
     {
-        return skin.Expression == null ? null : skin.Expression.Evaluate(model, world);
+        return skin.Expression == null ? null : DqixNsbmdExport.EvaluatePreviewSkin(model, skin.Expression, world);
     }
     // One frame's motion against frame 0: what an export of that frame actually shows. The clip-wide
     // maximum is a different question, and reading it here made a frame-0 export claim motion it does

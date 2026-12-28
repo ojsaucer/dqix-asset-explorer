@@ -3431,72 +3431,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         };
     }
 
-    private static Dictionary<int, DqixModelTexture> ThumbnailTextures(DqixModelMesh mesh, CancellationToken token)
-    {
-        Dictionary<int, DqixModelTexture> textures = new Dictionary<int, DqixModelTexture>();
-        Dictionary<string, DqixModelTexture> texturesByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);
-        if (mesh == null || mesh.Parts == null) return textures;
-        foreach (var part in mesh.Parts)
-        {
-            token.ThrowIfCancellationRequested();
-            if (part == null || !part.HasTextureCoordinates || part.TexturePath == null) continue;
-            try
-            {
-                string textureKey = part.TexturePath + "\n" + (part.TextureSHA256 ?? "");
-                DqixModelTexture decoded;
-                if (!texturesByPath.TryGetValue(textureKey, out decoded))
-                {
-                    if (!String.IsNullOrEmpty(part.TextureSHA256) &&
-                        !String.Equals(DqixModelResources.Hash(part.TexturePath, token), part.TextureSHA256, StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    decoded = DqixModelTexture.FromFile(part.TexturePath);
-                    decoded.ApplyAddressing(part);
-                    texturesByPath[textureKey] = decoded;
-                }
-                textures[part.MaterialIndex] = decoded;
-            }
-            catch (Exception) { }
-        }
-        return textures;
-    }
-
-    private static bool HasThumbnailMaterialAnimation(DqixModelMesh mesh)
-    {
-        return mesh != null && ((mesh.MaterialTracks != null && mesh.MaterialTracks.Count > 0) ||
-            (mesh.PatternClips != null && mesh.PatternClips.Count > 0));
-    }
-
-    // Applies the selected clip frame's skeletal pose (when the scene is poseable) and its native
-    // material/pattern frame (BTA0/BMA0 UV SRT + colour/alpha, BTP0 pattern). An unposeable scene
-    // keeps its loaded geometry while the clip's material frame still follows the timeline.
-    private static void ApplyThumbnailClipFrame(DqixModelMesh mesh, int clipIndex, double seconds)
-    {
-        if (mesh == null) return;
-        if (DqixModelSkin.Supported(mesh)) DqixModelSkin.Pose(mesh, clipIndex, seconds, true);
-        if (HasThumbnailMaterialAnimation(mesh))
-        {
-            int materialFrame = clipIndex >= 0 && clipIndex < mesh.Clips.Count
-                ? DqixModelSkin.ClipMaterialFrame(mesh.Clips[clipIndex], seconds)
-                : 0;
-            DqixModelSkin.ApplyMaterialAnimation(mesh, materialFrame);
-        }
-        else DqixModelSkin.RestoreMaterialBase(mesh);
-    }
-
-    private static DqixModelFrame RenderThumbnailFrame(DqixModelMesh mesh, int maxWidth, int maxHeight,
-        DqixModelRasterOptions options, CancellationToken token)
-    {
-        DqixModelCamera camera = DqixModelThumbnailFraming.Frame(mesh,
-            DqixModelThumbnailRecipe.CanonicalYaw, DqixModelThumbnailRecipe.CanonicalPitch, maxWidth, maxHeight);
-        Dictionary<int, DqixModelTexture> textures = ThumbnailTextures(mesh, token);
-        DqixModelFrame frame = new DqixModelFrame(maxWidth, maxHeight,
-            options.BackgroundR, options.BackgroundG, options.BackgroundB);
-        DqixModelRasterizer.Render(frame, camera, mesh.Parts,
-            delegate(DqixModelPart part) { DqixModelTexture found; return textures.TryGetValue(part.MaterialIndex, out found) ? found : null; },
-            options, token);
-        return frame;
-    }
-
+    // Pose selection and rendering moved to DqixThumbnailGenerator (Phase 2); this legacy path
+    // keeps its cache and revalidates pixels through the same shared pose rule.
     private Bitmap RenderModelThumbnailCore(DqixModelContext context, int maxWidth, int maxHeight, int generation, bool pageBound, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

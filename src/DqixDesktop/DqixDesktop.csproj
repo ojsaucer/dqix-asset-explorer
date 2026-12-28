@@ -102,7 +102,7 @@
     <!-- The area and model decoders bind the loose helper sources at startup, so the files must ship
          beside the executable exactly as the release bundle ships them. Without them the Maps panel
          refuses to draw ("Area helpers must be startup-bound"). The guard is unchanged. -->
-    <None Include="Maps\DqixAreaScenes.cs;Maps\DqixMapGeometryExport.cs;Export\DqixExportRules.cs;Models\DqixModelGeometry.cs;Models\DqixModelRaster.cs;Containers\DqixAssetContainers.cs;Containers\DqixGpcVerifier.cs;Graphics\DqixRawMaterialContext.cs"
+    <None Include="Maps\DqixAreaScenes.cs;Maps\DqixMapGeometryExport.cs;Export\DqixExportRules.cs;Models\DqixModelGeometry.cs;Models\DqixModelRaster.cs;Models\DqixThumbnailIdentity.cs;Models\DqixThumbnailGenerator.cs;Containers\DqixAssetContainers.cs;Containers\DqixGpcVerifier.cs;Graphics\DqixRawMaterialContext.cs"
           Link="%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />
     <None Include="DqixModelResources.cs"
@@ -111,7 +111,7 @@
     <!-- The same nine files travel inside the exe. A single file has no loose sources to hash, so the
          first run writes these into <workspace>\Runtime\code and the model code identity binds them
          there instead of being quietly weaker. -->
-    <EmbeddedResource Include="Maps\DqixAreaScenes.cs;Maps\DqixMapGeometryExport.cs;Export\DqixExportRules.cs;Models\DqixModelGeometry.cs;Models\DqixModelRaster.cs;Containers\DqixAssetContainers.cs;Containers\DqixGpcVerifier.cs;Graphics\DqixRawMaterialContext.cs"
+    <EmbeddedResource Include="Maps\DqixAreaScenes.cs;Maps\DqixMapGeometryExport.cs;Export\DqixExportRules.cs;Models\DqixModelGeometry.cs;Models\DqixModelRaster.cs;Models\DqixThumbnailIdentity.cs;Models\DqixThumbnailGenerator.cs;Containers\DqixAssetContainers.cs;Containers\DqixGpcVerifier.cs;Graphics\DqixRawMaterialContext.cs"
           LogicalName="DQIXAssetExplorer.Code.%(Filename)%(Extension)" />
     <EmbeddedResource Include="DqixModelResources.cs"
           LogicalName="DQIXAssetExplorer.Code.DqixModelResources.cs" />

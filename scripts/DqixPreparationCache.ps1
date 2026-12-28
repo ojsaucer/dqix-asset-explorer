@@ -95,7 +95,7 @@ function Get-DqixResourceDecoderVersions {
     $map['archive'] = Get-DqixResourceFileVersion -Root $Root -Files @('DqixNarc.cs','DqixAssetContainers.cs','DqixLzDecompressor.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixArchiveExtraction.cs')
     $map['texture'] = Get-DqixResourceFileVersion -Root $Root -Files @('DqixGraphics.cs','DqixTextureEvidence.cs')
     $map['model'] = Get-DqixResourceFileVersion -Root $Root -Files @('DqixModelGeometry.cs','DqixModelResources.cs')
-    $map['preview'] = Get-DqixResourceFileVersion -Root $Root -Files @('DqixModelPreview.cs','DqixModelRaster.cs')
+    $map['preview'] = Get-DqixResourceFileVersion -Root $Root -Files @('DqixModelPreview.cs','DqixThumbnailIdentity.cs','DqixThumbnailGenerator.cs','DqixModelRaster.cs')
     $map['font'] = Get-DqixResourceFileVersion -Root $Root -Files @('DqixFonts.cs','DqixFontMaskExtractor.cs')
     $map['symbol'] = Get-DqixResourceFileVersion -Root $Root -Files @('DqixSymbols.cs','DqixRomSymbolExtractor.cs')
     return $map
