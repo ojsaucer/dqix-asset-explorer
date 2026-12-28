@@ -265,6 +265,29 @@ function Remove-DqixCompileCache([string]$Path) {
     }
     return $true
 }
+function Remove-DqixGateTestOutput([string]$Path, [string]$Base) {
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $true }
+    $full = [IO.Path]::GetFullPath($Path).TrimEnd('\', '/')
+    $expectedPrefix = [IO.Path]::GetFullPath($Base).TrimEnd('\', '/') + '\dqix-g-'
+    if (!$full.StartsWith($expectedPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        Write-Host ('GATE-WARNING|test_output_root_refused|' + $full)
+        return $false
+    }
+    $extended = '\\?\' + $full
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        if (![IO.Directory]::Exists($extended)) { return $true }
+        try {
+            # Extended-length prefix so deep generated paths remove cleanly under Windows PowerShell 5.1.
+            [IO.Directory]::Delete($extended, $true)
+            return $true
+        } catch { if ($attempt -lt 4) { Start-Sleep -Milliseconds (100 * ($attempt + 1)) } }
+    }
+    if ([IO.Directory]::Exists($extended)) {
+        Write-Host ('GATE-WARNING|test_output_cleanup_failed|' + $full)
+        return $false
+    }
+    return $true
+}
 function Read-SuiteResult($job) {
     $scanClock = [Diagnostics.Stopwatch]::StartNew()
     $stdoutText = $job.Stdout.Result
@@ -419,6 +442,16 @@ $compileCache = Join-Path ([IO.Path]::GetTempPath()) ('dqix-gate-compile-' + [gu
 New-Item -ItemType Directory -Path $compileCache -Force | Out-Null
 $previousCompileCache = $env:DQIX_COMPILE_CACHE
 $env:DQIX_COMPILE_CACHE = $compileCache
+# Every gate run gets its own short test output root, so two runs on one machine (the CI
+# runner and a local gate, or two local gates) cannot clear each other's same-tag run folders.
+# The helper removes earlier run folders of the same tag under this root at suite start.
+$localAppDataPath = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+$gateOutputBase = if ([string]::IsNullOrWhiteSpace($localAppDataPath)) { [IO.Path]::GetTempPath().TrimEnd('\', '/') } else { Join-Path $localAppDataPath 'Temp' }
+$testOutputRoot = Join-Path $gateOutputBase ('dqix-g-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
+New-Item -ItemType Directory -Path $testOutputRoot -Force | Out-Null
+$previousTestOutputRoot = $env:DQIX_TEST_OUTPUT_ROOT
+$env:DQIX_TEST_OUTPUT_ROOT = $testOutputRoot
+Write-Output ("GATE-METRIC|test_output_root|" + $testOutputRoot)
 $active = New-Object System.Collections.ArrayList
 $results = @{}
 $nextLaunch = 0
@@ -532,6 +565,8 @@ try {
     }
     if ($null -eq $previousCompileCache) { Remove-Item Env:DQIX_COMPILE_CACHE -ErrorAction SilentlyContinue } else { $env:DQIX_COMPILE_CACHE = $previousCompileCache }
     [void](Remove-DqixCompileCache $compileCache)
+    if ($null -eq $previousTestOutputRoot) { Remove-Item Env:DQIX_TEST_OUTPUT_ROOT -ErrorAction SilentlyContinue } else { $env:DQIX_TEST_OUTPUT_ROOT = $previousTestOutputRoot }
+    [void](Remove-DqixGateTestOutput $testOutputRoot $gateOutputBase)
 }
 $summaryClock = [Diagnostics.Stopwatch]::StartNew()
 if($script:skips.Count -gt 0){

@@ -89,6 +89,28 @@ function Test-DqixSkipLine([string]$line) {
     if ($line -match '(\d+) skipped' -and [int]$Matches[1] -gt 0) { return $true }
     return $false
 }
+function Remove-DqixGateTestOutput([string]$Path, [string]$Base) {
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $true }
+    $full = [IO.Path]::GetFullPath($Path).TrimEnd('\', '/')
+    $expectedPrefix = [IO.Path]::GetFullPath($Base).TrimEnd('\', '/') + '\dqix-g-'
+    if (!$full.StartsWith($expectedPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        "GATE-WARNING test_output_root_refused $full" | Out-File -LiteralPath $Log -Append -Encoding utf8
+        return $false
+    }
+    $extended = '\\?\' + $full
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        if (![IO.Directory]::Exists($extended)) { return $true }
+        try {
+            [IO.Directory]::Delete($extended, $true)
+            return $true
+        } catch { if ($attempt -lt 4) { Start-Sleep -Milliseconds (100 * ($attempt + 1)) } }
+    }
+    if ([IO.Directory]::Exists($extended)) {
+        "GATE-WARNING test_output_cleanup_failed $full" | Out-File -LiteralPath $Log -Append -Encoding utf8
+        return $false
+    }
+    return $true
+}
 
 # Build the desktop app before the suites, for both Release output folders the suites read.
 $project = Join-Path $Root 'src\DqixDesktop\DqixDesktop.csproj'
@@ -121,10 +143,20 @@ if (Test-Path -LiteralPath $project -PathType Leaf) {
     "GATE-BUILD skipped no desktop project under $Root" | Out-File -LiteralPath $Log -Append -Encoding utf8
 }
 
+# Every full-gate run gets its own short test output root, so two runs on one machine (the CI
+# runner and a local gate, or two local gates) cannot clear each other's same-tag run folders.
+$localAppDataPath = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+$gateOutputBase = if ([string]::IsNullOrWhiteSpace($localAppDataPath)) { [IO.Path]::GetTempPath().TrimEnd('\', '/') } else { Join-Path $localAppDataPath 'Temp' }
+$testOutputRoot = Join-Path $gateOutputBase ('dqix-g-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
+New-Item -ItemType Directory -Path $testOutputRoot -Force | Out-Null
+$previousTestOutputRoot = $env:DQIX_TEST_OUTPUT_ROOT
+$env:DQIX_TEST_OUTPUT_ROOT = $testOutputRoot
+"GATE-TEST-ROOT $testOutputRoot" | Out-File -LiteralPath $Log -Append -Encoding utf8
 $pass = 0
 $fail = 0
 $skip = 0
 $noCode = 0
+try {
 foreach ($suite in $suites) {
     $stem = [IO.Path]::GetFileNameWithoutExtension($suite.File)
     $out = Join-Path $outDir ($stem + '.out.txt')
@@ -194,5 +226,9 @@ foreach ($suite in $suites) {
 
 "SLICE SUMMARY suites=$($suites.Count) pass=$pass fail=$fail skip=$skip no-code=$noCode" |
     Out-File -LiteralPath $Log -Append -Encoding utf8
+} finally {
+    if ($null -eq $previousTestOutputRoot) { Remove-Item Env:DQIX_TEST_OUTPUT_ROOT -ErrorAction SilentlyContinue } else { $env:DQIX_TEST_OUTPUT_ROOT = $previousTestOutputRoot }
+    [void](Remove-DqixGateTestOutput $testOutputRoot $gateOutputBase)
+}
 if ($fail -gt 0) { exit 1 }
 exit 0
