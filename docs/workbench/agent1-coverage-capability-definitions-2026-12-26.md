@@ -89,7 +89,7 @@ The current ledger has one binary `preview` column. The states below replace the
 - Unit counted: non-gap occurrence.
 - Evidence that proves it: a per-row export manifest record for a file a separate third-party tool can open (images PNG; models glTF/GLB/OBJ; audio WAV/MIDI; movies MP4; tables/text CSV/JSON/TXT), with output SHA-256 and non-negative byte size, plus the ledger `converted_export_common_format=yes` and an export evidence token in `evidence_refs`. Raw byte copy is never this capability.
 - Pass means: the app wrote a common-format file with recorded hash. It does not prove export fidelity or GUI access.
-- Current measured: 93,585 non-gap rows `yes`, 2,983 `no`, 0 `not_run`, 7,463 gap `not_applicable`.
+- Current measured: 93,970 non-gap rows `yes`, 2,598 `no`, 0 `not_run`, 7,463 gap `not_applicable`.
 
 ## Capability 8: Export fidelity
 

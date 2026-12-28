@@ -115,10 +115,10 @@ while (!$parser.EndOfData) {
 $parser.Close()
 
 Assert-True ($rows -eq 104031) ('ledger rows ' + $rows + ', expected 104031')
-Assert-True ($counts['yes'] -eq 95564) ('yes total ' + $counts['yes'] + ', expected 95564')
-Assert-True ($counts['no'] -eq 739) ('no total ' + $counts['no'] + ', expected 739')
+Assert-True ($counts['yes'] -eq 93970) ('yes total ' + $counts['yes'] + ', expected 93970')
+Assert-True ($counts['no'] -eq 2598) ('no total ' + $counts['no'] + ', expected 2598')
 Assert-True ($counts['not_run'] -eq 0) ('not_run total ' + $counts['not_run'] + ', expected 0')
-Assert-True ($counts['not_applicable'] -eq 7728) ('not_applicable total ' + $counts['not_applicable'] + ', expected 7728')
+Assert-True ($counts['not_applicable'] -eq 7463) ('not_applicable total ' + $counts['not_applicable'] + ', expected 7463')
 Assert-True (($counts['yes'] + $counts['no'] + $counts['not_run'] + $counts['not_applicable']) -eq 104031) 'status totals do not add to 104031'
 Assert-True ($pkgRows -eq 8193) ('package rows ' + $pkgRows + ', expected 8193')
 Assert-True ($pkgPreview -eq 8191) ('package preview yes ' + $pkgPreview + ', expected 8191')
@@ -127,8 +127,8 @@ Assert-True ($pkgNo -eq 2) ('package converted-export no ' + $pkgNo + ', expecte
 Assert-True ($pkgPreviewNoExport -eq 0) ('preview-passing package rows without a converted export ' + $pkgPreviewNoExport + ', expected 0')
 Assert-True ($dataTableYes -eq 289) ('data-table yes ' + $dataTableYes + ', expected 289 (224 text + 19 typed + 46 parsed NAT)')
 Assert-True ($dataTableNo -eq 14) ('data-table no ' + $dataTableNo + ', expected 14 named refusals')
-Assert-True ($texYes -eq 5194) ('texture-member yes ' + $texYes + ', expected 5194')
-Assert-True ($texNo -eq 415) ('texture-member no ' + $texNo + ', expected 415 named refusals')
+Assert-True ($texYes -eq 5205) ('texture-member yes ' + $texYes + ', expected 5205')
+Assert-True ($texNo -eq 404) ('texture-member no ' + $texNo + ', expected 404 named refusals')
 Assert-True (((@($pkgRefusalLedger.Keys) | Sort-Object) -join ',') -eq 'fat:6638,fat:7487') 'package ledger refusals are not the two zero-member GPC2 rows'
 foreach ($k in $pkgRefusalLedger.Keys) {
     Assert-True ($pkgRefusalLedger[$k] -match 'no members') ('package ledger refusal lacks the zero-member reason: ' + $k)
@@ -370,7 +370,7 @@ foreach ($r in $tmRefused) {
     Assert-True ($tmRefusalLedger.ContainsKey($r.resource_id) -or $cgPassIds.ContainsKey($r.resource_id)) ('texture-member refusal is neither no nor cov-gaps pass: ' + $r.resource_id)
     if ($tmRefusalLedger.ContainsKey($r.resource_id)) { Assert-True ($tmRefusalLedger[$r.resource_id].Contains($r.reason)) ('texture-member ledger failure_reason does not carry the ROM reason: ' + $r.resource_id) }
 }
-Assert-True ($tmRefusalLedger.Count -eq 415) 'texture-member ledger refusal map is not 415 rows'
+Assert-True ($tmRefusalLedger.Count -eq 404) 'texture-member ledger refusal map is not 404 rows'
 $tmProofRows = @(Import-Csv -LiteralPath $tmProof -Delimiter "`t")
 $tmTotal = @($tmProofRows | Where-Object { $_.format -eq 'TOTAL' })
 Assert-True ($tmTotal.Count -eq 1 -and [int]$tmTotal[0].rows -eq 5609 -and [int]$tmTotal[0].export_pass -eq 4820 -and [int]$tmTotal[0].refused -eq 789) 'texture-member proof TSV TOTAL row is not 5609/4820/789'
@@ -378,7 +378,7 @@ foreach ($pair in @(@('NCGR',224,'NCGR no grid'), @('BCFG',126,'BCFG header vari
     $pr = @($tmProofRows | Where-Object { $_.format -eq $pair[0] })
     Assert-True ($pr.Count -eq 1 -and [int]$pr[0].refused -eq $pair[1] -and $pr[0].refusal_group -eq $pair[2]) ('texture-member proof TSV refusal row ' + $pair[0] + ' does not match ' + $pair[1] + ' ' + $pair[2])
 }
-Assert-True ($md -match '\| texture-member \| 5609 \| 5194 \|[^\r\n]*\| 5194 \| 415 \| 0 \| 0 \|') 'summary Markdown texture-member row lacks 5194 yes / 415 no'
+Assert-True ($md -match '\| texture-member \| 5609 \| 5200 \|[^\r\n]*\| 5205 \| 404 \| 0 \| 0 \|') 'summary Markdown texture-member row lacks 5205 yes / 404 no'
 Assert-True ($md -match '\| screen-layer \| 38 \| 38 \|[^\r\n]*\| 38 \| 0 \| 0 \| 0 \|') 'summary Markdown screen-layer row lacks 38 yes / 0 no'
 Assert-True ($md -match '\| text \| 49041 \| 49024 \|[^\r\n]*\| 49024 \| 17 \| 0 \| 0 \|') 'summary Markdown text row lacks 49024 yes / 17 no'
 Assert-True ($md -notmatch 'Families with no converted export yet:[^\r\n]*`texture-member`') 'summary Markdown still lists texture-member as having no converted export'
