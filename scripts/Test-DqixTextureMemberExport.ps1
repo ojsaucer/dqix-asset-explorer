@@ -212,6 +212,9 @@ $screen = New-Screen 2 1 @(1, 0)
 $ncgr = New-Ncgr 2 1 0
 $nclr = New-Nclr 1 3
 $bcfg = New-Bcfg
+# One-tile BNCG for the mixed package fixture: it keeps the strict tile-index-fit screen
+# evidence unique to multi.bncg among the package's BNCG members.
+$pkgTile = New-Bncg 1 1 1 $true
 
 # 1. BNCG + exact-basename BNCL, export and refusal cases.
 $tileSiblings = [Collections.Generic.List[DqixTextureMemberSource]]::new()
@@ -226,12 +229,12 @@ try {
     Assert 'PNG export refuses to overwrite an existing file' ($errorText -match 'already holds|already exists')
 } finally { $preview.Dispose() }
 $noPal = [DqixTextureMember]::Read($tile, 'tile.bncg', [Collections.Generic.List[DqixTextureMemberSource]]::new())
-Assert 'BNCG without a palette is refused with the pairing reason' (-not $noPal.Ok -and $noPal.Reason -match 'Missing or ambiguous palette pairing')
+Assert 'BNCG without a palette is refused with the pairing reason' (-not $noPal.Ok -and $noPal.Reason -match 'Missing or ambiguous (BNCL )?palette pairing')
 $ambiguousSiblings = [Collections.Generic.List[DqixTextureMemberSource]]::new()
 $ambiguousSiblings.Add([DqixTextureMemberSource]::new('other1.bncl', $pal))
 $ambiguousSiblings.Add([DqixTextureMemberSource]::new('other2.bncl', $pal))
 $ambiguous = [DqixTextureMember]::Read($tile, 'tile.bncg', $ambiguousSiblings)
-Assert 'BNCG with two unmatched BNCL palettes is refused, not guessed' (-not $ambiguous.Ok -and $ambiguous.Reason -match 'Missing or ambiguous palette pairing' -and $ambiguous.Reason -match 'other1\.bncl' -and $ambiguous.Reason -match 'other2\.bncl')
+Assert 'BNCG with two unmatched BNCL palettes is refused, not guessed' (-not $ambiguous.Ok -and $ambiguous.Reason -match 'Missing or ambiguous BNCL palette pairing' -and $ambiguous.Reason -match 'other1\.bncl' -and $ambiguous.Reason -match 'other2\.bncl')
 
 # 2. BNSC screen preview with per-entry banks and exact tileset/palette pairing.
 $screenSiblings = [Collections.Generic.List[DqixTextureMemberSource]]::new()
@@ -244,7 +247,7 @@ try {
     Assert-PngMatchesPreview $screenPreview (Join-Path $run 'exports\screen.png') 'BNSC screen'
 } finally { $screenPreview.Dispose() }
 $noScreenTiles = [DqixTextureMember]::Read($screen, 'screen.bnsc', [Collections.Generic.List[DqixTextureMemberSource]]::new())
-Assert 'BNSC without tileset and palette is refused with the pairing reason' (-not $noScreenTiles.Ok -and $noScreenTiles.Reason -match 'Missing or ambiguous tileset pairing')
+Assert 'BNSC without tileset and palette is refused with the pairing reason' (-not $noScreenTiles.Ok -and $noScreenTiles.Reason -match 'no tileset pairing is proved')
 
 # 3. Multi-bank palette refuses without evidence, resolves with sibling screen evidence.
 $multiSiblings = [Collections.Generic.List[DqixTextureMemberSource]]::new()
@@ -336,12 +339,12 @@ try {
     [void]$texturePanel.ShowPreview($refusedPanel)
     $panelRefusal = ''
     try { [void]$texturePanel.ExportDisplayedPng((Join-Path $run 'exports\panel-refused.png')) } catch { $panelRefusal = $_.Exception.Message }
-    Assert 'Texture member panel refuses export for a refused preview with its reason' ($panelRefusal -match 'Missing or ambiguous palette pairing' -and -not (Test-Path (Join-Path $run 'exports\panel-refused.png')))
+    Assert 'Texture member panel refuses export for a refused preview with its reason' ($panelRefusal -match 'Missing or ambiguous (BNCL )?palette pairing' -and -not (Test-Path (Join-Path $run 'exports\panel-refused.png')))
 } finally { $texturePanel.Dispose() }
 
 # 6. Package member panel: new PNG export beside the unchanged raw member export.
 $pkgMembers = @('tile.bncg', 'tile.bncl', 'multi.bncg', 'multi.bncl', 'multi.bnsc', 'screen.bnsc', 'screen.bncg', 'screen.bncl', 'demo.bcfg', 'amb.bncg')
-$pkgDatas = @($tile, $pal, $multiTile, $multiPal, $multiScreen, $screen, $screenTiles, $screenPal, $bcfg, $tile)
+$pkgDatas = @($pkgTile, $pal, $multiTile, $multiPal, $multiScreen, $screen, $pkgTile, $screenPal, $bcfg, $pkgTile)
 $packageBytes = New-Narc -names $pkgMembers -datas $pkgDatas
 $pkgRoot = Join-Path $run 'pkg-root'
 [void][IO.Directory]::CreateDirectory($pkgRoot)
@@ -366,7 +369,7 @@ try {
     [void][IO.Directory]::CreateDirectory((Join-Path $run 'pkg-raw-out'))
     $rawOut = $packagePanel.ExportSelectedMemberTo((Join-Path $run 'pkg-raw-out'))
     $rawFiles = @(Get-ChildItem -LiteralPath $rawOut -File -Recurse)
-    Assert 'Package panel raw member export remains unchanged beside PNG export' ($rawFiles.Count -eq 1 -and (Sha-Bytes ([IO.File]::ReadAllBytes($rawFiles[0].FullName))) -ceq (Sha-Bytes $tile))
+    Assert 'Package panel raw member export remains unchanged beside PNG export' ($rawFiles.Count -eq 1 -and (Sha-Bytes ([IO.File]::ReadAllBytes($rawFiles[0].FullName))) -ceq (Sha-Bytes $pkgTile))
     $packagePanel.SelectMember('multi.bncg')
     $multiPkgPngPath = Join-Path $run 'exports\package-multi.png'
     $multiPkgPng = $packagePanel.ExportSelectedMemberPng($multiPkgPngPath)
@@ -379,7 +382,7 @@ try {
     $packagePanel.SelectMember('amb.bncg')
     $pkgRefusal = ''
     try { [void]$packagePanel.ExportSelectedMemberPng((Join-Path $run 'exports\package-refused.png')) } catch { $pkgRefusal = $_.Exception.Message }
-    Assert 'Package panel refuses a texture with no proven palette and names the reason' ($pkgRefusal -match 'Missing or ambiguous palette pairing' -and -not (Test-Path (Join-Path $run 'exports\package-refused.png')))
+    Assert 'Package panel refuses a texture with no proven palette and names the reason' ($pkgRefusal -match 'Missing or ambiguous (BNCL )?palette pairing' -and -not (Test-Path (Join-Path $run 'exports\package-refused.png')))
     Assert 'Package panel exposes the PNG export button' (@($packagePanel.Controls.Find('ExportPackageMemberPng', $true)).Count -ge 1)
 } finally { $packagePanel.Dispose() }
 
@@ -409,25 +412,28 @@ $browser.SelectArchiveMember('tile.bncg')
 $archivePng = Join-Path $run 'exports\archive-tile.png'
 $archiveHash = $browser.ExportSelectedArchiveMemberPng($archivePng)
 Assert 'Archive member view exposes the PNG export button' (@($browser.Controls.Find('ExportArchiveMemberPng', $true)).Count -ge 1)
-$archivePreview = [DqixTextureMember]::Read($tile, 'tile.bncg', $tileSiblings)
+$archivePreview = [DqixTextureMember]::Read($pkgTile, 'tile.bncg', $tileSiblings)
 try {
     $script:lastPngHash = $archiveHash
     Assert-PngMatchesPreview $archivePreview $archivePng 'Archive member PNG'
 } finally { $archivePreview.Dispose() }
 $rawMemberPath = Join-Path $run 'exports\archive-tile-raw.bncg'
 $rawMemberHash = $browser.ExportSelectedArchiveMember($rawMemberPath)
-Assert 'Archive raw member export still writes the raw member bytes' ($rawMemberHash -ceq (Sha-Bytes $tile) -and (Sha-Bytes ([IO.File]::ReadAllBytes($rawMemberPath))) -ceq (Sha-Bytes $tile))
+Assert 'Archive raw member export still writes the raw member bytes' ($rawMemberHash -ceq (Sha-Bytes $pkgTile) -and (Sha-Bytes ([IO.File]::ReadAllBytes($rawMemberPath))) -ceq (Sha-Bytes $pkgTile))
 $browser.SelectArchiveMember('multi.bncg')
 $archiveMulti = Join-Path $run 'exports\archive-multi.png'
 $archiveMultiHash = $browser.ExportSelectedArchiveMemberPng($archiveMulti)
 Assert 'Archive member view exports screen-evidenced multi-bank tile PNG' ((Test-Path $archiveMulti) -and $archiveMultiHash -ceq (Sha-Bytes ([IO.File]::ReadAllBytes($archiveMulti))))
 $browser.SelectArchiveMember('amb.bncg')
 $archiveRefusal = $browser.ExportSelectedArchiveMemberPng((Join-Path $run 'exports\archive-refused.png'))
-Assert 'Archive member view refuses a texture with no proven palette and reports why' ($null -eq $archiveRefusal -and $browser.StatusText -match 'Missing or ambiguous palette pairing' -and -not (Test-Path (Join-Path $run 'exports\archive-refused.png')))
+Assert 'Archive member view refuses a texture with no proven palette and reports why' ($null -eq $archiveRefusal -and $browser.StatusText -match 'Missing or ambiguous (BNCL )?palette pairing' -and -not (Test-Path (Join-Path $run 'exports\archive-refused.png')))
 
 # 8. All Files browser row export through a minimal synthetic NDS ROM and inventory JSON.
 $rootNames = @('tile.bncg', 'tile.bncl', 'multi.bncg', 'multi.bncl', 'multi.bnsc', 'screen.bnsc', 'screen.bncg', 'screen.bncl', 'demo.bcfg', 'amb.bncg', 'other1.bncl', 'other2.bncl')
 $rootDatas = @($tile, $pal, $multiTile, $multiPal, $multiScreen, $screen, $screenTiles, $screenPal, $bcfg, $tile, $pal, $pal)
+# Each inventory folder is one pairing group, like the real PAC folders: strict tile-index-fit
+# screens only see their own tileset and palette candidates.
+$rootPaths = @('tiles/tile.bncg', 'tiles/tile.bncl', 'multi/multi.bncg', 'multi/multi.bncl', 'multi/multi.bnsc', 'screen/screen.bnsc', 'screen/screen.bncg', 'screen/screen.bncl', 'bcfg/demo.bcfg', 'amb/amb.bncg', 'amb/other1.bncl', 'amb/other2.bncl')
 $childData = [Text.Encoding]::ASCII.GetBytes('CHILD')
 $rootSub = New-List
 foreach ($n in $rootNames) { $nb = [Text.Encoding]::ASCII.GetBytes($n); $rootSub.Add([byte]$nb.Length); Add-Bytes $rootSub $nb }
@@ -485,7 +491,7 @@ for ($i = 0; $i -lt $rootNames.Length; $i++) {
     $ext = [IO.Path]::GetExtension($name).TrimStart('.').ToUpperInvariant()
     $fmt = if ($ext -eq 'BNCG' -or $ext -eq 'BNCL' -or $ext -eq 'BNSC' -or $ext -eq 'NCGR' -or $ext -eq 'NCLR' -or $ext -eq 'BCFG') { $ext } else { 'unknown' }
     $entries.Add([ordered]@{
-        OriginalFilename = $name; ResourceId = ('fat:' + $i); SourceContainer = 'ROM'; OriginalPath = $name
+        OriginalFilename = $name; ResourceId = ('fat:' + $i); SourceContainer = 'ROM'; OriginalPath = $rootPaths[$i]
         Offset = $starts[$i]; CompressedSize = $rootDatas[$i].Length; DecompressedSize = $rootDatas[$i].Length
         DetectedFormat = $fmt; DetectionConfidence = 'verified'; ResourceCategory = 'texture-member'
         ParentResourceId = ''; ChildCount = 0; ExtractionAvailability = 'on-demand'; ParsingStatus = 'parsed'
@@ -537,7 +543,7 @@ try {
     $ambRow = $page.Inventory.Find('fat:9')
     $allRefusal = ''
     try { [void]$page.ExportTexturePng($ambRow, (Join-Path $run 'exports\allfiles-refused.png')) } catch { $allRefusal = $_.Exception.Message }
-    Assert 'All Files PNG export refuses a texture whose palette is ambiguous and names the reason' ($allRefusal -match 'Missing or ambiguous palette pairing' -and -not (Test-Path (Join-Path $run 'exports\allfiles-refused.png')))
+    Assert 'All Files PNG export refuses a texture whose palette is ambiguous and names the reason' ($allRefusal -match 'Missing or ambiguous (BNCL )?palette pairing' -and -not (Test-Path (Join-Path $run 'exports\allfiles-refused.png')))
     Assert 'All Files page still keeps the raw Extract selected button' (@($page.Controls.Find('ExtractSelectedFiles', $true)).Count -ge 1)
 } finally { $page.Dispose(); $pageForm.Dispose() }
 

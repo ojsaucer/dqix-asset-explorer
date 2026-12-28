@@ -3635,7 +3635,8 @@ namespace Dqix.Working
                 throw new InvalidDataException("Clip-list export applies only to BCFG texture members; this row is " + row.OriginalFilename + ".");
             DqixResourceSession session = EnsureSession();
             byte[] bytes = ReadResourceBytes(session, row);
-            DqixBcfgPreview preview = DqixBcfgPreview.Read(bytes, MemberPathForRow(row));
+            bool decoded;
+            DqixBcfgPreview preview = DqixCovGapExports.ReadBcfgDecoded(bytes, MemberPathForRow(row), out decoded);
             if (preview.Status != "ok") throw new InvalidDataException(preview.Describe());
             string format = Path.GetExtension(destinationPath ?? "").TrimStart('.').ToLowerInvariant();
             if (format != "csv" && format != "json" && format != "txt") format = "csv";
