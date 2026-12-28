@@ -36,6 +36,13 @@ function Assert([string]$Name,[bool]$Condition){
     if(!$Condition){throw "FAIL: $Name"}
     $checks.Add([pscustomobject]@{Name=$Name;Passed=$true})
 }
+function Assert-Fixture([string]$Name,[string]$Path){
+    if(!(Test-Path -LiteralPath $Path -PathType Leaf)){throw "FAIL: $Name is missing: $Path"}
+}
+function Get-RequiredFileHash([string]$Name,[string]$Path){
+    Assert-Fixture $Name $Path
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
 function Pump([scriptblock]$Ready){
     $clock=[Diagnostics.Stopwatch]::StartNew()
     do{
@@ -597,6 +604,7 @@ try{
     $modelPath = Join-Path $run 'native\fixture.nsbmd'
     [IO.Directory]::CreateDirectory((Split-Path -Parent $modelPath)) | Out-Null
     [IO.File]::WriteAllBytes($modelPath, $bmd)
+    Assert-Fixture 'native model fixture' $modelPath
     $objDirectory = Join-Path $run 'native\obj'
     $exported = [DqixNsbmdExport]::Export($modelPath, $objDirectory)
     $objText = [IO.File]::ReadAllText((Join-Path $objDirectory 'fixture.obj'))
@@ -607,7 +615,7 @@ try{
     $wrapperBrowser=[DqixModelBrowser]::new($library,$options)
     try{
         $wrapperBrowser.UseSelectedTextureOnly($false)
-        $looseHash=(Get-FileHash -LiteralPath $modelPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $looseHash=Get-RequiredFileHash 'native model fixture' $modelPath
         $looseContext=[DqixModelContext]::new()
         $looseContext.Id='loose-fixture';$looseContext.Source=$modelPath;$looseContext.OriginalId='loose-fixture'
         $looseContext.NativePath=$modelPath;$looseContext.SourceSHA256=$looseHash;$looseContext.NativeSHA256=$looseHash;$looseContext.Loose=$true
@@ -1253,7 +1261,7 @@ try{
     Assert 'A file too short to carry a signature answers without throwing' ([DqixArchiveActions]::Summary($tinyPath) -match 'too short to identify a container')
     $rawDestination = Join-Path $run 'loose\raw'
     $rawResult = [DqixArchiveActions]::Export($modelPath, $rawDestination)
-    Assert 'A family with no converter exports its original bytes unchanged' ($rawResult -match 'unchanged' -and (Get-FileHash -LiteralPath (Join-Path $rawDestination 'fixture.nsbmd') -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $modelPath -Algorithm SHA256).Hash)
+    Assert 'A family with no converter exports its original bytes unchanged' ($rawResult -match 'unchanged' -and (Get-RequiredFileHash 'raw exported model fixture' (Join-Path $rawDestination 'fixture.nsbmd')) -eq (Get-RequiredFileHash 'native model fixture' $modelPath))
     $emptyFolder = Join-Path $run 'loose\empty'
     [void][IO.Directory]::CreateDirectory($emptyFolder)
     Assert 'An empty chosen folder is accepted as an export destination' (([DqixArchiveActions]::Export($moviePath, $emptyFolder)) -match 'GOP slice')
