@@ -2,6 +2,7 @@
 $helpers=@('DqixMovieTools.cs','DqixMovieResource.cs','DqixMobiclip.cs','DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixBrowserAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs','DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixNarc.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPlayerAnimationSampler.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs','DqixDiagnostics.cs','DqixPortableProject.cs','DqixDecompReference.cs','DqixResearchStore.cs','DqixMonsterRelationshipProvider.cs','DqixBrowserShellModel.cs','DqixPreparationCache.cs','DqixDatabaseSchema.cs','DqixResearchWorkflow.cs','DqixAreaScenes.cs','DqixAreaModelManifest.cs','DqixMapGeometryExport.cs','DqixExportRules.cs','DqixPreparationFiles.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixAudioInventory.cs','DqixPlayerAssemblyEvidence.cs','DqixPlayerPreview.cs','DqixAssetCoverage.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixCollision.cs','DqixCollisionView.cs','DqixLzDecompressor.cs')
 $helpers += @('DqixDurableJson.cs','DqixResearchSession.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixResearchWindow.cs')
 $helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
+$helpers += @('DqixThumbnailMasterStore.cs','DqixThumbnailCache.cs')
 $helpers += @('DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixPlayerStage0.cs','DqixPlayerStage0Panel.cs','DqixPlayerStage1.cs','DqixAudioBrowser.cs')
 $helpers += @('DqixAllFilesBrowser.cs')
 $helpers += @('DqixGameplayData.cs','DqixCovGapExports.cs')
@@ -110,6 +111,8 @@ $csSourcePaths = @{
     'Test-DqixNativeGeometryEvidence.cs' = 'src\DqixDesktop\Tests\Test-DqixNativeGeometryEvidence.cs';
     'Test-DqixQuadEvidence.cs' = 'src\DqixDesktop\Tests\Test-DqixQuadEvidence.cs';
     'DqixModelResources.cs' = 'src\DqixDesktop\DqixModelResources.cs';
+    'DqixThumbnailMasterStore.cs' = 'src\DqixDesktop\Models\DqixThumbnailMasterStore.cs';
+    'DqixThumbnailCache.cs' = 'src\DqixDesktop\Models\DqixThumbnailCache.cs';
     'DqixResearchStore.cs' = 'src\DqixDesktop\DqixResearchStore.cs';
     'DqixTextureCatalog.cs' = 'src\DqixDesktop\DqixTextureCatalog.cs';
     'DqixTextureExport.cs' = 'src\DqixDesktop\DqixTextureExport.cs';

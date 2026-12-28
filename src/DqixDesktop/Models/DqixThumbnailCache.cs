@@ -1,0 +1,448 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+public enum DqixThumbnailCacheHit
+{
+    Miss = 0,
+    MemoryMaster = 1,
+    DiskMaster = 2,
+    MemoryDisplay = 3,
+    ResizedFromMaster = 4,
+    Unavailable = 5
+}
+
+public sealed class DqixThumbnailLookup
+{
+    public bool Found;
+    public DqixThumbnailCacheHit Hit;
+    public Bitmap Image;
+    public DqixThumbnailMasterEntry Master;
+    public string MasterKey;
+    public string UnavailableReason;
+}
+
+// Cache-local bitmap copy and display-centering helpers. Resizing itself uses the existing
+// shared DqixThumbnailImage.Fit in DqixTextureViewer.cs; display images are derived from one
+// canonical 256x256 master and are never written back to disk. Every method returns a fresh
+// Bitmap that the caller owns; the cache keeps its own private copies.
+internal static class DqixThumbnailBitmapTools
+{
+    public const int BackgroundR = 28, BackgroundG = 32, BackgroundB = 42;
+
+    public static Bitmap CloneArgb(Bitmap source)
+    {
+        if (source == null) throw new ArgumentNullException("source");
+        Bitmap output = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
+        Rectangle area = new Rectangle(0, 0, source.Width, source.Height);
+        BitmapData from = null, to = null;
+        try
+        {
+            from = source.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            to = output.LockBits(area, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            int rowBytes = source.Width * 4;
+            byte[] line = new byte[rowBytes];
+            for (int y = 0; y < source.Height; y++)
+            {
+                Marshal.Copy(IntPtr.Add(from.Scan0, y * from.Stride), line, 0, rowBytes);
+                Marshal.Copy(line, 0, IntPtr.Add(to.Scan0, y * to.Stride), rowBytes);
+            }
+            return output;
+        }
+        catch (ArgumentException)
+        {
+            if (from != null) { try { source.UnlockBits(from); } catch (Exception) { } from = null; }
+            if (to != null) { try { output.UnlockBits(to); } catch (Exception) { } to = null; }
+            try
+            {
+                using (Graphics graphics = Graphics.FromImage(output))
+                {
+                    graphics.CompositingMode = CompositingMode.SourceCopy;
+                    graphics.DrawImageUnscaled(source, 0, 0);
+                }
+                return output;
+            }
+            catch (Exception)
+            {
+                output.Dispose();
+                throw;
+            }
+        }
+        finally
+        {
+            if (from != null) { try { source.UnlockBits(from); } catch (Exception) { } }
+            if (to != null) { try { output.UnlockBits(to); } catch (Exception) { } }
+        }
+    }
+
+    // Fit the master through the existing DqixThumbnailImage.Fit (premultiplied area
+    // average), then centre the result on an exact width x height canvas filled with the
+    // canonical background so display lookups get the requested tile size while preserving
+    // the master aspect ratio.
+    public static Bitmap FitDisplay(Bitmap source, int width, int height)
+    {
+        if (source == null) throw new ArgumentNullException("source");
+        if (width < 1 || height < 1 || width > 256 || height > 256) throw new ArgumentOutOfRangeException("height", "Thumbnail display size must be 1..256.");
+        if (source.Width == width && source.Height == height) return CloneArgb(source);
+        using (Bitmap fitted = DqixThumbnailImage.Fit(source, width, height))
+        {
+            if (fitted == null) throw new InvalidOperationException("Thumbnail fit returned no image.");
+            if (fitted.Width == width && fitted.Height == height) return CloneArgb(fitted);
+            Bitmap output = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+            try
+            {
+                using (Graphics graphics = Graphics.FromImage(output))
+                {
+                    graphics.Clear(Color.FromArgb(255, BackgroundR, BackgroundG, BackgroundB));
+                    graphics.CompositingMode = CompositingMode.SourceOver;
+                    graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+                    graphics.PixelOffsetMode = PixelOffsetMode.Half;
+                    int x = (width - fitted.Width) / 2, y = (height - fitted.Height) / 2;
+                    graphics.DrawImage(fitted, new Rectangle(x, y, fitted.Width, fitted.Height), 0, 0, fitted.Width, fitted.Height, GraphicsUnit.Pixel);
+                }
+                return output;
+            }
+            catch (Exception)
+            {
+                output.Dispose();
+                throw;
+            }
+        }
+    }
+}
+
+public sealed class DqixThumbnailCache : IDisposable
+{
+    public const int MaxMasterMemoryEntries = 64;
+    public const int MaxDisplayMemoryEntries = 512;
+    const long MaxMasterMemoryBytes = 32L * 1024L * 1024L;
+    const long MaxDisplayMemoryBytes = 64L * 1024L * 1024L;
+    const int MasterWidth = 256, MasterHeight = 256;
+
+    struct DisplayKey : IEquatable<DisplayKey>
+    {
+        public string MasterKey;
+        public int Width, Height;
+        public bool Equals(DisplayKey other)
+        {
+            return Width == other.Width && Height == other.Height &&
+                String.Equals(MasterKey, other.MasterKey, StringComparison.OrdinalIgnoreCase);
+        }
+        public override bool Equals(object obj) { return obj is DisplayKey && Equals((DisplayKey)obj); }
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int hash = MasterKey == null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(MasterKey);
+                hash = hash * 397 ^ Width;
+                return hash * 397 ^ Height;
+            }
+        }
+    }
+    sealed class MasterMemoryEntry
+    {
+        public Bitmap Image;
+        public DqixThumbnailMasterEntry Metadata;
+        public long Bytes;
+        public DateTime LastUseUtc;
+    }
+    sealed class DisplayMemoryEntry
+    {
+        public Bitmap Image;
+        public string MasterKey;
+        public DqixThumbnailMasterEntry Metadata;
+        public long Bytes;
+        public DateTime LastUseUtc;
+    }
+
+    readonly DqixThumbnailMasterStore store;
+    readonly bool ownsStore;
+    readonly object memoryGate = new object();
+    readonly Dictionary<string, MasterMemoryEntry> masterMemory = new Dictionary<string, MasterMemoryEntry>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<DisplayKey, DisplayMemoryEntry> displayMemory = new Dictionary<DisplayKey, DisplayMemoryEntry>();
+    long masterMemoryBytes, displayMemoryBytes;
+    bool disposed;
+
+    public DqixThumbnailCache(string workspace)
+    {
+        store = new DqixThumbnailMasterStore(workspace);
+        ownsStore = true;
+    }
+    public DqixThumbnailCache(DqixThumbnailMasterStore store)
+    {
+        if (store == null) throw new ArgumentNullException("store");
+        this.store = store;
+        ownsStore = false;
+    }
+
+    public string MasterRoot { get { return store.Root; } }
+    public DqixThumbnailMasterStore Store { get { return store; } }
+    public long MasterDiskBytes { get { return store.TotalBytes; } }
+    public int MasterCount { get { return store.EntryCount; } }
+
+    static bool Same(string first, string second)
+    {
+        return String.Equals(first ?? "", second ?? "", StringComparison.OrdinalIgnoreCase);
+    }
+    static bool MatchesIdentity(DqixThumbnailMasterEntry metadata, DqixThumbnailIdentityData identity)
+    {
+        if (metadata == null) return false;
+        return Same(metadata.ContextId, identity.ContextId) && Same(metadata.SourceSha256, identity.SourceSha256) &&
+            Same(metadata.NativeSha256, identity.NativeSha256) && Same(metadata.InventorySha256, identity.InventorySha256);
+    }
+
+    public DqixThumbnailLookup Lookup(object identity, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (disposed) throw new ObjectDisposedException("DqixThumbnailCache");
+        DqixThumbnailIdentityData current = DqixThumbnailIdentityReader.Read(identity, false);
+        string masterKey = current.MasterKey;
+        int width = current.Width, height = current.Height;
+        var result = new DqixThumbnailLookup { MasterKey = masterKey, Hit = DqixThumbnailCacheHit.Miss };
+        if (width < 1 || width > 256 || height < 1 || height > 256) return result;
+
+        // Unavailable records are tied to the exact master fingerprint. A different
+        // fingerprint is a miss that retries, never a cached failure.
+        DqixThumbnailUnavailableEntry unavailable;
+        if (store.TryGetUnavailable(masterKey, out unavailable))
+        {
+            if (String.Equals(unavailable.Fingerprint ?? "", current.Fingerprint ?? "", StringComparison.Ordinal))
+            {
+                result.Hit = DqixThumbnailCacheHit.Unavailable;
+                result.UnavailableReason = unavailable.Reason ?? "";
+                return result;
+            }
+            return result;
+        }
+
+        DqixThumbnailMasterEntry entry;
+        bool hasEntry = store.TryGetEntry(masterKey, out entry);
+        if (hasEntry && !MatchesIdentity(entry, current)) return result;
+
+        bool masterSize = width == MasterWidth && height == MasterHeight;
+        DisplayKey displayKey = new DisplayKey { MasterKey = masterKey, Width = width, Height = height };
+        if (!masterSize)
+        {
+            lock (memoryGate)
+            {
+                DisplayMemoryEntry display;
+                if (displayMemory.TryGetValue(displayKey, out display))
+                {
+                    if (MatchesIdentity(display.Metadata, current))
+                    {
+                        display.LastUseUtc = DateTime.UtcNow;
+                        result.Found = true;
+                        result.Hit = DqixThumbnailCacheHit.MemoryDisplay;
+                        result.Master = display.Metadata;
+                        result.Image = DqixThumbnailBitmapTools.CloneArgb(display.Image);
+                        return result;
+                    }
+                    RemoveDisplayLocked(displayKey);
+                }
+            }
+        }
+        lock (memoryGate)
+        {
+            MasterMemoryEntry master;
+            if (masterMemory.TryGetValue(masterKey, out master))
+            {
+                if (MatchesIdentity(master.Metadata, current))
+                {
+                    master.LastUseUtc = DateTime.UtcNow;
+                    if (masterSize)
+                    {
+                        result.Found = true;
+                        result.Hit = DqixThumbnailCacheHit.MemoryMaster;
+                        result.Master = master.Metadata;
+                        result.Image = DqixThumbnailBitmapTools.CloneArgb(master.Image);
+                        return result;
+                    }
+                    Bitmap resized = DqixThumbnailBitmapTools.FitDisplay(master.Image, width, height);
+                    rememberDisplayLocked(displayKey, masterKey, master.Metadata, DqixThumbnailBitmapTools.CloneArgb(resized));
+                    result.Found = true;
+                    result.Hit = DqixThumbnailCacheHit.ResizedFromMaster;
+                    result.Master = master.Metadata;
+                    result.Image = resized;
+                    return result;
+                }
+                RemoveMasterLocked(masterKey);
+            }
+        }
+        if (!hasEntry) return result;
+
+        Bitmap fromDisk = store.ReadMaster(entry, token);
+        if (fromDisk == null) return result;
+        try
+        {
+            store.Touch(masterKey);
+            lock (memoryGate)
+            {
+                rememberMasterLocked(masterKey, entry, DqixThumbnailBitmapTools.CloneArgb(fromDisk));
+                if (masterSize)
+                {
+                    result.Found = true;
+                    result.Hit = DqixThumbnailCacheHit.DiskMaster;
+                    result.Master = entry;
+                    result.Image = DqixThumbnailBitmapTools.CloneArgb(fromDisk);
+                    return result;
+                }
+                Bitmap resized = DqixThumbnailBitmapTools.FitDisplay(fromDisk, width, height);
+                rememberDisplayLocked(displayKey, masterKey, entry, DqixThumbnailBitmapTools.CloneArgb(resized));
+                result.Found = true;
+                result.Hit = DqixThumbnailCacheHit.ResizedFromMaster;
+                result.Master = entry;
+                result.Image = resized;
+                return result;
+            }
+        }
+        finally { fromDisk.Dispose(); }
+    }
+
+    public void PutMaster(object masterIdentity, object result, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (disposed) throw new ObjectDisposedException("DqixThumbnailCache");
+        DqixThumbnailIdentityData identity = DqixThumbnailIdentityReader.Read(masterIdentity, true);
+        store.WriteMaster(masterIdentity, result, token);
+        Bitmap source = DqixThumbnailReflection.Get(result, "Image") as Bitmap;
+        if (source == null) return;
+        DqixThumbnailMasterEntry entry;
+        if (!store.TryGetEntry(identity.MasterKey, out entry)) return;
+        Bitmap copy = DqixThumbnailBitmapTools.CloneArgb(source);
+        lock (memoryGate)
+        {
+            removeDisplaysForMasterLocked(identity.MasterKey);
+            rememberMasterLocked(identity.MasterKey, entry, copy);
+        }
+    }
+
+    public void MarkUnavailable(object masterIdentity, string fingerprint, string reason, string detail)
+    {
+        if (disposed) throw new ObjectDisposedException("DqixThumbnailCache");
+        DqixThumbnailIdentityData identity = DqixThumbnailIdentityReader.Read(masterIdentity, false);
+        store.MarkUnavailable(masterIdentity, fingerprint, reason, detail);
+        lock (memoryGate)
+        {
+            RemoveMasterLocked(identity.MasterKey);
+            removeDisplaysForMasterLocked(identity.MasterKey);
+        }
+    }
+
+    public bool IsUnavailable(object identity, out string reason)
+    {
+        reason = null;
+        if (disposed) throw new ObjectDisposedException("DqixThumbnailCache");
+        DqixThumbnailIdentityData current = DqixThumbnailIdentityReader.Read(identity, false);
+        DqixThumbnailUnavailableEntry unavailable;
+        if (!store.TryGetUnavailable(current.MasterKey, out unavailable)) return false;
+        if (!String.Equals(unavailable.Fingerprint ?? "", current.Fingerprint ?? "", StringComparison.Ordinal)) return false;
+        reason = unavailable.Reason ?? "";
+        return true;
+    }
+
+    public void ClearMemory()
+    {
+        lock (memoryGate)
+        {
+            foreach (var pair in masterMemory) DisposeQuietly(pair.Value.Image);
+            foreach (var pair in displayMemory) DisposeQuietly(pair.Value.Image);
+            masterMemory.Clear(); displayMemory.Clear();
+            masterMemoryBytes = 0; displayMemoryBytes = 0;
+        }
+    }
+
+    public void Invalidate(object identity)
+    {
+        if (disposed) throw new ObjectDisposedException("DqixThumbnailCache");
+        DqixThumbnailIdentityData data = DqixThumbnailIdentityReader.Read(identity, false);
+        store.Remove(data.MasterKey);
+        store.ClearUnavailable(data.MasterKey);
+        store.Flush();
+        lock (memoryGate)
+        {
+            RemoveMasterLocked(data.MasterKey);
+            removeDisplaysForMasterLocked(data.MasterKey);
+        }
+    }
+
+    static void DisposeQuietly(Bitmap image)
+    {
+        if (image == null) return;
+        try { image.Dispose(); } catch (Exception) { }
+    }
+
+    void RemoveMasterLocked(string masterKey)
+    {
+        MasterMemoryEntry entry;
+        if (!masterMemory.TryGetValue(masterKey, out entry)) return;
+        masterMemory.Remove(masterKey);
+        masterMemoryBytes = Math.Max(0, masterMemoryBytes - entry.Bytes);
+        DisposeQuietly(entry.Image);
+    }
+    void RemoveDisplayLocked(DisplayKey key)
+    {
+        DisplayMemoryEntry entry;
+        if (!displayMemory.TryGetValue(key, out entry)) return;
+        displayMemory.Remove(key);
+        displayMemoryBytes = Math.Max(0, displayMemoryBytes - entry.Bytes);
+        DisposeQuietly(entry.Image);
+    }
+    void removeDisplaysForMasterLocked(string masterKey)
+    {
+        var keys = new List<DisplayKey>();
+        foreach (var pair in displayMemory)
+            if (String.Equals(pair.Key.MasterKey, masterKey, StringComparison.OrdinalIgnoreCase)) keys.Add(pair.Key);
+        foreach (DisplayKey key in keys) RemoveDisplayLocked(key);
+    }
+    void rememberMasterLocked(string masterKey, DqixThumbnailMasterEntry metadata, Bitmap image)
+    {
+        RemoveMasterLocked(masterKey);
+        long bytes = (long)image.Width * image.Height * 4L;
+        masterMemory[masterKey] = new MasterMemoryEntry { Image = image, Metadata = metadata, Bytes = bytes, LastUseUtc = DateTime.UtcNow };
+        masterMemoryBytes += bytes;
+        while (masterMemory.Count > MaxMasterMemoryEntries || masterMemoryBytes > MaxMasterMemoryBytes)
+        {
+            string oldestKey = null; DateTime oldest = DateTime.MaxValue;
+            foreach (var pair in masterMemory)
+                if (pair.Value.LastUseUtc < oldest) { oldest = pair.Value.LastUseUtc; oldestKey = pair.Key; }
+            if (oldestKey == null) break;
+            RemoveMasterLocked(oldestKey);
+        }
+    }
+    void rememberDisplayLocked(DisplayKey key, string masterKey, DqixThumbnailMasterEntry metadata, Bitmap image)
+    {
+        RemoveDisplayLocked(key);
+        long bytes = (long)image.Width * image.Height * 4L;
+        displayMemory[key] = new DisplayMemoryEntry { Image = image, MasterKey = masterKey, Metadata = metadata, Bytes = bytes, LastUseUtc = DateTime.UtcNow };
+        displayMemoryBytes += bytes;
+        while (displayMemory.Count > MaxDisplayMemoryEntries || displayMemoryBytes > MaxDisplayMemoryBytes)
+        {
+            DisplayKey oldestKey = default(DisplayKey); DateTime oldest = DateTime.MaxValue; bool found = false;
+            foreach (var pair in displayMemory)
+                if (pair.Value.LastUseUtc < oldest) { oldest = pair.Value.LastUseUtc; oldestKey = pair.Key; found = true; }
+            if (!found) break;
+            RemoveDisplayLocked(oldestKey);
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (memoryGate)
+        {
+            if (disposed) return;
+            disposed = true;
+            foreach (var pair in masterMemory) DisposeQuietly(pair.Value.Image);
+            foreach (var pair in displayMemory) DisposeQuietly(pair.Value.Image);
+            masterMemory.Clear(); displayMemory.Clear();
+            masterMemoryBytes = 0; displayMemoryBytes = 0;
+        }
+        if (ownsStore) store.Dispose();
+        else { try { store.Flush(); } catch (ObjectDisposedException) { } }
+    }
+}

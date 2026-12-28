@@ -1149,26 +1149,83 @@ public sealed class DqixModelResources
             "NARC member identity/offset/length differs from its source context.");
         byte[] result = new byte[end - start]; Buffer.BlockCopy(bytes, offset, result, 0, result.Length); return result;
     }
+    sealed class AnimationMemberCacheEntry
+    {
+        public long Length, WriteTicks, CreateTicks;
+        public byte[] Bytes;
+        public DateTime LastUseUtc;
+    }
+    readonly object animationMemberGate = new object();
+    readonly Dictionary<string, AnimationMemberCacheEntry> animationMemberCache = new Dictionary<string, AnimationMemberCacheEntry>(StringComparer.OrdinalIgnoreCase);
+    const int AnimationMemberCacheLimit = 128;
+    // Tier 3: reuse exact verified archive-member bytes/decompression across thumbnail, preview and
+    // export loads. The cache is keyed by path, wrapper chain and expected hashes, and every hit
+    // re-stats the source file; a changed file is decoded and verified again. Only bytes whose
+    // expected hash was checked are retained, so a changed or untrusted input is never reused.
     byte[] ReadAnimationMember(DqixAnimationMember member, CancellationToken token)
     {
         string path = LocalPath(workspace, member.Path);
-        if (String.IsNullOrEmpty(member.WrapperChain)) return ReadBytes(path, 4194304, token);
-        Check(HashText(member.SourceSHA256), "Wrapped animation needs an exact source hash.");
-        byte[] bytes = ReadBytes(path, 16777216, token);
-        Check(Same(HashBytes(bytes), member.SourceSHA256), "Monster animation package changed; rebuild the index.");
-        var steps = member.WrapperChain.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
-        Check(steps.Length > 0 && steps.Length <= 6, "Animation wrapper chain depth limit.");
-        foreach (string step in steps)
+        string cacheKey = path + "|" + (member.WrapperChain ?? "") + "|" + (member.SHA256 ?? "").ToLowerInvariant() + "|" + (member.SourceSHA256 ?? "").ToLowerInvariant();
+        FileInfo before = new FileInfo(path);
+        long length = before.Exists ? before.Length : -1, write = before.Exists ? before.LastWriteTimeUtc.Ticks : 0, created = before.Exists ? before.CreationTimeUtc.Ticks : 0;
+        if (before.Exists)
         {
-            token.ThrowIfCancellationRequested();
-            var fields = Serializer().Deserialize<Dictionary<string, object>>(step); object kind;
-            Check(fields.TryGetValue("Type", out kind), "Missing animation wrapper type.");
-            if ((string)kind == "LZ10") bytes = Lz10(bytes, token);
-            else if ((string)kind == "NARC") bytes = NarcMember(bytes, Convert.ToInt32(fields["Index"]), Convert.ToInt32(fields["Offset"]), Convert.ToInt32(fields["Length"]));
-            else throw new InvalidDataException("Unsupported animation wrapper operation: " + kind);
+            lock (animationMemberGate)
+            {
+                AnimationMemberCacheEntry remembered;
+                if (animationMemberCache.TryGetValue(cacheKey, out remembered) && remembered.Length == length && remembered.WriteTicks == write && remembered.CreateTicks == created)
+                {
+                    remembered.LastUseUtc = DateTime.UtcNow;
+                    return remembered.Bytes;
+                }
+            }
         }
-        Check(bytes.Length <= 4194304 && Same(Hash(path, token), member.SourceSHA256), "Monster animation source changed during wrapper replay.");
-        return bytes;
+        byte[] result;
+        if (String.IsNullOrEmpty(member.WrapperChain))
+        {
+            result = ReadBytes(path, 4194304, token);
+        }
+        else
+        {
+            Check(HashText(member.SourceSHA256), "Wrapped animation needs an exact source hash.");
+            byte[] bytes = ReadBytes(path, 16777216, token);
+            Check(Same(HashBytes(bytes), member.SourceSHA256), "Monster animation package changed; rebuild the index.");
+            var steps = member.WrapperChain.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
+            Check(steps.Length > 0 && steps.Length <= 6, "Animation wrapper chain depth limit.");
+            foreach (string step in steps)
+            {
+                token.ThrowIfCancellationRequested();
+                var fields = Serializer().Deserialize<Dictionary<string, object>>(step); object kind;
+                Check(fields.TryGetValue("Type", out kind), "Missing animation wrapper type.");
+                if ((string)kind == "LZ10") bytes = Lz10(bytes, token);
+                else if ((string)kind == "NARC") bytes = NarcMember(bytes, Convert.ToInt32(fields["Index"]), Convert.ToInt32(fields["Offset"]), Convert.ToInt32(fields["Length"]));
+                else throw new InvalidDataException("Unsupported animation wrapper operation: " + kind);
+            }
+            Check(bytes.Length <= 4194304 && Same(Hash(path, token), member.SourceSHA256), "Monster animation source changed during wrapper replay.");
+            result = bytes;
+        }
+        // Retain only bytes that match the indexed member hash and byte length. The caller still
+        // performs its own length/hash check (and owns any rejection), but a tampered file is never
+        // cached for reuse by a later request.
+        if (HashText(member.SHA256) && result.LongLength == member.Bytes && Same(HashBytes(result), member.SHA256))
+        {
+            FileInfo after = new FileInfo(path);
+            if (after.Exists && after.Length == length && after.LastWriteTimeUtc.Ticks == write && after.CreationTimeUtc.Ticks == created)
+            {
+                lock (animationMemberGate)
+                {
+                    if (animationMemberCache.Count >= AnimationMemberCacheLimit)
+                    {
+                        string oldestKey = null; DateTime oldest = DateTime.MaxValue;
+                        foreach (var pair in animationMemberCache)
+                            if (pair.Value.LastUseUtc < oldest) { oldest = pair.Value.LastUseUtc; oldestKey = pair.Key; }
+                        if (oldestKey != null) animationMemberCache.Remove(oldestKey);
+                    }
+                    animationMemberCache[cacheKey] = new AnimationMemberCacheEntry { Length = length, WriteTicks = write, CreateTicks = created, Bytes = result, LastUseUtc = DateTime.UtcNow };
+                }
+            }
+        }
+        return result;
     }
     // A model opened from outside the library (a catalog member materialized to a temp folder) is copied
     // into the workspace, so every later read stays inside the guarded roots, and is then identified the
@@ -1198,6 +1255,65 @@ public sealed class DqixModelResources
         context.LastDisposition = "Opened from the catalog; its own geometry, no library pick";
         return context;
     }
+    sealed class VerifiedNativeCacheEntry
+    {
+        public string Source, Native, SourceSha, NativeSha;
+        public long SourceLength, SourceWrite, SourceCreate, NativeLength, NativeWrite, NativeCreate;
+        public byte[] Bytes;
+        public string Relationship;
+        public DateTime LastUseUtc;
+    }
+    readonly object verifiedNativeGate = new object();
+    readonly Dictionary<string, VerifiedNativeCacheEntry> verifiedNativeCache = new Dictionary<string, VerifiedNativeCacheEntry>(StringComparer.Ordinal);
+    const int VerifiedNativeCacheLimit = 64;
+    // Tier 3: reuse one verified native/image payload across the thumbnail load, preview load and
+    // exports of the same context. A hit re-stats source and native files first; any length or
+    // timestamp change falls through to the full read, hash and wrapper relationship proof.
+    bool TryGetVerifiedNative(string key, string source, string native, DqixModelContext context, out byte[] bytes, out string relationship)
+    {
+        bytes = null; relationship = null;
+        if (!File.Exists(source) || !File.Exists(native)) return false;
+        FileInfo sourceInfo = new FileInfo(source), nativeInfo = new FileInfo(native);
+        lock (verifiedNativeGate)
+        {
+            VerifiedNativeCacheEntry entry;
+            if (!verifiedNativeCache.TryGetValue(key, out entry)) return false;
+            if (!String.Equals(entry.Source, source, StringComparison.OrdinalIgnoreCase) ||
+                !String.Equals(entry.Native, native, StringComparison.OrdinalIgnoreCase) ||
+                !Same(entry.SourceSha, context.SourceSHA256) || !Same(entry.NativeSha, context.NativeSHA256) ||
+                entry.SourceLength != sourceInfo.Length || entry.SourceWrite != sourceInfo.LastWriteTimeUtc.Ticks || entry.SourceCreate != sourceInfo.CreationTimeUtc.Ticks ||
+                entry.NativeLength != nativeInfo.Length || entry.NativeWrite != nativeInfo.LastWriteTimeUtc.Ticks || entry.NativeCreate != nativeInfo.CreationTimeUtc.Ticks)
+            {
+                verifiedNativeCache.Remove(key);
+                return false;
+            }
+            entry.LastUseUtc = DateTime.UtcNow;
+            bytes = entry.Bytes; relationship = entry.Relationship;
+            return true;
+        }
+    }
+    void RememberVerifiedNative(string key, string source, string native, DqixModelContext context, byte[] bytes, string relationship)
+    {
+        if (bytes == null || !File.Exists(source) || !File.Exists(native)) return;
+        FileInfo sourceInfo = new FileInfo(source), nativeInfo = new FileInfo(native);
+        lock (verifiedNativeGate)
+        {
+            if (verifiedNativeCache.Count >= VerifiedNativeCacheLimit && !verifiedNativeCache.ContainsKey(key))
+            {
+                string oldestKey = null; DateTime oldest = DateTime.MaxValue;
+                foreach (var pair in verifiedNativeCache)
+                    if (pair.Value.LastUseUtc < oldest) { oldest = pair.Value.LastUseUtc; oldestKey = pair.Key; }
+                if (oldestKey != null) verifiedNativeCache.Remove(oldestKey);
+            }
+            verifiedNativeCache[key] = new VerifiedNativeCacheEntry
+            {
+                Source = source, Native = native, SourceSha = context.SourceSHA256, NativeSha = context.NativeSHA256,
+                SourceLength = sourceInfo.Length, SourceWrite = sourceInfo.LastWriteTimeUtc.Ticks, SourceCreate = sourceInfo.CreationTimeUtc.Ticks,
+                NativeLength = nativeInfo.Length, NativeWrite = nativeInfo.LastWriteTimeUtc.Ticks, NativeCreate = nativeInfo.CreationTimeUtc.Ticks,
+                Bytes = bytes, Relationship = relationship, LastUseUtc = DateTime.UtcNow
+            };
+        }
+    }
     private byte[] VerifyNative(DqixModelContext context, CancellationToken token)
     {
         if (context == null) throw new ArgumentNullException("context");
@@ -1211,9 +1327,18 @@ public sealed class DqixModelResources
             Check(!opened.StartsWith("\\\\", StringComparison.Ordinal) && opened.IndexOf('\0') < 0, "Only explicit local paths are allowed.");
             Check(File.Exists(opened), "The opened model file is missing.");
             Check(HashText(context.SourceSHA256) && HashText(context.NativeSHA256), "The opened model needs exact source and native hashes.");
+            string looseKey = "loose|" + workspace + "|" + context.Id + "|" + opened;
+            byte[] remembered; string rememberedRelationship;
+            if (TryGetVerifiedNative(looseKey, opened, opened, context, out remembered, out rememberedRelationship))
+            {
+                context.VerifiedSourceRelationship = rememberedRelationship;
+                return remembered;
+            }
             byte[] openedBytes = ReadBytes(opened, 8388608, token);
             Check(Same(HashBytes(openedBytes), context.NativeSHA256) && Same(context.SourceSHA256, context.NativeSHA256), "The opened model changed after it was read.");
-            context.VerifiedSourceRelationship = "Opened file read directly from its own path; no library binding.";
+            string looseRelationship = "Opened file read directly from its own path; no library binding.";
+            context.VerifiedSourceRelationship = looseRelationship;
+            RememberVerifiedNative(looseKey, opened, opened, context, openedBytes, looseRelationship);
             return openedBytes;
         }
         Check(HashText(context.SourceSHA256) && HashText(context.NativeSHA256) && Identity(context) == context.Id,
@@ -1222,6 +1347,13 @@ public sealed class DqixModelResources
             Check(Same(Hash(LocalPath(workspace, @"TEXTURE_EXPORT\files.csv"), token), context.InventorySHA256),
                 "Native inventory changed; rebuild the index.");
         string source = LocalPath(workspace, context.SourcePath), native = LocalPath(workspace, context.NativePath);
+        string nativeKey = "library|" + workspace + "|" + context.Id;
+        byte[] cachedNative; string cachedRelationship;
+        if (TryGetVerifiedNative(nativeKey, source, native, context, out cachedNative, out cachedRelationship))
+        {
+            context.VerifiedSourceRelationship = cachedRelationship;
+            return cachedNative;
+        }
         var original = ReadBytes(source, 33554432, token);
         // Decoded workspaces usually name the same file as original and native; read and hash it once.
         byte[] decoded = Same(source, native) ? original : ReadBytes(native, 8388608, token);
@@ -1262,6 +1394,7 @@ public sealed class DqixModelResources
         Check(Same(HashUnlinked(source, token), context.SourceSHA256) && Same(HashUnlinked(native, token), context.NativeSHA256),
             "Native/original source changed during relationship verification.");
         context.VerifiedSourceRelationship = relationship;
+        RememberVerifiedNative(nativeKey, source, native, context, decoded, relationship);
         return decoded;
     }
     static string Name(byte[] bytes, int offset)
@@ -1970,7 +2103,143 @@ public sealed class DqixModelResources
         catch { foreach (var item in result) item.Dispose(); throw; }
     }
 
+    // Tier 3: bounded shared decoded cache for verified texture pixels and resolved material
+    // bindings. A cached binding list is reused only after every canonical PNG still matches its
+    // recorded hash; snapped pixels are kept in a separate bounded decoded-pixel LRU. Callers get
+    // fresh Bitmap copies they own, exactly like a fresh resolution.
+    sealed class CachedBindingSnapshot
+    {
+        public int Material, Model, FlatR, FlatG, FlatB, NativeAlpha = 31;
+        public string ModelName, AssetId, PNGPath, PNGHash, Reason, TextureName, PaletteName, ExternalBank;
+        public string TextureOrigin, TextureContentHash, PixelKey;
+        public bool Alpha, FlatColor, DoubleSided, NativeTexture;
+        public Addressing Address;
+    }
+    sealed class BindingListCacheEntry { public List<CachedBindingSnapshot> Bindings; public DateTime LastUseUtc; }
+    sealed class DecodedPixelsCacheEntry { public Bitmap Image; public long Bytes; public DateTime LastUseUtc; }
+    readonly object sharedDecodedCacheGate = new object();
+    readonly Dictionary<string, BindingListCacheEntry> bindingListCache = new Dictionary<string, BindingListCacheEntry>(StringComparer.Ordinal);
+    readonly Dictionary<string, DecodedPixelsCacheEntry> decodedPixelsCache = new Dictionary<string, DecodedPixelsCacheEntry>(StringComparer.Ordinal);
+    const int BindingListCacheLimit = 64;
+    const int DecodedPixelsCacheLimit = 256;
+    const long DecodedPixelsMaxBytes = 64L * 1024L * 1024L;
     private List<Binding> ResolveBindings(DqixModelContext context, byte[] native, string copy, Dictionary<string, string> paletteHashes, CancellationToken token)
+    {
+        string bindingKey = workspace + "|" + context.Id + "|" + context.SourceSHA256 + "|" + context.NativeSHA256 + "|" +
+            (library.Catalog == null ? "explicit-test-library" : library.Catalog.Fingerprint) + "|" + codeIdentity;
+        List<Binding> remembered = TryHydrateBindings(bindingKey, token);
+        if (remembered != null) return remembered;
+        List<Binding> resolved = ResolveBindingsCore(context, native, copy, paletteHashes, token);
+        RememberBindings(bindingKey, resolved);
+        return resolved;
+    }
+    private List<Binding> TryHydrateBindings(string bindingKey, CancellationToken token)
+    {
+        lock (sharedDecodedCacheGate)
+        {
+            BindingListCacheEntry entry;
+            if (!bindingListCache.TryGetValue(bindingKey, out entry)) return null;
+            // A cached binding list is valid only while every canonical texture file still
+            // matches the exact PNG hash recorded when its pixels were verified.
+            foreach (CachedBindingSnapshot snapshot in entry.Bindings)
+            {
+                if (String.IsNullOrEmpty(snapshot.PNGPath) || String.IsNullOrEmpty(snapshot.PNGHash)) continue;
+                try
+                {
+                    DqixViewerStartup.NoLinks(snapshot.PNGPath);
+                    if (!File.Exists(snapshot.PNGPath) || !Same(HashUnlinked(snapshot.PNGPath, token), snapshot.PNGHash)) { bindingListCache.Remove(bindingKey); return null; }
+                }
+                catch (Exception) { bindingListCache.Remove(bindingKey); return null; }
+            }
+            var hydrated = new List<Binding>();
+            try
+            {
+                foreach (CachedBindingSnapshot snapshot in entry.Bindings)
+                {
+                    Bitmap pixels = null;
+                    if (!String.IsNullOrEmpty(snapshot.PixelKey))
+                    {
+                        DecodedPixelsCacheEntry decoded;
+                        if (!decodedPixelsCache.TryGetValue(snapshot.PixelKey, out decoded)) { bindingListCache.Remove(bindingKey); return null; }
+                        decoded.LastUseUtc = DateTime.UtcNow;
+                        pixels = CopyPixels(decoded.Image);
+                    }
+                    hydrated.Add(new Binding
+                    {
+                        Material = snapshot.Material, Model = snapshot.Model, ModelName = snapshot.ModelName,
+                        AssetId = snapshot.AssetId, PNGPath = snapshot.PNGPath, PNGHash = snapshot.PNGHash, Reason = snapshot.Reason,
+                        TextureName = snapshot.TextureName, PaletteName = snapshot.PaletteName, ExternalBank = snapshot.ExternalBank,
+                        Alpha = snapshot.Alpha, FlatColor = snapshot.FlatColor, DoubleSided = snapshot.DoubleSided, NativeTexture = snapshot.NativeTexture,
+                        TextureOrigin = snapshot.TextureOrigin, TextureContentHash = snapshot.TextureContentHash,
+                        FlatR = snapshot.FlatR, FlatG = snapshot.FlatG, FlatB = snapshot.FlatB, NativeAlpha = snapshot.NativeAlpha,
+                        Address = snapshot.Address, Pixels = pixels
+                    });
+                }
+                entry.LastUseUtc = DateTime.UtcNow;
+                return hydrated;
+            }
+            catch (Exception)
+            {
+                foreach (Binding binding in hydrated) if (binding.Pixels != null) binding.Pixels.Dispose();
+                bindingListCache.Remove(bindingKey);
+                return null;
+            }
+        }
+    }
+    private void RememberBindings(string bindingKey, List<Binding> bindings)
+    {
+        if (bindings == null) return;
+        var snapshots = new List<CachedBindingSnapshot>(bindings.Count);
+        lock (sharedDecodedCacheGate)
+        {
+            foreach (Binding binding in bindings)
+            {
+                string pixelKey = null;
+                if (binding.Pixels != null)
+                {
+                    pixelKey = !String.IsNullOrEmpty(binding.PNGHash) ? "png|" + binding.PNGHash.ToLowerInvariant()
+                        : !String.IsNullOrEmpty(binding.TextureContentHash) ? "pixels|" + binding.TextureContentHash.ToLowerInvariant()
+                        : "pixels|" + HashBitmap(binding.Pixels);
+                    if (!decodedPixelsCache.ContainsKey(pixelKey))
+                    {
+                        Bitmap copy = CopyPixels(binding.Pixels);
+                        decodedPixelsCache[pixelKey] = new DecodedPixelsCacheEntry { Image = copy, Bytes = (long)copy.Width * copy.Height * 4L, LastUseUtc = DateTime.UtcNow };
+                        long total = 0; foreach (var pair in decodedPixelsCache) total += pair.Value.Bytes;
+                        while (decodedPixelsCache.Count > DecodedPixelsCacheLimit || total > DecodedPixelsMaxBytes)
+                        {
+                            string oldestKey = null; DateTime oldest = DateTime.MaxValue;
+                            foreach (var pair in decodedPixelsCache)
+                                if (pair.Key != pixelKey && pair.Value.LastUseUtc < oldest) { oldest = pair.Value.LastUseUtc; oldestKey = pair.Key; }
+                            if (oldestKey == null) break;
+                            total -= decodedPixelsCache[oldestKey].Bytes;
+                            try { decodedPixelsCache[oldestKey].Image.Dispose(); } catch (Exception) { }
+                            decodedPixelsCache.Remove(oldestKey);
+                        }
+                    }
+                    else decodedPixelsCache[pixelKey].LastUseUtc = DateTime.UtcNow;
+                }
+                snapshots.Add(new CachedBindingSnapshot
+                {
+                    Material = binding.Material, Model = binding.Model, ModelName = binding.ModelName, AssetId = binding.AssetId,
+                    PNGPath = binding.PNGPath, PNGHash = binding.PNGHash, Reason = binding.Reason, TextureName = binding.TextureName,
+                    PaletteName = binding.PaletteName, ExternalBank = binding.ExternalBank, Alpha = binding.Alpha,
+                    FlatColor = binding.FlatColor, DoubleSided = binding.DoubleSided, NativeTexture = binding.NativeTexture,
+                    TextureOrigin = binding.TextureOrigin, TextureContentHash = binding.TextureContentHash,
+                    FlatR = binding.FlatR, FlatG = binding.FlatG, FlatB = binding.FlatB, NativeAlpha = binding.NativeAlpha,
+                    Address = binding.Address, PixelKey = pixelKey
+                });
+            }
+            if (bindingListCache.Count >= BindingListCacheLimit && !bindingListCache.ContainsKey(bindingKey))
+            {
+                string oldestKey = null; DateTime oldest = DateTime.MaxValue;
+                foreach (var pair in bindingListCache)
+                    if (pair.Value.LastUseUtc < oldest) { oldest = pair.Value.LastUseUtc; oldestKey = pair.Key; }
+                if (oldestKey != null) bindingListCache.Remove(oldestKey);
+            }
+            bindingListCache[bindingKey] = new BindingListCacheEntry { Bindings = snapshots, LastUseUtc = DateTime.UtcNow };
+        }
+    }
+    private List<Binding> ResolveBindingsCore(DqixModelContext context, byte[] native, string copy, Dictionary<string, string> paletteHashes, CancellationToken token)
     {
         var bindings = new List<Binding>();
         List<DqixTextureEvidence.StaticMaterialBinding> nativePairs;
@@ -2341,29 +2610,96 @@ public sealed class DqixModelResources
     }
     // True when a derived-cache entry for this native model can serve a rest-pose thumbnail load.
     // This only decides whether a cold thumbnail may start its converter before binding resolution
-    // finishes; a real hit still passes VerifyReceipt after the key is computed.
+    // finishes; a real hit still passes VerifyReceipt after the key is computed. The cache
+    // accounting set is built once per resources instance and updated on every committed write
+    // or eviction, so this never enumerates the cache directory on a per-resource miss.
     private bool ThumbnailConversionCached(string nativeHash)
     {
+        lock (cacheGate)
+        {
+            EnsureCacheAccountingLocked();
+            return restConversionNativeHashes.Contains(nativeHash);
+        }
+    }
+    private void EnsureCacheAccountingLocked()
+    {
+        if (cacheAccountingInitialized) return;
+        cacheAccountingInitialized = true;
+        if (!Directory.Exists(cache)) return;
         try
         {
-            foreach (string entry in Directory.GetDirectories(cache))
+            foreach (string directory in Directory.GetDirectories(cache))
             {
-                if (!HashText(Path.GetFileName(entry))) continue;
-                string receiptPath = Path.Combine(entry, "receipt.json");
-                if (!File.Exists(receiptPath)) continue;
-                Receipt receipt;
-                try { receipt = Serializer().Deserialize<Receipt>(Encoding.UTF8.GetString(File.ReadAllBytes(receiptPath))); }
+                string name = Path.GetFileName(directory);
+                if (!HashText(name)) continue;
+                long bytes = 0;
+                bool hasAnimation = false;
+                try
+                {
+                    foreach (string file in CacheFiles(directory))
+                    {
+                        bytes += new FileInfo(file).Length;
+                        if (Path.GetFileName(file).StartsWith("anim-", StringComparison.OrdinalIgnoreCase)) hasAnimation = true;
+                    }
+                }
                 catch (Exception) { continue; }
-                if (receipt == null || receipt.Version != Version || !Same(receipt.NativeSHA256, nativeHash) ||
-                    !Same(receipt.ConverterSHA256, ConverterSHA256)) continue;
-                bool hasAnimationMember = false;
-                foreach (FileIdentity file in receipt.Files)
-                    if (file.Path != null && file.Path.StartsWith("anim-", StringComparison.OrdinalIgnoreCase)) { hasAnimationMember = true; break; }
-                if (!hasAnimationMember) return true;
+                cacheEntryBytes[directory] = bytes;
+                cacheAccountingTotalBytes += bytes;
+                cacheAccountingTotalEntries++;
+                string nativeHash = ReceiptNativeHash(directory);
+                if (!String.IsNullOrEmpty(nativeHash))
+                {
+                    cacheEntryNativeHashes[directory] = nativeHash;
+                    if (!hasAnimation) restConversionNativeHashes.Add(nativeHash);
+                }
             }
         }
         catch (Exception) { }
-        return false;
+        cacheAccountingLastScanUtc = DateTime.UtcNow;
+    }
+    string ReceiptNativeHash(string directory)
+    {
+        try
+        {
+            string receiptPath = Path.Combine(directory, "receipt.json");
+            if (!File.Exists(receiptPath)) return null;
+            Receipt receipt = Serializer().Deserialize<Receipt>(Encoding.UTF8.GetString(File.ReadAllBytes(receiptPath)));
+            if (receipt == null || receipt.Version != Version || receipt.ConverterSHA256 != ConverterSHA256) return null;
+            return String.IsNullOrEmpty(receipt.NativeSHA256) ? null : receipt.NativeSHA256.ToLowerInvariant();
+        }
+        catch (Exception) { return null; }
+    }
+    void RemoveCacheAccountingLocked(string directory)
+    {
+        long oldBytes;
+        if (cacheEntryBytes.TryGetValue(directory, out oldBytes))
+        {
+            cacheEntryBytes.Remove(directory);
+            cacheAccountingTotalBytes = Math.Max(0, cacheAccountingTotalBytes - oldBytes);
+            cacheAccountingTotalEntries = Math.Max(0, cacheAccountingTotalEntries - 1);
+        }
+        string nativeHash;
+        if (cacheEntryNativeHashes.TryGetValue(directory, out nativeHash))
+        {
+            cacheEntryNativeHashes.Remove(directory);
+            bool stillRest = false;
+            foreach (var pair in cacheEntryNativeHashes)
+                if (Same(pair.Value, nativeHash) && restConversionNativeHashes.Contains(pair.Value) && cacheEntryBytes.ContainsKey(pair.Key)) { stillRest = true; break; }
+            if (!stillRest) restConversionNativeHashes.Remove(nativeHash);
+        }
+    }
+    void AddCacheAccountingLocked(string directory, long bytes, string nativeHash, bool restCompatible)
+    {
+        RemoveCacheAccountingLocked(directory);
+        cacheEntryBytes[directory] = bytes;
+        cacheAccountingTotalBytes += bytes;
+        cacheAccountingTotalEntries++;
+        if (!String.IsNullOrEmpty(nativeHash))
+        {
+            string lowered = nativeHash.ToLowerInvariant();
+            cacheEntryNativeHashes[directory] = lowered;
+            if (restCompatible) restConversionNativeHashes.Add(lowered);
+        }
     }
     private void VerifyReceipt(string directory, string key, CancellationToken token)
     {
@@ -2415,6 +2751,21 @@ public sealed class DqixModelResources
     readonly object cachePinGate = new object();
     readonly Dictionary<string, int> pinnedCacheDirectories = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, DateTime> recentCacheDirectories = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+    // Incremental derived-cache accounting, guarded by cacheGate. The cache root is scanned once
+    // per resources instance (or when a test/workspace pre-populates entries before first use);
+    // every committed write and eviction updates these counts, so ordinary cache misses never
+    // enumerate the cache tree just to decide whether pruning is needed.
+    readonly Dictionary<string, long> cacheEntryBytes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, string> cacheEntryNativeHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> restConversionNativeHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    bool cacheAccountingInitialized;
+    long cacheAccountingTotalBytes;
+    int cacheAccountingTotalEntries;
+    DateTime cacheAccountingLastScanUtc;
+    const int MaxCacheEntries = 48;
+    const int CachePruneHighEntries = 64;
+    const long MaxCacheTotalBytes = 402653184;
+    const long CachePruneHighBytes = 469762048;
     static readonly TimeSpan RecentCacheGrace = TimeSpan.FromSeconds(30);
     static string NormalizeCacheDirectory(string directory)
     {
@@ -2478,42 +2829,66 @@ public sealed class DqixModelResources
             return false;
         }
     }
+    // Prune only when the incremental accounting shows the cache is over budget. The old
+    // implementation ran a recursive CacheFiles walk over every entry on every miss (58.22% of
+    // cold row time in the Phase 1 baseline). This check is O(1) in the common under-budget case.
+    private void PruneBeforeLoad()
+    {
+        lock (cacheGate)
+        {
+            EnsureCacheAccountingLocked();
+            if (cacheAccountingTotalEntries <= CachePruneHighEntries && cacheAccountingTotalBytes <= CachePruneHighBytes) return;
+        }
+        Prune();
+    }
     private void Prune()
     {
-        // Pruning runs from cache-miss paths that can execute in parallel (prewarm, tile
-        // thumbnails and the preview load). Serialize it and swallow entries that another
+        // Pruning runs from cache-miss or post-write paths that can execute in parallel (prewarm,
+        // tile thumbnails and the preview load). Serialize it and swallow entries that another
         // thread is using or has already removed; a prune must never fail a model load.
         try
         {
             lock (cacheGate)
             {
+                EnsureCacheAccountingLocked();
+                if (cacheAccountingTotalEntries <= MaxCacheEntries && cacheAccountingTotalBytes <= MaxCacheTotalBytes) return;
                 if (!Directory.Exists(cache)) return;
                 var entries = new DirectoryInfo(cache).GetDirectories().Where(d => HashText(d.Name)).OrderBy(d => d.LastWriteTimeUtc).ToList();
-                long bytes = 0;
+                // Reconcile sizes only for entries missing from the incremental map (for example
+                // an entry copied into the workspace after this resources instance started).
                 foreach (var entry in entries)
                 {
-                    try { bytes += CacheFiles(entry.FullName).Sum(f => new FileInfo(f).Length); }
+                    long known;
+                    if (cacheEntryBytes.TryGetValue(entry.FullName, out known)) continue;
+                    try
+                    {
+                        long bytes = CacheFiles(entry.FullName).Sum(f => new FileInfo(f).Length);
+                        cacheEntryBytes[entry.FullName] = bytes;
+                        cacheAccountingTotalBytes += bytes;
+                        cacheAccountingTotalEntries++;
+                    }
                     catch (Exception) { }
                 }
                 DateTime now = DateTime.UtcNow;
                 int guard = entries.Count + 1;
-                while ((entries.Count > 48 || bytes > 402653184) && guard-- > 0)
+                while ((cacheAccountingTotalEntries > MaxCacheEntries || cacheAccountingTotalBytes > MaxCacheTotalBytes) && guard-- > 0)
                 {
                     DirectoryInfo entry = null;
                     foreach (var candidate in entries)
                         if (!CacheDirectoryProtected(candidate.FullName, now)) { entry = candidate; break; }
                     if (entry == null) break;
                     entries.Remove(entry);
+                    long size;
+                    cacheEntryBytes.TryGetValue(entry.FullName, out size);
                     try
                     {
-                        long size = 0;
-                        try { size = CacheFiles(entry.FullName).Sum(f => new FileInfo(f).Length); } catch (Exception) { }
                         DqixViewerStartup.NoLinks(entry.FullName);
                         Directory.Delete(entry.FullName, true);
-                        bytes -= size;
+                        RemoveCacheAccountingLocked(entry.FullName);
                     }
                     catch (Exception) { }
                 }
+                cacheAccountingLastScanUtc = DateTime.UtcNow;
             }
         }
         catch (Exception) { }
@@ -2657,15 +3032,14 @@ public sealed class DqixModelResources
                 earlyConversion = Task.Factory.StartNew(delegate { ConvertBounded(tool, copy, null, earlyOutput, earlyToken, null); },
                     CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             }
-            // Stage every attached same-container animation member before any binding work. Staging is
-            // unconditional so a tampered member rejects even on a cache hit; the staged copies are only fed to the
-            // converter on a miss. Each copy must match the indexed byte length and SHA256 exactly.
+            // Verify every attached same-container animation member before any binding work, so a
+            // tampered member rejects even on a cache hit. Streams are no longer written to the cache
+            // staging folder here: material/colour/pattern tracks are decoded directly from these
+            // verified bytes, and skeletal BCA files are staged only on a conversion miss. A cache hit
+            // therefore performs no animation file staging at all.
             var extraInputs = new List<string>();
             long animationTotal = 0;
-            // Phase 3: stage material (BTA0) and pattern (BTP0) members natively. These are NOT fed to
-            // apicula (it does not emit them to the DAE path); they are decoded by DqixAreaScenes after
-            // the converter runs. Staging is unconditional so a tampered member rejects even on cache hit.
-            var materialInputs = new List<string>();
+            var materialInputs = new List<byte[]>();
             long materialTotal = 0;
             for (int i = 0; i < context.MaterialAnimations.Count; i++)
             {
@@ -2675,11 +3049,9 @@ public sealed class DqixModelResources
                     "Same-container material animation member changed; rebuild the index: " + member.Name);
                 materialTotal += memberBytes.LongLength;
                 Check(materialTotal <= 16777216, "Same-container material animation staging byte limit.");
-                string staged = Path.Combine(pending, "material-" + i + ".nsbta");
-                File.WriteAllBytes(staged, memberBytes);
-                materialInputs.Add(staged);
+                materialInputs.Add(memberBytes);
             }
-            var colourInputs = new List<string>();
+            var colourInputs = new List<byte[]>();
             long colourTotal = 0;
             for (int i = 0; i < context.ColourAnimations.Count; i++)
             {
@@ -2689,11 +3061,9 @@ public sealed class DqixModelResources
                     "Same-container colour animation member changed; rebuild the index: " + member.Name);
                 colourTotal += memberBytes.LongLength;
                 Check(colourTotal <= 16777216, "Same-container colour animation staging byte limit.");
-                string staged = Path.Combine(pending, "colour-" + i + ".nsbma");
-                File.WriteAllBytes(staged, memberBytes);
-                colourInputs.Add(staged);
+                colourInputs.Add(memberBytes);
             }
-            var patternInputs = new List<string>();
+            var patternInputs = new List<byte[]>();
             long patternTotal = 0;
             for (int i = 0; i < context.PatternAnimations.Count; i++)
             {
@@ -2703,10 +3073,9 @@ public sealed class DqixModelResources
                     "Same-container pattern animation member changed; rebuild the index: " + member.Name);
                 patternTotal += memberBytes.LongLength;
                 Check(patternTotal <= 16777216, "Same-container pattern animation staging byte limit.");
-                string staged = Path.Combine(pending, "pattern-" + i + ".nsbtp");
-                File.WriteAllBytes(staged, memberBytes);
-                patternInputs.Add(staged);
+                patternInputs.Add(memberBytes);
             }
+            var animationMemberBytes = new List<byte[]>();
             for (int i = 0; i < allAnimations.Count; i++)
             {
                 var member = allAnimations[i];
@@ -2715,9 +3084,7 @@ public sealed class DqixModelResources
                     (i < animations.Count ? "Same-container" : "Cross-container") + " animation member changed; rebuild the index: " + member.Name);
                 animationTotal += memberBytes.LongLength;
                 Check(animationTotal <= 16777216, "Same-container animation staging byte limit.");
-                string staged = Path.Combine(pending, "anim-" + i + ".nsbca");
-                File.WriteAllBytes(staged, memberBytes);
-                extraInputs.Add(staged);
+                animationMemberBytes.Add(memberBytes);
             }
             bindings = ResolveBindings(context, native, copy, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), token);
             string textureKey = String.Join("\n", bindings.Select(b => b.Material + ":" + b.AssetId + ":" + b.PNGHash + ":" + b.TextureName + ":" + b.PaletteName + ":" +
@@ -2776,8 +3143,18 @@ public sealed class DqixModelResources
                         lock (cacheGate)
                         {
                             if (Directory.Exists(destination)) { DqixViewerStartup.NoLinks(destination); Directory.Delete(destination, true); }
+                            RemoveCacheAccountingLocked(destination);
                         }
-                        Prune();
+                        PruneBeforeLoad();
+                        if (animationMemberBytes.Count > 0)
+                        {
+                            for (int i = 0; i < animationMemberBytes.Count; i++)
+                            {
+                                string staged = Path.Combine(pending, "anim-" + i + ".nsbca");
+                                File.WriteAllBytes(staged, animationMemberBytes[i]);
+                                extraInputs.Add(staged);
+                            }
+                        }
                         if (earlyConversion != null)
                         {
                             try { earlyConversion.Wait(token); }
@@ -2866,27 +3243,24 @@ public sealed class DqixModelResources
                     // apicula's DAE output, so they are decoded here from the staged native bytes using the verified
                     // DqixAreaScenes decoders. Each staged file yields one or more tracks/clips; they are attached to
                     // every parsed mesh (mirroring how clips are attached) and survive Merge via explicit copy below.
-                    foreach (string staged in materialInputs)
+                    foreach (byte[] bytes in materialInputs)
                     {
-                        byte[] bytes = File.ReadAllBytes(staged);
                         foreach (var track in DqixAreaScenes.ReadMaterialTracks(bytes, true))
                         {
                             var mt = new DqixModelMaterialTrack { Material = track.Material, Frames = track.Frames, Channels = track.Channels, UV = track.UV };
                             foreach (var parsed in meshes) parsed.MaterialTracks.Add(mt);
                         }
                     }
-                    foreach (string staged in colourInputs)
+                    foreach (byte[] bytes in colourInputs)
                     {
-                        byte[] bytes = File.ReadAllBytes(staged);
                         foreach (var track in DqixAreaScenes.ReadMaterialTracks(bytes, false))
                         {
                             var mt = new DqixModelMaterialTrack { Material = track.Material, Frames = track.Frames, Channels = track.Channels, UV = track.UV };
                             foreach (var parsed in meshes) parsed.MaterialTracks.Add(mt);
                         }
                     }
-                    foreach (string staged in patternInputs)
+                    foreach (byte[] bytes in patternInputs)
                     {
-                        byte[] bytes = File.ReadAllBytes(staged);
                         foreach (var pat in DqixAreaScenes.ReadPatterns(bytes))
                         {
                             Func<DqixAreaScenes.PatternTrack, DqixAreaScenes.PatternKey, DqixModelPatternKey> resolve =
@@ -2960,12 +3334,13 @@ public sealed class DqixModelResources
                             foreach (var parsed in meshes) DqixModelPatternAttach.Attach(parsed, new[] { pat }, resolve);
                         }
                     }
-                    if (extraInputs.Count > 0)
+                    int expectedAnimationCount = allAnimations.Count;
+                    if (expectedAnimationCount > 0)
                         foreach (var parsed in meshes)
-                            CheckAnimationAttachment(parsed.Clips.Count, extraInputs.Count);
+                            CheckAnimationAttachment(parsed.Clips.Count, expectedAnimationCount);
                     bool clipMismatch;
                     var mesh = Merge(meshes, nativeNames, out clipMismatch, token);
-                    int unavailableClips = Math.Max(0, extraInputs.Count - mesh.Clips.Count);
+                    int unavailableClips = Math.Max(0, expectedAnimationCount - mesh.Clips.Count);
                     var details = new StringBuilder().AppendLine(Limitations).AppendLine()
                         .Append("Context: ").AppendLine(context.Id).Append("Source: ").AppendLine(context.Source)
                         .Append("Original: ").AppendLine(context.SourcePath).Append("Original SHA256: ").AppendLine(context.SourceSHA256)
@@ -3105,13 +3480,19 @@ public sealed class DqixModelResources
                     if (!hit)
                     {
                         var receipt = new Receipt { Key = key, Version = Version, NativeSHA256 = context.NativeSHA256, ConverterSHA256 = ConverterSHA256, Provenance = details.ToString() };
+                        long entryBytes = 0;
                         foreach (string file in CacheFiles(root))
-                            receipt.Files.Add(new FileIdentity { Path = file.Substring(root.Length + 1), Bytes = new FileInfo(file).Length, SHA256 = Hash(file, token) });
+                        {
+                            long fileBytes = new FileInfo(file).Length;
+                            entryBytes += fileBytes;
+                            receipt.Files.Add(new FileIdentity { Path = file.Substring(root.Length + 1), Bytes = fileBytes, SHA256 = Hash(file, token) });
+                        }
                         File.WriteAllText(Path.Combine(root, "receipt.json"), Serializer().Serialize(receipt));
                         token.ThrowIfCancellationRequested();
                         lock (cacheGate)
                         {
                             Directory.Move(pending, destination);
+                            AddCacheAccountingLocked(destination, entryBytes, context.NativeSHA256, animationMemberBytes.Count == 0);
                             TouchCacheDirectory(destination);
                             PinCacheDirectory(destination);
                             pinnedProcessing = destination;
@@ -3230,8 +3611,9 @@ public sealed class DqixModelResources
                         : flatCount == mesh.Parts.Count ? "Verified native flat material colour (no texture) static approximation"
                         : textured + flatCount == mesh.Parts.Count ? "Verified textured and native flat material colour (no texture) static approximation"
                         : "Geometry with explicit untextured materials";
+                    if (!hit) PruneBeforeLoad();
                     return new DqixModelResult { Mesh = mesh, ContextId = context.Id, CacheKey = key, CacheDirectory = destination, CacheHit = hit,
-                        AttachedAnimations = extraInputs.Count, UnavailableAnimations = unavailableClips, AnimationDisposition = animationDisposition,
+                        AttachedAnimations = expectedAnimationCount, UnavailableAnimations = unavailableClips, AnimationDisposition = animationDisposition,
                         CrossContainerAnimations = crossContainer.Count > 0 ? crossContainer : null,
                         TexturedMaterials = textured, FlatColorMaterials = flatCount, Provenance = details.ToString(), Disposition = disposition };
                 }

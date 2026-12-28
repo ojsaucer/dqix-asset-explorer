@@ -51,6 +51,7 @@ try {
     $helpers += 'DqixLzDecompressor.cs','DqixCovGapExports.cs','DqixNarc.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixCollisionView.cs'
     $helpers += 'DqixDurableJson.cs'
     $helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs','DqixPreparationFiles.cs')
+    $helpers += @('DqixThumbnailMasterStore.cs','DqixThumbnailCache.cs')
     $helpers += @('DqixUniversalInventory.cs','DqixCensusRules.cs')
     $helpers += @('DqixSemanticIndex.cs','DqixMonsterPage.cs','DqixEquipmentItemPage.cs')
     $bound=@($helpers)+@('Start-DqixTextureViewer.ps1','Initialize-DqixViewerStartup.ps1','DqixFileSafety.ps1','DqixPreparationFiles.cs','DqixWorkspace.ps1','DqixGraphicsAdmission.ps1','dqix-sprite-layout-evidence.json','dqix-language-evidence.json')
