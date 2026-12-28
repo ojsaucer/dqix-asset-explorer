@@ -97,15 +97,26 @@ function Remove-DqixGateTestOutput([string]$Path, [string]$Base) {
         "GATE-WARNING test_output_root_refused $full" | Out-File -LiteralPath $Log -Append -Encoding utf8
         return $false
     }
-    $extended = '\\?\' + $full
     for ($attempt = 0; $attempt -lt 5; $attempt++) {
-        if (![IO.Directory]::Exists($extended)) { return $true }
+        if (!(Test-Path -LiteralPath $full)) { return $true }
         try {
-            [IO.Directory]::Delete($extended, $true)
+            Remove-Item -LiteralPath $full -Recurse -Force -ErrorAction Stop
             return $true
-        } catch { if ($attempt -lt 4) { Start-Sleep -Milliseconds (100 * ($attempt + 1)) } }
+        } catch {
+            try {
+                Get-ChildItem -LiteralPath $full -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object {
+                    $attributes = [IO.File]::GetAttributes($_.FullName)
+                    if (($attributes -band [IO.FileAttributes]::ReadOnly) -ne 0) {
+                        [IO.File]::SetAttributes($_.FullName, [IO.FileAttributes]($attributes -bxor [IO.FileAttributes]::ReadOnly))
+                    }
+                }
+                [IO.Directory]::Delete('\\?\' + $full, $true)
+                return $true
+            } catch { }
+            if ($attempt -lt 4) { Start-Sleep -Milliseconds (100 * ($attempt + 1)) }
+        }
     }
-    if ([IO.Directory]::Exists($extended)) {
+    if (Test-Path -LiteralPath $full) {
         "GATE-WARNING test_output_cleanup_failed $full" | Out-File -LiteralPath $Log -Append -Encoding utf8
         return $false
     }
