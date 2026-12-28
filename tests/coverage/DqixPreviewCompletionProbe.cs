@@ -516,172 +516,10 @@ namespace Dqix.Agent2
                 target.PreviewState = target.Status == "pass" ? PreviewStateFor(target.PixelState, target.Kind, target.Scope) : RefusedPreviewState(target.Kind, target.Reason);
         }
 
-        sealed class NcgrCandidate { public DqixTextureMemberSource Source; public DqixGraphics.Tiles Tiles; public string Error = ""; }
-        sealed class NclrCandidate { public DqixTextureMemberSource Source; public DqixGraphics.NitroPalette Palette; public string Error = ""; }
-        sealed class NcerCandidate { public DqixTextureMemberSource Source; public DqixNitroResource Bank; public string Error = ""; }
-        static string ExtensionOfName(string name)
-        {
-            string leaf = Leaf(name);
-            int dot = leaf.LastIndexOf('.');
-            return dot < 0 ? "" : leaf.Substring(dot).ToLowerInvariant();
-        }
-        static string NcerNcgrEdge(NcerCandidate ncer, NcgrCandidate ncgr)
-        {
-            if (ncer.Error.Length > 0) return ncer.Error;
-            if (ncgr.Error.Length > 0) return ncgr.Error;
-            DqixGraphics.Tiles tiles = ncgr.Tiles;
-            DqixNitroResource bank = ncer.Bank;
-            if (!bank.IsCell || !bank.CellsDecoded || bank.Cells.Count == 0 || bank.Cells.Count != bank.CellCount)
-                return "NCER cell bank is not fully decoded (cells " + bank.Cells.Count + "/" + bank.CellCount + ").";
-            if (tiles.Linear) return "NCGR is linear.";
-            if (tiles.VramTransfer) return "NCGR is VRAM-transfer.";
-            if (tiles.Bits != 4 && tiles.Bits != 8) return "NCGR bit depth is not supported.";
-            if (tiles.Count <= 0) return "NCGR holds no tiles.";
-            int expectedMapping = (bank.MappingMode << 20) | 0x10;
-            if (tiles.Mapping != (uint)expectedMapping)
-                return "NCER mapping mode " + bank.MappingMode + " differs from NCGR OBJ mapping 0x" + tiles.Mapping.ToString("x") + ".";
-            int tileUnit = 1 << bank.MappingMode;
-            bool[] covered = new bool[tiles.Count];
-            foreach (DqixNitroCellEntry cell in bank.Cells)
-            {
-                if (!cell.Valid) return "NCER cell " + cell.Index + " is invalid: " + cell.Reason;
-                foreach (DqixNitroCellObject obj in cell.Objects)
-                {
-                    if (obj.Unsupported != null) return "NCER cell " + cell.Index + " uses unsupported " + obj.Unsupported + ".";
-                    if (obj.Width <= 0 || obj.Height <= 0 || obj.Width % 8 != 0 || obj.Height % 8 != 0)
-                        return "NCER cell " + cell.Index + " object has non-8x8-aligned bounds.";
-                    int cols = obj.Width / 8, rows = obj.Height / 8;
-                    int baseTile = obj.TileIndex * tileUnit;
-                    int maxTile = baseTile + (rows - 1) * cols + (cols - 1);
-                    if (baseTile < 0 || maxTile >= tiles.Count)
-                        return "NCER cell " + cell.Index + " object references tile " + maxTile + ", outside " + tiles.Count + " NCGR tile(s).";
-                    for (int y = 0; y < rows; y++)
-                        for (int x = 0; x < cols; x++)
-                            covered[baseTile + y * cols + x] = true;
-                }
-            }
-            int coveredCount = 0;
-            for (int i = 0; i < covered.Length; i++) if (covered[i]) coveredCount++;
-            if (coveredCount != tiles.Count)
-                return "NCER cells reference " + coveredCount + " of " + tiles.Count + " NCGR tiles.";
-            return "";
-        }
-        static string NcerNclrEdge(NcerCandidate ncer, NclrCandidate nclr)
-        {
-            if (ncer.Error.Length > 0) return ncer.Error;
-            if (nclr.Error.Length > 0) return nclr.Error;
-            DqixGraphics.NitroPalette palette = nclr.Palette;
-            if (palette.Bits != 4 && palette.Bits != 8) return "NCLR bit depth is not supported.";
-            DqixNitroResource bank = ncer.Bank;
-            if (!bank.IsCell || !bank.CellsDecoded || bank.Cells.Count == 0 || bank.Cells.Count != bank.CellCount)
-                return "NCER cell bank is not fully decoded.";
-            foreach (DqixNitroCellEntry cell in bank.Cells)
-            {
-                if (!cell.Valid) return "NCER cell is invalid.";
-                foreach (DqixNitroCellObject obj in cell.Objects)
-                {
-                    if (palette.Bits == 8)
-                    {
-                        if (obj.PaletteBank != 0) return "NCER names palette bank " + obj.PaletteBank + " for an 8bpp NCLR.";
-                        if (Array.IndexOf(palette.Banks, 0) < 0) return "NCLR does not hold bank 0.";
-                    }
-                    else if (Array.IndexOf(palette.Banks, obj.PaletteBank) < 0)
-                        return "NCLR does not hold palette bank " + obj.PaletteBank + ".";
-                }
-            }
-            return "";
-        }
-        static int CountPerfectMatchings(bool[,] fit, int n, int row, bool[] used, int[] current, int[] first, ref bool firstSet)
-        {
-            if (row == n)
-            {
-                if (!firstSet)
-                {
-                    firstSet = true;
-                    for (int i = 0; i < n; i++) first[i] = current[i];
-                }
-                return 1;
-            }
-            int count = 0;
-            for (int col = 0; col < n; col++)
-            {
-                if (!fit[row, col] || used[col]) continue;
-                used[col] = true; current[row] = col;
-                count += CountPerfectMatchings(fit, n, row + 1, used, current, first, ref firstSet);
-                used[col] = false;
-                if (count > 1) break;
-            }
-            return count;
-        }
-        // Resolve a strict one-each NCGR/NCLR/NCER companion set only when the structural matching
-        // is unique (full NCER->NCGR tile coverage and valid NCER->NCLR palette banks). If it is not
-        // unique, pass the original siblings through so TryExportNcgr keeps its named refusal.
-        static List<DqixTextureMemberSource> ResolveNcgrSiblings(DqixTextureMemberSource target, List<DqixTextureMemberSource> siblings)
-        {
-            try
-            {
-                List<DqixTextureMemberSource> pool = new List<DqixTextureMemberSource>();
-                pool.Add(target);
-                if (siblings != null) pool.AddRange(siblings);
-                List<NcgrCandidate> ncgr = new List<NcgrCandidate>();
-                List<NclrCandidate> nclr = new List<NclrCandidate>();
-                List<NcerCandidate> ncer = new List<NcerCandidate>();
-                foreach (DqixTextureMemberSource source in pool)
-                {
-                    string ext = ExtensionOfName(source.Name);
-                    if (ext == ".ncgr")
-                    {
-                        NcgrCandidate c = new NcgrCandidate(); c.Source = source;
-                        try { c.Tiles = DqixGraphics.ReadNcgr(source.Data); } catch (Exception e) { c.Error = e.Message; }
-                        ncgr.Add(c);
-                    }
-                    else if (ext == ".nclr")
-                    {
-                        NclrCandidate c = new NclrCandidate(); c.Source = source;
-                        try { c.Palette = DqixGraphics.ReadNclr(source.Data); } catch (Exception e) { c.Error = e.Message; }
-                        nclr.Add(c);
-                    }
-                    else if (ext == ".ncer")
-                    {
-                        NcerCandidate c = new NcerCandidate(); c.Source = source;
-                        try { c.Bank = DqixNitroResource.Read(source.Data, source.Name); } catch (Exception e) { c.Error = e.Message; }
-                        ncer.Add(c);
-                    }
-                }
-                int n = ncgr.Count;
-                if (n <= 1 || n != nclr.Count || n != ncer.Count || n > 6) return siblings;
-                ncgr.Sort((a, b) => String.Compare(Leaf(a.Source.Name), Leaf(b.Source.Name), StringComparison.OrdinalIgnoreCase));
-                nclr.Sort((a, b) => String.Compare(Leaf(a.Source.Name), Leaf(b.Source.Name), StringComparison.OrdinalIgnoreCase));
-                ncer.Sort((a, b) => String.Compare(Leaf(a.Source.Name), Leaf(b.Source.Name), StringComparison.OrdinalIgnoreCase));
-                int targetIndex = -1;
-                for (int i = 0; i < n; i++)
-                    if (String.Equals(Leaf(ncgr[i].Source.Name), Leaf(target.Name), StringComparison.OrdinalIgnoreCase)) targetIndex = i;
-                if (targetIndex < 0) return siblings;
-                bool[,] fitG = new bool[n, n];
-                bool[,] fitP = new bool[n, n];
-                for (int i = 0; i < n; i++)
-                    for (int j = 0; j < n; j++)
-                    {
-                        fitG[i, j] = NcerNcgrEdge(ncer[i], ncgr[j]).Length == 0;
-                        fitP[i, j] = NcerNclrEdge(ncer[i], nclr[j]).Length == 0;
-                    }
-                bool firstGSet = false, firstPSet = false;
-                int[] firstG = new int[n], firstP = new int[n];
-                int countG = CountPerfectMatchings(fitG, n, 0, new bool[n], new int[n], firstG, ref firstGSet);
-                int countP = CountPerfectMatchings(fitP, n, 0, new bool[n], new int[n], firstP, ref firstPSet);
-                if (countG != 1 || countP != 1) return siblings;
-                int matchedNcer = -1;
-                for (int i = 0; i < n; i++) if (firstG[i] == targetIndex) matchedNcer = i;
-                if (matchedNcer < 0) return siblings;
-                int matchedNclr = firstP[matchedNcer];
-                if (matchedNclr < 0 || matchedNclr >= n) return siblings;
-                List<DqixTextureMemberSource> resolved = new List<DqixTextureMemberSource>();
-                resolved.Add(nclr[matchedNclr].Source);
-                resolved.Add(ncer[matchedNcer].Source);
-                return resolved;
-            }
-            catch { return siblings; }
-        }
+        // All texture-member previews (BCFG LZ10 table, BNSC screen, BNCG tile sheet, NCGR OBJ cells
+        // or explicit-dimension tile sheet, BNCL/NCLR swatch) go through the one conversion service
+        // in DqixCovGapExports via DqixTextureMember.Read. The probe keeps no pairing, matching or
+        // decoding code of its own.
         static void TryTextureMember(Target target, byte[] bytes, List<DqixTextureMemberSource> siblings, string tempDir, ref string outPng)
         {
             string ext = ExtractExtension(target.Entry.OriginalPath);
@@ -689,82 +527,43 @@ namespace Dqix.Agent2
             string failReason = "";
             if (ext == ".bcfg")
             {
-                byte[] decoded = bytes;
-                if (bytes.Length >= 4 && bytes[0] == 0x10)
+                DqixTextureMemberPreview preview = DqixTextureMember.Read(bytes, path, siblings);
+                try
                 {
-                    try { decoded = DqixLzDecompressor.DecompressLz10(bytes); } catch { decoded = bytes; }
+                    if (preview.Ok)
+                    {
+                        string png = Path.Combine(tempDir, "preview.png");
+                        target.Status = "pass"; target.Reason = ""; target.Kind = "bcfg-clip-name-table-partial"; target.Scope = ScopePartial;
+                        target.Outputs = preview.TileCount;
+                        preview.Bitmap.Save(png, ImageFormat.Png);
+                        target.OutputSha = CheckPngAndHash(target, png);
+                        return;
+                    }
+                    failReason = preview.Reason;
                 }
-                DqixBcfgPreview bcfg = DqixBcfgPreview.Read(decoded, path);
-                if (bcfg.Status != "ok") { failReason = bcfg.Reason; }
-                else
-                {
-                    string png = Path.Combine(tempDir, "preview.png");
-                    using (Bitmap bitmap = bcfg.RenderTableBitmap(960, 540, DqixBcfgPreviewPanel.MaxRows))
-                    using (Bitmap copy = new Bitmap(bitmap)) copy.Save(png, ImageFormat.Png);
-                    target.Status = "pass"; target.Reason = ""; target.Kind = "bcfg-clip-name-table-partial"; target.Scope = ScopePartial;
-                    target.Outputs = bcfg.Rows.Count; target.OutputSha = CheckPngAndHash(target, png);
-                    return;
-                }
+                finally { preview.Dispose(); }
             }
             else if (ext == ".bnsc" || ext == ".bncg" || ext == ".ncgr" || ext == ".bncl" || ext == ".nclr")
             {
-                DqixTextureMemberPreview old = DqixTextureMember.Read(new DqixTextureMemberSource(Leaf(path), bytes), siblings);
-                if (old.Ok)
+                DqixTextureMemberPreview preview = DqixTextureMember.Read(new DqixTextureMemberSource(Leaf(path), bytes), siblings);
+                try
                 {
-                    string png = Path.Combine(tempDir, "preview.png");
-                    target.Status = "pass"; target.Kind = ext == ".bnsc" ? "texture-member-screen-png" : ext == ".bncg" ? "texture-member-tile-sheet-png" : ext == ".ncgr" ? "texture-member-tile-sheet-png" : "texture-member-palette-swatch-png";
-                    target.Outputs = 1;
-                    try
+                    if (preview.Ok)
                     {
-                        if (old.Bitmap != null)
-                        {
-                            using (old) { old.Bitmap.Save(png, ImageFormat.Png); }
-                            target.OutputSha = CheckPngAndHash(target, png);
-                        }
-                        else { target.OutputSha = Hash(Encoding.UTF8.GetBytes(old.Describe())); }
-                        target.Reason = ""; return;
+                        string png = Path.Combine(tempDir, "preview.png");
+                        target.Status = "pass"; target.Reason = "";
+                        target.Kind = ext == ".bnsc" ? "texture-member-screen-png"
+                            : ext == ".bncg" ? "texture-member-tile-sheet-png"
+                            : ext == ".ncgr" ? (preview.Layout == "obj-cells" ? "ncgr-obj-cell-png" : "texture-member-tile-sheet-png")
+                            : "texture-member-palette-swatch-png";
+                        target.Outputs = 1;
+                        preview.Bitmap.Save(png, ImageFormat.Png);
+                        target.OutputSha = CheckPngAndHash(target, png);
+                        return;
                     }
-                    catch { /* fall through to cov-gap route */ }
+                    failReason = preview.Reason;
                 }
-                failReason = old.Reason;
-                if (ext == ".bnsc")
-                {
-                    DqixCovGapExports.TextureResult tr; string why;
-                    string png = Path.Combine(tempDir, "screen.png");
-                    if (DqixCovGapExports.TryExportScreen(bytes, path, siblings, png, out tr, out why))
-                    {
-                        target.Status = "pass"; target.Reason = ""; target.Kind = "bnsc-screen-tile-fit-png";
-                        target.Outputs = 1; target.OutputSha = CheckPngAndHash(target, png); return;
-                    }
-                    failReason = why;
-                }
-                else if (ext == ".bncg")
-                {
-                    DqixCovGapExports.TextureResult tr; string why;
-                    string png = Path.Combine(tempDir, "tiles.png");
-                    if (DqixCovGapExports.TryExportTile(bytes, path, siblings, png, out tr, out why))
-                    {
-                        target.Status = "pass"; target.Reason = ""; target.Kind = "bncg-tile-fit-png";
-                        target.Outputs = 1; target.OutputSha = CheckPngAndHash(target, png); return;
-                    }
-                    failReason = why;
-                }
-                else if (ext == ".ncgr")
-                {
-                    DqixCovGapExports.NcgrCellResult nr; string why;
-                    string outDir = Path.Combine(tempDir, "ncgr");
-                    Directory.CreateDirectory(outDir);
-                    List<DqixTextureMemberSource> ncgrSiblings = ResolveNcgrSiblings(new DqixTextureMemberSource(Leaf(path), bytes), siblings);
-                    if (DqixCovGapExports.TryExportNcgr(bytes, path, ncgrSiblings, outDir, out nr, out why))
-                    {
-                        string[] files = Directory.GetFiles(outDir, "*.png", SearchOption.TopDirectoryOnly);
-                        Array.Sort(files, StringComparer.OrdinalIgnoreCase);
-                        if (files.Length == 0) throw new InvalidDataException("NCGR preview produced no PNGs");
-                        target.Status = "pass"; target.Reason = ""; target.Kind = "ncgr-obj-cell-png";
-                        target.Outputs = files.Length; target.OutputSha = CheckPngAndHash(target, files[0]); return;
-                    }
-                    failReason = why;
-                }
+                finally { preview.Dispose(); }
             }
             target.Status = "refused"; target.Kind = "texture-member-preview"; target.Reason = failReason.Length > 0 ? failReason : "texture-member preview refused";
             target.Outputs = 0; target.OutputSha = "";

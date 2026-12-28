@@ -436,7 +436,7 @@ $ncgrRef = $summary['texture-member|NCGR|refused-obj-cell-pairing']
 $bnscPass = $summary['texture-member|BNSC|tile-index-fit-screen']
 $bnscRef = $summary['texture-member|BNSC|refused-pairing']
 if ($null -eq $bncgPass -or $bncgPass.Pass -ne 12 -or $bncgRef.Refused -ne 136) { throw 'texture regression: expected 12 passing BNCG sheets with screen-proved bank evidence and 136 refused BNCG rows' }
-if ($null -eq $ncgrPass -or $ncgrPass.Pass -ne 101 -or $ncgrRef.Refused -ne 123) { throw 'texture regression: expected 101 passing NCGR OBJ cell exports and 123 refused NCGR rows' }
+if ($null -eq $ncgrPass -or $ncgrPass.Pass -ne 114 -or $ncgrRef.Refused -ne 110) { throw 'texture regression: expected 114 passing NCGR OBJ cell exports and 110 refused NCGR rows' }
 if ($null -eq $bnscPass -or $bnscPass.Pass -ne 135 -or $bnscRef.Refused -ne 156) { throw 'texture regression: expected 135 passing BNSC screens and 156 refused BNSC rows' }
 
 $passTotal = @($manifestRows | Where-Object { $_[5] -eq 'pass' }).Count

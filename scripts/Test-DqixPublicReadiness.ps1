@@ -45,6 +45,7 @@ $suites=@(
     @{File='Test-DqixTextureLibrary.ps1';Args=@()},
     @{File='Test-DqixPackagedStartup.ps1';Args=@()},
     @{File='Test-DqixTextureMemberExport.ps1';Args=@()},
+    @{File='tests/agent2/Test-DqixConsolidatedConversions.ps1';Args=@()},
     @{File='Test-DqixAllFilesPage.ps1';Args=@()},
     @{File='Test-DqixDurableJson.ps1';Args=@()},
     @{File='Test-DqixSecondPersonReviewPacket.ps1';Args=@()},
@@ -179,11 +180,12 @@ $suites=@(
     @{File='Test-DqixTestOutputHygiene.ps1';Args=@()},
     @{File='Test-DqixTestRegistry.ps1';Args=@()}
 )
-# Full-gate pins. A skipped suite is never counted as passed: 153 suites run, 12 are on the
-# explicit allowlist below and must stay skipped, and 141 suites must pass. The passed count,
+# Full-gate pins. A skipped suite is never counted as passed: 154 suites run, 12 are on the
+# explicit allowlist below and must stay skipped, and 142 suites must pass. The passed count,
 # not the total, is the pin. Every allowlisted skip names its reason and is still reported.
-$script:ExpectedSuiteCount = 153
-$script:ExpectedPassedSuites = 141
+# Agent 2 added tests/agent2/Test-DqixConsolidatedConversions.ps1 on 2026-12-28 (153->154 total, 141->142 passed).
+$script:ExpectedSuiteCount = 154
+$script:ExpectedPassedSuites = 142
 $script:AllowedSkips = [ordered]@{
     'Test-DqixPreviewBackground.ps1' = 'font mask bank in this checkout is absent; the four font-mask export cases did not run'
     'Test-DqixSymbolNativeAudit.ps1' = 'no ROM at the checkout path; native certificate cases mutate a copy of a real ROM'
