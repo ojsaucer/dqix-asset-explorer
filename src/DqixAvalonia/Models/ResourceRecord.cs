@@ -24,8 +24,16 @@ public sealed record ItemRecipeRecord(
     int ResultItemId,
     string ResultName,
     int Success,
+    int SuccessMin,
+    int SuccessMax,
+    bool SuccessFixed,
     IReadOnlyList<RecipeIngredient> Ingredients,
-    IReadOnlyList<RecipeBookPlacement> Books);
+    IReadOnlyList<RecipeBookPlacement> Books)
+{
+    public string SuccessDisplay => !SuccessFixed && SuccessMin != SuccessMax
+        ? $"{SuccessMin} to {SuccessMax}%"
+        : $"{Success}%";
+}
 
 /// <summary>
 /// Portable record shape proposed for the shared catalog contract (see docs/workbench/avalonia-shell-2026-12-29.md).

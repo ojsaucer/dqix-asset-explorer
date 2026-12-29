@@ -231,19 +231,33 @@ public static class DqixModelCameraBounds
     {
         var points = new List<Point3D>();
         if (mesh != null && mesh.Parts != null) foreach (DqixModelPart part in mesh.Parts)
-            if (part != null && part.Positions != null) foreach (Point3D p in part.Positions) points.Add(p);
-        if (points.Count == 0)
         {
-            if (mesh != null && !mesh.Bounds.IsEmpty)
+            if (part == null || part.HiddenByNodeVisibility || part.Positions == null || part.Indices == null)
             {
-                Rect3D b = mesh.Bounds;
-                center = new Point3D(b.X + b.SizeX * 0.5, b.Y + b.SizeY * 0.5, b.Z + b.SizeZ * 0.5);
-                radius = Math.Sqrt(b.SizeX * b.SizeX + b.SizeY * b.SizeY + b.SizeZ * b.SizeZ) * 0.5;
-                if (!(radius >= MinRadius) || Double.IsNaN(radius) || Double.IsInfinity(radius)) radius = MinRadius;
-                return;
+                continue;
             }
-            center = new Point3D(0, 0, 0); radius = MinRadius; return;
+
+            for (int i = 0; i + 2 < part.Indices.Count; i += 3)
+            {
+                int i0 = part.Indices[i], i1 = part.Indices[i + 1], i2 = part.Indices[i + 2];
+                if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= part.Positions.Count || i1 >= part.Positions.Count || i2 >= part.Positions.Count)
+                {
+                    continue;
+                }
+
+                Point3D p0 = part.Positions[i0], p1 = part.Positions[i1], p2 = part.Positions[i2];
+                Vector3D cross = Vector3D.CrossProduct(p1 - p0, p2 - p0);
+                if (!(cross.LengthSquared > 1e-18) || double.IsNaN(cross.LengthSquared) || double.IsInfinity(cross.LengthSquared))
+                {
+                    continue;
+                }
+
+                points.Add(p0);
+                points.Add(p1);
+                points.Add(p2);
+            }
         }
+
         FitPoints(points, out center, out radius);
     }
 }

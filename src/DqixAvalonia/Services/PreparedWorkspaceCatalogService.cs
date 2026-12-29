@@ -494,6 +494,13 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
                 item.Statistics.Add(new DetailRow("Item type · Verified", category is null ? "Unknown" : TitleCase(category)));
                 item.Statistics.Add(new DetailRow("Buy · Verified", buy is null ? "Unknown" : $"{buy.Value} · itemdt +0x08"));
                 item.Statistics.Add(new DetailRow("Sell · Verified", sell is null ? "Unknown" : $"{sell.Value} · itemdt +0x06"));
+                if (!string.Equals(categoryKey, "t", StringComparison.OrdinalIgnoreCase))
+                {
+                    var itemAttack = ParseInt(GetString(row, "attack"));
+                    var itemDefence = ParseInt(GetString(row, "defence"));
+                    item.Statistics.Add(new DetailRow("Attack · Verified", itemAttack?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"));
+                    item.Statistics.Add(new DetailRow("Defence · Verified", itemDefence?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"));
+                }
                 item.Subtitle = $"{(category is null ? "Unknown type" : TitleCase(category))} · ID {id.Value} · Buy {buy?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"} · Sell {sell?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"}";
 
                 if (!equipmentByItemId.TryGetValue(id.Value, out var gear))
@@ -593,11 +600,27 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
                 }
 
                 var booksForRecipe = booksByRecipe.GetValueOrDefault(number.Value) ?? new List<RecipeBookPlacement>();
+                var successRange = recipe.TryGetProperty("success_range", out var range) && range.ValueKind == JsonValueKind.Object
+                    ? range
+                    : default;
+                var success = ParseInt(GetString(recipe, "success")) ?? 0;
+                var successMin = successRange.ValueKind == JsonValueKind.Object
+                    ? ParseInt(GetString(successRange, "min")) ?? success
+                    : success;
+                var successMax = successRange.ValueKind == JsonValueKind.Object
+                    ? ParseInt(GetString(successRange, "max")) ?? success
+                    : success;
+                var successFixed = successRange.ValueKind != JsonValueKind.Object
+                    || !successRange.TryGetProperty("fixed", out var fixedRange)
+                    || fixedRange.ValueKind == JsonValueKind.True;
                 var recipeRecord = new ItemRecipeRecord(
                     number.Value,
                     resultId.Value,
                     namesByItemId.GetValueOrDefault(resultId.Value, $"Unknown item ID {resultId.Value}"),
-                    ParseInt(GetString(recipe, "success")) ?? 0,
+                    success,
+                    successMin,
+                    successMax,
+                    successFixed,
                     ingredients,
                     booksForRecipe);
                 if (recordsByItemId.TryGetValue(resultId.Value, out var resultRecord))
@@ -617,22 +640,81 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
             }
         }
 
+        var recipesByNumber = allItems
+            .SelectMany(record => record.RecipesMade.Concat(record.RecipesUsed))
+            .DistinctBy(recipe => recipe.Number)
+            .ToDictionary(recipe => recipe.Number);
         var shopSlotCount = 0;
-        if (itemRoot.TryGetProperty("shops", out var shops) && shops.ValueKind == JsonValueKind.Array)
+        foreach (var item in allItems)
         {
-            foreach (var shop in shops.EnumerateArray())
+            item.RecipesMade.Clear();
+            item.RecipesUsed.Clear();
+            item.RecipeBookPlacements.Clear();
+            item.ShopPlacements.Clear();
+        }
+
+        foreach (var gear in equipment)
+        {
+            gear.RecipesMade.Clear();
+            gear.RecipesUsed.Clear();
+            gear.RecipeBookPlacements.Clear();
+            gear.ShopPlacements.Clear();
+        }
+
+        if (itemRoot.TryGetProperty("items", out itemRows) && itemRows.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var row in itemRows.EnumerateArray())
             {
-                var number = ParseInt(GetString(shop, "number"));
-                var rate = ParseInt(GetString(shop, "rate")) ?? 0;
-                var kind = ParseInt(GetString(shop, "kind")) ?? 0;
-                if (number is null || !shop.TryGetProperty("items", out var shopItems) || shopItems.ValueKind != JsonValueKind.Array) continue;
-                var slot = 0;
-                foreach (var itemIdElement in shopItems.EnumerateArray())
+                var id = ParseInt(GetString(row, "id"));
+                if (id is null || !recordsByItemId.TryGetValue(id.Value, out var item)) continue;
+
+                if (row.TryGetProperty("recipes_made", out var made) && made.ValueKind == JsonValueKind.Array)
                 {
-                    slot++;
-                    if (!itemIdElement.TryGetInt32(out var itemId) || !recordsByItemId.TryGetValue(itemId, out var record)) continue;
-                    record.ShopPlacements.Add(new ShopItemPlacement(number.Value, slot, rate, kind));
-                    shopSlotCount++;
+                    foreach (var recipeId in made.EnumerateArray())
+                        if (recipeId.TryGetInt32(out var parsed) && recipesByNumber.TryGetValue(parsed, out var recipe)) item.RecipesMade.Add(recipe);
+                }
+                if (row.TryGetProperty("recipes_used", out var used) && used.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var recipeId in used.EnumerateArray())
+                        if (recipeId.TryGetInt32(out var parsed) && recipesByNumber.TryGetValue(parsed, out var recipe)) item.RecipesUsed.Add(recipe);
+                }
+                if (row.TryGetProperty("recipe_book_placements", out var itemBooks) && itemBooks.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var placement in itemBooks.EnumerateArray())
+                    {
+                        var book = ParseInt(GetString(placement, "book"));
+                        var recipe = ParseInt(GetString(placement, "recipe"));
+                        if (book is null || recipe is null) continue;
+                        item.RecipeBookPlacements.Add(new RecipeBookPlacement(
+                            book.Value,
+                            GetString(placement, "file") ?? "Unknown",
+                            ParseInt(GetString(placement, "map")) ?? -1,
+                            ParseInt(GetString(placement, "case")) ?? -1,
+                            recipe.Value));
+                    }
+                }
+                if (row.TryGetProperty("shop_placements", out var itemShops) && itemShops.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var placement in itemShops.EnumerateArray())
+                    {
+                        var shop = ParseInt(GetString(placement, "shop"));
+                        var slot = ParseInt(GetString(placement, "slot"));
+                        if (shop is null || slot is null) continue;
+                        item.ShopPlacements.Add(new ShopItemPlacement(
+                            shop.Value,
+                            slot.Value,
+                            ParseInt(GetString(placement, "rate")) ?? 0,
+                            ParseInt(GetString(placement, "kind")) ?? 0));
+                        shopSlotCount++;
+                    }
+                }
+
+                if (equipmentByItemId.TryGetValue(id.Value, out var gear))
+                {
+                    gear.RecipesMade.AddRange(item.RecipesMade);
+                    gear.RecipesUsed.AddRange(item.RecipesUsed);
+                    gear.RecipeBookPlacements.AddRange(item.RecipeBookPlacements);
+                    gear.ShopPlacements.AddRange(item.ShopPlacements);
                 }
             }
         }
@@ -1436,15 +1518,15 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
     {
         return raw?.ToLowerInvariant() switch
         {
-            "head" => "Headgear",
-            "body" => "Body armour",
+            "head" => "Head",
+            "body" => "Body",
             "gloves" => "Gloves",
             "legwear" => "Legwear",
             "footwear" => "Footwear",
             "accessory" => "Accessory",
             "weapon" => "Weapon",
             "shield" => "Shield",
-            "tool" => "Tool or consumable",
+            "tool" or "tools" => "Tools",
             null or "" => "Item",
             _ => char.ToUpperInvariant(raw![0]) + raw[1..]
         };

@@ -1751,7 +1751,7 @@ public sealed class MainWindowViewModel : ObservableObject
                     $"ID {ingredient.ItemId} · quantity {ingredient.Quantity} · Verified"))
                 .ToList();
             rows.Add(new DetailRow("Result", $"{recipe.ResultName} · ID {recipe.ResultItemId} · Verified"));
-            rows.Add(new DetailRow("Success", $"{recipe.Success}% · Verified"));
+            rows.Add(new DetailRow("Success", recipe.SuccessDisplay + " · Verified"));
             sections.Add(new TabSectionViewModel
             {
                 Title = $"Recipe #{recipe.Number}",
@@ -1765,8 +1765,7 @@ public sealed class MainWindowViewModel : ObservableObject
 
     private static void BuildAvailabilitySections(ResourceRecord record, List<TabSectionViewModel> sections)
     {
-        var bookRows = record.RecipesMade.Concat(record.RecipesUsed)
-            .SelectMany(recipe => recipe.Books)
+        var bookRows = record.RecipeBookPlacements
             .DistinctBy(book => (book.Book, book.RecipeNumber, book.File, book.Map, book.CaseNumber))
             .OrderBy(book => book.Book)
             .ThenBy(book => book.RecipeNumber)
