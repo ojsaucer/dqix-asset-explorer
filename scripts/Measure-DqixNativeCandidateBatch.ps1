@@ -11,6 +11,7 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\DqixCandidateBatchSelection.ps1"
 if (!(Test-Path -LiteralPath $Workspace -PathType Container)) { throw "Workspace does not exist: $Workspace" }
 if (!(Test-Path -LiteralPath $ApiculaPath -PathType Leaf)) { throw "Apicula does not exist: $ApiculaPath" }
 $assetsRoot = Join-Path $Workspace 'TEXTURE_EXPORT\assets'
@@ -209,7 +210,7 @@ if($areaSet.Count -gt 0){
             $_.Source -match '^data\\map\\([A-Z0-9]{3})[^\\>.]*\.(?:ambl|amdj|mse) > ' -and $Matches[1] -ieq $area
         })
         $files=@($areaRows | ForEach-Object {
-            $path=Join-Path $Workspace $_.Path
+            $path=Resolve-DqixCandidateBatchPath $Workspace $_.Path
             if(Test-Path -LiteralPath $path -PathType Leaf){
                 $actual=Get-Item -LiteralPath $path
                 $expectedExt=switch($_.Signature){'BMD0'{'.nsbmd'} 'BTX0'{'.nsbtx'} 'BTP0'{'.nsbtp'} default{''}}
@@ -229,7 +230,7 @@ if($areaSet.Count -gt 0){
 }else{
 foreach($name in $scanNames) {
     $files=@($rowsByParent[$name] | ForEach-Object {
-        $path=Join-Path $Workspace $_.Path
+        $path=Resolve-DqixCandidateBatchPath $Workspace $_.Path
         if (Test-Path -LiteralPath $path -PathType Leaf) {
             $actual=Get-Item -LiteralPath $path
             $expectedExt=switch($_.Signature){'BMD0'{'.nsbmd'} 'BTX0'{'.nsbtx'} 'BTP0'{'.nsbtp'} default{''}}
@@ -251,6 +252,21 @@ $selected=[Collections.Generic.List[object]]::new()
 $selectionSubstitutions=@()
 if($areaSet.Count -gt 0){
     foreach($item in $scan){$selected.Add($item)}
+}elseif (![String]::IsNullOrWhiteSpace($ContextNamesPath)) {
+    if ($requestedContextNames.Count -lt $ContextCount) {
+        throw "Context list has $($requestedContextNames.Count) names; $ContextCount are required."
+    }
+    $scanByName=@{}
+    foreach($candidate in $scan){$scanByName[$candidate.Name]=$candidate}
+    $chosen=[Collections.Generic.List[object]]::new()
+    $missing=[Collections.Generic.List[string]]::new()
+    foreach($name in ($requestedContextNames | Select-Object -First $ContextCount)) {
+        if($scanByName.ContainsKey([string]$name)){$chosen.Add($scanByName[[string]$name])}
+        else{$missing.Add([string]$name)}
+    }
+    if($missing.Count -gt 0){throw "Context list names were not scanned from the manifest: $($missing -join ', ')"}
+    Assert-DqixCandidateBatchCount -SelectedCount $chosen.Count -RequestedCount $ContextCount -ManifestRows $manifestRows.Count -ScannedCount $scan.Count
+    $selected=$chosen
 }else{
 $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 foreach($category in @('PatternCount','Untextured','SharedPalette','MultiMaterial')) {
@@ -268,24 +284,8 @@ foreach($item in ($scan | Sort-Object Name)) {
     if($selected.Count -ge $ContextCount){break}
     if($seen.Add($item.Name)){$selected.Add($item)}
 }
-if($selected.Count -lt $ContextCount){throw "Only $($selected.Count) candidate contexts available; requested $ContextCount."}
-if (![String]::IsNullOrWhiteSpace($ContextNamesPath)) {
-    $requested=$requestedContextNames
-    if ($requested.Count -eq 0) { throw "Context list is empty: $ContextNamesPath" }
-    $scanByName=@{}; foreach($candidate in $scan){$scanByName[$candidate.Name]=$candidate}
-    $chosen=[Collections.Generic.List[object]]::new(); $chosenNames=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    # A context-pool file may list more candidates than the requested batch size.
-    # Keep the requested sample bounded; otherwise every eligible pool entry is
-    # selected and the run silently grows beyond ContextCount.
-    foreach($entry in ($requested | Select-Object -First $ContextCount)) {
-        $name=[string]$entry
-        if ($null -ne $entry.PSObject.Properties['context']) { $name=[string]$entry.PSObject.Properties['context'].Value }
-        if ($scanByName.ContainsKey($name) -and $chosenNames.Add($name)) { $chosen.Add($scanByName[$name]) }
-        else { $selectionSubstitutions += [ordered]@{rejected=$name;reason='not eligible under corrected on-disk Nitro extension/signature filter'} }
-    }
-    foreach($candidate in $selected) { if($chosen.Count -ge $ContextCount){break}; if($chosenNames.Add($candidate.Name)){$chosen.Add($candidate)} }
-    if($chosen.Count -lt $ContextCount){throw "Only $($chosen.Count) reusable or replacement contexts found; requested $ContextCount."}
-    $selected=$chosen
+if($areaSet.Count -eq 0){
+    Assert-DqixCandidateBatchCount -SelectedCount $selected.Count -RequestedCount $ContextCount -ManifestRows $manifestRows.Count -ScannedCount $scan.Count
 }
 }
 $patternSelected=@($selected | Where-Object {$_.PatternCount -gt 0}).Count

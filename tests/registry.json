@@ -1,4 +1,4 @@
-﻿{
+{
     "SchemaVersion":  1,
     "Kind":  "dqix-test-registry",
     "Generated":  "2026-12-08",
@@ -31,7 +31,15 @@
                   "validation",
                   "general"
               ],
-    "Tests":  [
+    "Tests":  [                  {
+                      "Name":  "tests/agent1/Test-DqixCandidateBatchSelector.ps1",
+                      "Area":  "preparation",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Note":  "Checks absolute and relative prepared-workspace manifest paths and requires a loud requested-versus-selected count error when the candidate batch selector returns zero contexts."
+                  },
                   {
                       "Name":  "tests/agent3/Test-DqixMemberListing.ps1",
                       "Area":  "archive",
