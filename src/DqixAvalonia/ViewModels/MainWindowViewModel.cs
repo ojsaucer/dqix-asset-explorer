@@ -310,6 +310,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public string WorkspaceRoot => _catalog?.WorkspaceRoot ?? _location.Root ?? "";
     public bool IsModelsPage => string.Equals(_currentCategoryId, "models", StringComparison.OrdinalIgnoreCase);
     public bool IsMapsPage => string.Equals(_currentCategoryId, "maps", StringComparison.OrdinalIgnoreCase);
+    public bool IsMonstersPage => string.Equals(_currentCategoryId, "monsters", StringComparison.OrdinalIgnoreCase);
+    public bool IsModelWorkspacePage => IsModelsPage || IsMonstersPage;
     public bool ShowWorkspaceContent => !IsLoading && !HasLoadError && _isLoaded;
     public bool ShowBrowserControls => !IsLoading && !HasLoadError && _isLoaded && !IsSettingsView;
     public bool ShowDetailView => ShowWorkspaceContent && !IsSettingsView && HasSelectedAsset;
@@ -591,6 +593,8 @@ public sealed class MainWindowViewModel : ObservableObject
                 OnPropertyChanged(nameof(ShowPreviewCanvas));
                 OnPropertyChanged(nameof(ShowModelBrowser));
                 OnPropertyChanged(nameof(ShowMapBrowser));
+                OnPropertyChanged(nameof(ShowMonsterWorkflow));
+                OnPropertyChanged(nameof(ShowModelWorkspace));
                 OnPropertyChanged(nameof(ShowDetailSections));
             }
         }
@@ -598,10 +602,12 @@ public sealed class MainWindowViewModel : ObservableObject
 
     public bool IsPreviewTab => ActiveTab?.Kind == TabKind.Preview;
     public bool IsDetailTab => ActiveTab is not null && ActiveTab.Kind != TabKind.Preview;
-    public bool ShowPreviewCanvas => IsPreviewTab && !IsModelsPage && !IsMapsPage;
+    public bool ShowPreviewCanvas => IsPreviewTab && !IsModelsPage && !IsMapsPage && !IsMonstersPage;
     public bool ShowModelBrowser => IsModelsPage;
     public bool ShowMapBrowser => IsMapsPage;
-    public bool ShowDetailSections => IsDetailTab && !IsModelsPage && !IsMapsPage;
+    public bool ShowMonsterWorkflow => IsMonstersPage;
+    public bool ShowModelWorkspace => IsModelWorkspacePage;
+    public bool ShowDetailSections => IsDetailTab && !IsModelsPage && !IsMapsPage && !IsMonstersPage;
 
     public IReadOnlyList<TabSectionViewModel> TabSections
     {
@@ -910,9 +916,13 @@ public sealed class MainWindowViewModel : ObservableObject
         _currentCategoryId = "settings";
         OnPropertyChanged(nameof(IsModelsPage));
         OnPropertyChanged(nameof(IsMapsPage));
+        OnPropertyChanged(nameof(IsMonstersPage));
+        OnPropertyChanged(nameof(IsModelWorkspacePage));
         OnPropertyChanged(nameof(ShowPreviewCanvas));
         OnPropertyChanged(nameof(ShowModelBrowser));
         OnPropertyChanged(nameof(ShowMapBrowser));
+        OnPropertyChanged(nameof(ShowMonsterWorkflow));
+        OnPropertyChanged(nameof(ShowModelWorkspace));
         OnPropertyChanged(nameof(ShowDetailSections));
         _suppressQueries = true;
         GlobalSearchText = "";
@@ -972,9 +982,13 @@ public sealed class MainWindowViewModel : ObservableObject
         _currentCategoryId = categoryId;
         OnPropertyChanged(nameof(IsModelsPage));
         OnPropertyChanged(nameof(IsMapsPage));
+        OnPropertyChanged(nameof(IsMonstersPage));
+        OnPropertyChanged(nameof(IsModelWorkspacePage));
         OnPropertyChanged(nameof(ShowPreviewCanvas));
         OnPropertyChanged(nameof(ShowModelBrowser));
         OnPropertyChanged(nameof(ShowMapBrowser));
+        OnPropertyChanged(nameof(ShowMonsterWorkflow));
+        OnPropertyChanged(nameof(ShowModelWorkspace));
         OnPropertyChanged(nameof(ShowDetailSections));
         _lastNonSearchCategory = categoryId;
         _currentSearchQuery = "";

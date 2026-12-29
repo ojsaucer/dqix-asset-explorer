@@ -459,12 +459,12 @@
                            TextWrapping="Wrap" LineHeight="15" Margin="4,7,4,0" IsVisible="{Binding HasPreviewNote}" />
               </Grid>
 
-              <Grid IsVisible="{Binding ShowModelBrowser}" RowDefinitions="Auto,*" RowSpacing="8">
+              <Grid IsVisible="{Binding ShowModelWorkspace}" RowDefinitions="Auto,*" RowSpacing="8">
                 <TextBlock x:Name="ModelBrowserSummaryText" Grid.Row="0" Text="Loading the verified model index..."
                            FontSize="11.5" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap"
                            AutomationProperties.AutomationId="ModelBrowserSummary" />
-                <Grid x:Name="ModelBrowserContainer" Grid.Row="1" ClipToBounds="True"
-                      AutomationProperties.AutomationId="ModelBrowserContainer" />
+                <Grid x:Name="ModelWorkflowContainer" Grid.Row="1" ClipToBounds="True"
+                      AutomationProperties.AutomationId="ModelWorkflowContainer" />
               </Grid>
 
               <Grid IsVisible="{Binding ShowMapBrowser}" RowDefinitions="Auto,*" RowSpacing="8">

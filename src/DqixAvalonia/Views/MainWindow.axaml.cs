@@ -36,6 +36,7 @@ public partial class MainWindow : Window
     private DqixModelBrowser? _modelBrowser;
     private Task<StartupResult>? _workspaceStartupTask;
     private DqixMapViewPanel? _mapView;
+    private MonsterWorkflowNativeHost? _monsterWorkflowHost;
     private readonly ColumnDefinition _navColumn;
     private readonly ColumnDefinition _navSplitterColumn;
     private readonly ColumnDefinition _browserColumn;
@@ -95,7 +96,7 @@ public partial class MainWindow : Window
         }
 
         ScheduleSelectionSync();
-        if (_vm.IsModelsPage)
+        if (_vm.IsModelWorkspacePage)
         {
             _ = InitializeModelBrowserAsync();
         }
@@ -161,12 +162,13 @@ public partial class MainWindow : Window
             _modelBrowser.ModelLoaded -= OnModelBrowserStateChanged;
             _modelBrowser.SelectionChanged -= OnModelBrowserStateChanged;
             _modelBrowser.IndexReadyChanged -= OnModelBrowserStateChanged;
-            _modelBrowser.Dispose();
+            if (_monsterWorkflowHost is null) _modelBrowser.Dispose();
             _modelBrowser = null;
         }
-
         _modelStartup?.Dispose();
         _modelStartup = null;
+        _monsterWorkflowHost?.DisposeWorkflow();
+        _monsterWorkflowHost = null;
         _mapView?.Dispose();
         _mapView = null;
         PersistLayout();
@@ -247,11 +249,13 @@ public partial class MainWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if ((e.PropertyName is nameof(MainWindowViewModel.ShowModelBrowser) or nameof(MainWindowViewModel.IsModelsPage))
-            && _vm.IsModelsPage)
+        if ((e.PropertyName is nameof(MainWindowViewModel.ShowModelWorkspace) or nameof(MainWindowViewModel.IsModelWorkspacePage))
+            && _vm.IsModelWorkspacePage)
         {
             _ = InitializeModelBrowserAsync();
         }
+        if (e.PropertyName is nameof(MainWindowViewModel.IsModelsPage) or nameof(MainWindowViewModel.IsMonstersPage))
+            _monsterWorkflowHost?.ShowMonsterProfile(_vm.IsMonstersPage);
         if ((e.PropertyName is nameof(MainWindowViewModel.ShowMapBrowser) or nameof(MainWindowViewModel.IsMapsPage))
             && _vm.IsMapsPage)
         {
@@ -289,12 +293,12 @@ public partial class MainWindow : Window
             {
                 Visible = true
             };
-            _modelBrowser.UseSelectedTextureOnly(false);
-            _modelBrowser.ShowAnimationsPanel = true;
             _modelBrowser.ModelLoaded += OnModelBrowserStateChanged;
             _modelBrowser.SelectionChanged += OnModelBrowserStateChanged;
             _modelBrowser.IndexReadyChanged += OnModelBrowserStateChanged;
-            ModelBrowserContainer.Children.Add(new ModelBrowserNativeHost(_modelBrowser));
+            _monsterWorkflowHost = new MonsterWorkflowNativeHost(_modelBrowser, _vm.WorkspaceRoot);
+            _monsterWorkflowHost.ShowMonsterProfile(_vm.IsMonstersPage);
+            ModelWorkflowContainer.Children.Add(_monsterWorkflowHost);
             _modelBrowser.Activate(null);
             UpdateModelBrowserSummary();
         }
@@ -474,7 +478,8 @@ public partial class MainWindow : Window
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Count();
         var clips = _modelBrowser.Clips.Count;
-        ModelBrowserSummaryText.Text = $"Model {modelName} · {mesh.Parts.Count:N0} parts · {textures:N0} textures · {clips:N0} clips"
+        var pageName = _vm.IsMonstersPage ? _vm.SelectedAsset?.DisplayName + " · " : "";
+        ModelBrowserSummaryText.Text = $"{pageName}Model {modelName} · {mesh.Parts.Count:N0} parts · {textures:N0} textures · {clips:N0} clips"
             + (mesh.Parts.Count == 0 ? " · Geometry unavailable: " + context.LastDisposition : "");
     }
 
@@ -727,7 +732,16 @@ public partial class MainWindow : Window
         }
 
         var flyout = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
-        flyout.Items.Add(new MenuItem { Header = "Export service not connected yet", IsEnabled = false });
+        if (_modelBrowser is not null && _modelBrowser.CanExportGltf)
+        {
+            var glb = new MenuItem { Header = "Export selected model as textured GLB..." };
+            glb.Click += (_, _) => ExportSelectedModelGlb();
+            flyout.Items.Add(glb);
+        }
+        else
+        {
+            flyout.Items.Add(new MenuItem { Header = _modelBrowser?.GltfUnavailableReason ?? "Select a renderable model to export a textured GLB.", IsEnabled = false });
+        }
         var files = new MenuItem { Header = "Open Files tab" };
         files.Click += (_, _) =>
         {
@@ -738,6 +752,27 @@ public partial class MainWindow : Window
         };
         flyout.Items.Add(files);
         flyout.ShowAt(target);
+    }
+
+    private void ExportSelectedModelGlb()
+    {
+        if (_modelBrowser is null || !_modelBrowser.CanExportGltf) return;
+        using var dialog = new System.Windows.Forms.FolderBrowserDialog
+        {
+            Description = "Choose where to write the selected model's textured GLB.",
+            UseDescriptionForTitle = true,
+            ShowNewFolderButton = true
+        };
+        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+        try
+        {
+            var result = _modelBrowser.ExportGlb(dialog.SelectedPath);
+            ModelBrowserSummaryText.Text = $"Exported textured GLB: {Path.GetFileName(result.GlbPath)} · {result.GlbBytes:N0} bytes · {result.TexturedMaterials:N0} textured materials";
+        }
+        catch (Exception error)
+        {
+            ModelBrowserSummaryText.Text = "GLB export failed: " + error.Message;
+        }
     }
 
     private void OnGameSelectorClick(object? sender, RoutedEventArgs e)
