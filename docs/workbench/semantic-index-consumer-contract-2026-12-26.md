@@ -86,6 +86,56 @@ Name object: `{ "Language": "en", "Name": "...", "Kind": "in-game", "Confidence"
 - Every `verified` link must cite evidence; `inferred` and `ambiguous` links stay labelled and
   are never displayed as the primary identity.
 
+### Additive monster gameplay data (Generator 1.4)
+
+Monster entities may include a top-level `MonsterData` object. This addition stays in schema
+version 1 and leaves every existing entity field and meaning unchanged. `MonsterData.Fields` is
+an object keyed by the exact field names below. Every field entry has this shape:
+
+```json
+{
+  "Value": 8,
+  "Type": "u16",
+  "Unit": "HP",
+  "State": "Verified",
+  "Provenance": {
+    "SourceTable": "UNPACKED/data/data/prm/mon_btldata.nat",
+    "Offset": "+0x5C",
+    "InternalIdJoin": "internalMonsterId=1; row selected by internal monster number",
+    "Note": "exact match to mon_moddata +0x02"
+  }
+}
+```
+
+Every field carries `SourceTable`, `Offset`, `InternalIdJoin`, and `State`. `State` is exactly
+`Verified` or `Corroborated` for fields included in the default view. `DisplayValue` is optional
+and presentation-only; the numeric/raw `Value` remains authoritative. Unknown byte slices are
+not emitted in `MonsterData.Fields`.
+
+| Field | Value type | Unit / display | State |
+| --- | --- | --- | --- |
+| `internalMonsterId` | `u16` | identifier | Verified |
+| `bestiaryNumber` | `u16` | bestiary number | Verified |
+| `localizedNames` | array of `{Language,Name,SourceTable,Offset}` | localized text | Verified |
+| `modelCode` | string | model code | Verified |
+| `maxHp`, `maxMp`, `attack`, `defence`, `agility` | `u16` | game stat points | Verified |
+| `experience` | `u32` | experience points | Verified |
+| `gold` | `u16` | gold | Verified |
+| `elementResistances` | `u8[7]` | hundredths; display as value / 100 percent | Corroborated |
+| `plainAttackResistance` | `u8` | hundredths; display as value / 100 percent | Corroborated |
+| `ailmentResistances` | `u8[14]` | hundredths; display as value / 100 percent | Corroborated |
+| `commonDrop`, `rareDrop` | `{itemId:u16,chanceStep:u8}` | chance step 7 displays `Never` | Verified |
+| `extraActions` | `u3` | additional actions per turn | Corroborated |
+| `actionNumbers` | `u16[6]` | numeric action IDs; keep numeric | Corroborated |
+
+The three Unknown slices (`mon_moddata +0x0C bits 12..19`, `+0x0C bits 20..21`, and
+`+0x26..+0x27`) are intentionally absent from the default view. Readers that need monster
+gameplay values read `SEMANTIC_INDEX/semantic-index.json`; they first check
+`SEMANTIC_INDEX/semantic-index.manifest.json` for a complete, fresh index. The Agent 2 reader
+and browser path is `src/DqixDesktop/Data/DqixSemanticIndex.cs` and
+`src/DqixDesktop/Shell/DqixMonsterPage.cs`; the Agent 3 UI consumes the same JSON contract.
+Neither consumer should open the ROM tables directly for presentation.
+
 ## 3. Consumer interface (Agent 2 owns the code)
 
 Agent 2 will add `src/DqixDesktop/Data/DqixSemanticIndex.cs` (new file) with this shape, subject

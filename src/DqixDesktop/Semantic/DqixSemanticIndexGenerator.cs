@@ -13,7 +13,7 @@ using System.Web.Script.Serialization;
 // and the native table layouts verified in tests/tables/monsters/DqixMonstersTable.cs and the owner research wiki.
 public static partial class DqixSemanticIndexGenerator
 {
-    public const string GeneratorName = "DqixSemanticIndexGenerator/1.3";
+    public const string GeneratorName = "DqixSemanticIndexGenerator/1.4";
     public const int SchemaVersion = 1;
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
@@ -75,6 +75,7 @@ public static partial class DqixSemanticIndexGenerator
         public List<ResourceLink> Resources = new List<ResourceLink>();
         public List<Relationship> Relationships = new List<Relationship>();
         public JObj Metadata = new JObj();
+        public JObj MonsterData;
         public int MonsterNumber, BestiaryNumber;
         public string Code = "";
         public JObj ToJson()
@@ -82,8 +83,10 @@ public static partial class DqixSemanticIndexGenerator
             JArr names = new JArr(); foreach (NameEntry n in Names) names.AddValue(n.ToJson());
             JArr resources = new JArr(); foreach (ResourceLink r in Resources) resources.AddValue(r.ToJson());
             JArr rels = new JArr(); foreach (Relationship r in Relationships) rels.AddValue(r.ToJson());
-            return new JObj().Put("EntityId", EntityId).Put("EntityType", EntityType).Put("Names", names)
+            JObj result = new JObj().Put("EntityId", EntityId).Put("EntityType", EntityType).Put("Names", names)
                 .Put("Internal", Internal).Put("Resources", resources).Put("Relationships", rels).Put("Metadata", Metadata);
+            if (MonsterData != null) result.Put("MonsterData", MonsterData);
+            return result;
         }
     }
     sealed class InputSpec
@@ -109,6 +112,14 @@ public static partial class DqixSemanticIndexGenerator
     sealed class BattleRow
     {
         public int Index, Offset, MonsterNumber, Hp, Mp, Attack, Defence, Agility, Experience, Gold;
+        public int DropStepCommon, DropStepRare, DropItemCommon, DropItemRare, ExtraActions;
+        public int[] Resistances = new int[22], Actions = new int[6];
+    }
+    sealed class ModRow
+    {
+        public int Index, Offset, MonsterNumber, Hp, Mp, Agility, Attack, Defence, Word, Experience, Gold;
+        public int DropStepCommon, DropStepRare, ExtraActions;
+        public int[] Resistances = new int[22], Actions = new int[6];
     }
     sealed class TexInfo
     {
@@ -154,6 +165,7 @@ public static partial class DqixSemanticIndexGenerator
         string monDataPath = Path.Combine(unpacked, "data", "data", "prm", "mon_data.gp2");
         string monListPath = Path.Combine(unpacked, "data", "data", "prm", "mon_list.gp2");
         string btlPath = Path.Combine(unpacked, "data", "data", "prm", "mon_btldata.nat");
+        string modPath = Path.Combine(unpacked, "data", "data", "prm", "mon_moddata.nat");
         string enemyPath = Path.Combine(unpacked, "data", "data", "pack_lv5", "enemy.gp2");
         string itemNamePath = Path.Combine(unpacked, "data", "data", "prm", "itemname.gp2");
         string toolsPath = Path.Combine(unpacked, "data", "data", "prm", "itemdt_t.gp2");
@@ -170,7 +182,7 @@ public static partial class DqixSemanticIndexGenerator
             Path.Combine(unpacked, "data", "data", "prm", "itemdt_d.gp2")
         };
         if (!File.Exists(checkpointPath)) throw new FileNotFoundException("Workspace checkpoint not found.", checkpointPath);
-        if (!File.Exists(monDataPath) || !File.Exists(monListPath) || !File.Exists(btlPath) || !File.Exists(enemyPath))
+        if (!File.Exists(monDataPath) || !File.Exists(monListPath) || !File.Exists(btlPath) || !File.Exists(modPath) || !File.Exists(enemyPath))
             throw new FileNotFoundException("Prepared workspace tables are incomplete.");
         if (!File.Exists(itemNamePath) || !File.Exists(toolsPath) || !File.Exists(charaPcPath) || !File.Exists(charaPdPath))
             throw new FileNotFoundException("Prepared workspace item/character archives are incomplete.");
@@ -191,6 +203,7 @@ public static partial class DqixSemanticIndexGenerator
         inputs.Add(MakeInput(workspace, "UNPACKED/data/data/prm/mon_data.gp2", monDataPath));
         inputs.Add(MakeInput(workspace, "UNPACKED/data/data/prm/mon_list.gp2", monListPath));
         inputs.Add(MakeInput(workspace, "UNPACKED/data/data/prm/mon_btldata.nat", btlPath));
+        inputs.Add(MakeInput(workspace, "UNPACKED/data/data/prm/mon_moddata.nat", modPath));
         inputs.Add(MakeInput(workspace, "UNPACKED/data/data/pack_lv5/enemy.gp2", enemyPath));
         inputs.Add(MakeInput(workspace, "UNPACKED/data/data/prm/itemname.gp2", itemNamePath));
         inputs.Add(MakeInput(workspace, "UNPACKED/data/data/prm/itemdt_t.gp2", toolsPath));
@@ -281,6 +294,7 @@ public static partial class DqixSemanticIndexGenerator
                     .Put("ListRecords", listRecords).Put("MatchedDataCodes", matched).Put("DisplayNameMatches", nameMatches).Put("DisplayNameMismatchCodes", mismatches));
             }
             Dictionary<int, BattleRow> battle = ReadBattleData(File.ReadAllBytes(btlPath));
+            Dictionary<int, ModRow> modData = ReadModData(File.ReadAllBytes(modPath));
             if (enRows.Count != 438) throw new InvalidDataException("Expected 438 mon_data records, got " + enRows.Count + ".");
             List<string> globalUnresolved = new List<string>();
             Dictionary<string, ModelInfo> modelCache = new Dictionary<string, ModelInfo>(StringComparer.Ordinal);
@@ -387,6 +401,17 @@ public static partial class DqixSemanticIndexGenerator
                     e.Relationships.Add(rel);
                 }
                 else unresolved.Add("gameplay-record: mon_btldata record missing for monster " + en.MonsterNumber);
+
+                ModRow mr;
+                if (battle.TryGetValue(en.MonsterNumber, out br) && modData.TryGetValue(en.MonsterNumber, out mr))
+                {
+                    e.MonsterData = BuildMonsterData(en, e.Names, monData, br, mr);
+                }
+                else
+                {
+                    unresolved.Add("monster-data: mon_btldata or mon_moddata record missing for monster " + en.MonsterNumber);
+                    e.MonsterData = new JObj();
+                }
 
                 // Model package and resources, resolved from exact code stem in enemy.gp2.
                 ModelInfo model;
@@ -929,12 +954,134 @@ public static partial class DqixSemanticIndexGenerator
             int p = 4 + i * 132;
             BattleRow r = new BattleRow(); r.Index = i; r.Offset = p;
             r.MonsterNumber = U16(b, p) & 0x7FFF;
+            r.DropStepCommon = b[p + 0x02]; r.DropStepRare = b[p + 0x03];
+            r.DropItemCommon = U16(b, p + 0x04); r.DropItemRare = U16(b, p + 0x06);
             r.Experience = (int)U32(b, p + 0x08); r.Gold = U16(b, p + 0x0C);
             r.Hp = U16(b, p + 0x5C); r.Mp = U16(b, p + 0x5E); r.Attack = U16(b, p + 0x60);
             r.Defence = U16(b, p + 0x62); r.Agility = U16(b, p + 0x64);
+            uint packed = U32(b, p + 0x10);
+            r.ExtraActions = (int)((packed >> 8) & 7);
+            for (int j = 0; j < 22; j++) r.Resistances[j] = b[p + 0x6C + j];
+            for (int j = 0; j < 6; j++) r.Actions[j] = U16(b, p + 0x18 + j * 2);
             map[r.MonsterNumber] = r;
         }
         return map;
+    }
+
+    static Dictionary<int, ModRow> ReadModData(byte[] b)
+    {
+        int count = (int)U32(b, 0);
+        if (count <= 0 || count > 4096 || 4 + count * 64 != b.Length) throw new InvalidDataException("mon_moddata layout mismatch.");
+        Dictionary<int, ModRow> map = new Dictionary<int, ModRow>();
+        for (int i = 0; i < count; i++)
+        {
+            int p = 4 + i * 64;
+            ModRow r = new ModRow(); r.Index = i; r.Offset = p;
+            r.MonsterNumber = U16(b, p); r.Hp = U16(b, p + 0x02); r.Mp = U16(b, p + 0x04);
+            r.Agility = U16(b, p + 0x06); r.Attack = U16(b, p + 0x08); r.Defence = U16(b, p + 0x0A);
+            r.Word = (int)U32(b, p + 0x0C); r.ExtraActions = (r.Word >> 9) & 7;
+            for (int j = 0; j < 22; j++) r.Resistances[j] = b[p + 0x10 + j];
+            r.Experience = (int)U32(b, p + 0x28); r.Gold = (int)U32(b, p + 0x2C);
+            r.DropStepCommon = b[p + 0x30]; r.DropStepRare = b[p + 0x31];
+            for (int j = 0; j < 6; j++) r.Actions[j] = U16(b, p + 0x32 + j * 2);
+            if (map.ContainsKey(r.MonsterNumber)) throw new InvalidDataException("Duplicate mon_moddata internal monster number " + r.MonsterNumber + ".");
+            map.Add(r.MonsterNumber, r);
+        }
+        return map;
+    }
+
+    static JObj MonsterField(object value, string type, string unit, string source, string offset,
+        int internalId, string state, string note, string display)
+    {
+        JObj field = new JObj().Put("Value", value).Put("Type", type).Put("Unit", unit).Put("State", state)
+            .Put("Provenance", new JObj().Put("SourceTable", source).Put("Offset", offset)
+            .Put("InternalIdJoin", "internalMonsterId=" + internalId.ToString(Inv) + "; mon_data +0x08 = mon_btldata low15(+0x00) = mon_moddata +0x00")
+                .Put("Note", note));
+        if (!String.IsNullOrEmpty(display)) field.Put("DisplayValue", display);
+        return field;
+    }
+
+    static JArr IntValues(int[] values, int start, int count)
+    {
+        JArr result = new JArr();
+        for (int i = 0; i < count; i++) result.AddValue(values[start + i]);
+        return result;
+    }
+
+    static JObj BuildMonsterData(MonRow en, List<NameEntry> names, Dictionary<string, Dictionary<int, MonRow>> monData,
+        BattleRow battle, ModRow mod)
+    {
+        if (battle.MonsterNumber != mod.MonsterNumber || battle.MonsterNumber != en.MonsterNumber)
+            throw new InvalidDataException("Monster internal-ID join conflict for " + en.MonsterNumber + ".");
+        if (battle.Hp != mod.Hp || battle.Mp != mod.Mp || battle.Attack != mod.Attack || battle.Defence != mod.Defence ||
+            battle.Agility != mod.Agility || battle.Experience != mod.Experience || battle.Gold != mod.Gold ||
+            battle.DropStepCommon != mod.DropStepCommon || battle.DropStepRare != mod.DropStepRare ||
+            battle.ExtraActions != mod.ExtraActions)
+            throw new InvalidDataException("mon_btldata/mon_moddata copied-field mismatch for " + en.MonsterNumber + ".");
+        for (int i = 0; i < 22; i++) if (battle.Resistances[i] != mod.Resistances[i])
+            throw new InvalidDataException("Resistance join mismatch for monster " + en.MonsterNumber + " slot " + i + ".");
+        for (int i = 0; i < 6; i++) if (battle.Actions[i] != mod.Actions[i])
+            throw new InvalidDataException("Action join mismatch for monster " + en.MonsterNumber + " slot " + i + ".");
+
+        string btl = "UNPACKED/data/data/prm/mon_btldata.nat";
+        string modTable = "UNPACKED/data/data/prm/mon_moddata.nat";
+        string dataTable = "UNPACKED/data/data/prm/mon_data.gp2!mon_data_en.nat";
+        JArr localizedNames = new JArr();
+        foreach (string lang in PrimaryOrder)
+        {
+            MonRow row;
+            if (!monData[lang].TryGetValue(en.MonsterNumber, out row)) continue;
+            string value = row.NameDisplay;
+            string source = "UNPACKED/data/data/prm/mon_data.gp2!mon_data_" + lang + ".nat";
+            string offset = "+0x" + row.Offset.ToString("x", Inv) + " +0x00";
+            foreach (NameEntry name in names) if (name.Language == lang)
+            {
+                value = name.Name;
+                source = name.Evidence.Source;
+                offset = name.Evidence.Record;
+                break;
+            }
+            if (String.IsNullOrEmpty(row.NameRaw) || String.IsNullOrEmpty(value)) continue;
+            localizedNames.AddValue(new JObj().Put("Language", lang).Put("Name", value)
+                .Put("SourceTable", source).Put("Offset", offset));
+        }
+        JObj fields = new JObj();
+        string join = "mon_data internal id +0x08 = mon_btldata low15(+0x00) = mon_moddata +0x00";
+        fields.Put("internalMonsterId", MonsterField(en.MonsterNumber, "u16", "identifier", dataTable,
+            "+0x08", en.MonsterNumber, "Verified", join, ""));
+        fields.Put("bestiaryNumber", MonsterField(en.Bestiary, "u16", "bestiary-number", dataTable,
+            "+0x10", en.MonsterNumber, "Verified", "mon_data bestiary kind", ""));
+        fields.Put("localizedNames", MonsterField(localizedNames, "object[]", "localized text",
+            "UNPACKED/data/data/prm/mon_data.gp2!mon_data_[de,en,es,fr,it].nat",
+            "per-language row +0x00 (value items carry exact row offsets)", en.MonsterNumber, "Verified",
+            "display text follows the generator's verified in-game name selection", ""));
+        fields.Put("modelCode", MonsterField(en.Code, "string", "model-code", dataTable,
+            "+0x04 (string-pool offset)", en.MonsterNumber, "Verified", "mon_data code string", ""));
+
+        fields.Put("maxHp", MonsterField(battle.Hp, "u16", "HP", btl, "+0x5C", en.MonsterNumber, "Verified", "exact match to mon_moddata +0x02", ""));
+        fields.Put("maxMp", MonsterField(battle.Mp, "u16", "MP", btl, "+0x5E", en.MonsterNumber, "Verified", "exact match to mon_moddata +0x04", ""));
+        fields.Put("attack", MonsterField(battle.Attack, "u16", "attack-points", btl, "+0x60", en.MonsterNumber, "Verified", "exact match to mon_moddata +0x08", ""));
+        fields.Put("defence", MonsterField(battle.Defence, "u16", "defence-points", btl, "+0x62", en.MonsterNumber, "Verified", "exact match to mon_moddata +0x0A", ""));
+        fields.Put("agility", MonsterField(battle.Agility, "u16", "agility-points", btl, "+0x64", en.MonsterNumber, "Verified", "exact match to mon_moddata +0x06", ""));
+        fields.Put("experience", MonsterField(battle.Experience, "u32", "experience-points", btl, "+0x08", en.MonsterNumber, "Verified", "exact match to mon_moddata +0x28", ""));
+        fields.Put("gold", MonsterField(battle.Gold, "u16", "gold", btl, "+0x0C", en.MonsterNumber, "Verified", "zero-extended exact match to mon_moddata +0x2C", ""));
+        fields.Put("elementResistances", MonsterField(IntValues(mod.Resistances, 0, 7), "u8[7]", "resistance-hundredths", modTable,
+            "+0x10..+0x16", en.MonsterNumber, "Corroborated", "matches the companion's seven elements for all 307 base entries", "display as Value / 100 percent"));
+        fields.Put("plainAttackResistance", MonsterField(mod.Resistances[7], "u8", "resistance-hundredths", modTable,
+            "+0x17", en.MonsterNumber, "Corroborated", "element 8/plain Attack; 100 in all 438 USA rows and named by the DQIX wiki", "display as Value / 100 percent"));
+        fields.Put("ailmentResistances", MonsterField(IntValues(mod.Resistances, 8, 14), "u8[14]", "resistance-hundredths", modTable,
+            "+0x18..+0x25", en.MonsterNumber, "Corroborated", "matches the companion's 14 ailment values for all 307 base entries", "display as Value / 100 percent"));
+        fields.Put("commonDrop", MonsterField(new JObj().Put("ItemId", battle.DropItemCommon).Put("ChanceStep", battle.DropStepCommon),
+            "{itemId:u16,chanceStep:u8}", "item-id and chance-step", btl, "+0x04 item / +0x02 step", en.MonsterNumber,
+            "Verified", "step 7 means no drop; item id may remain populated but is inactive", battle.DropStepCommon == 7 ? "Never" : "chance step " + battle.DropStepCommon.ToString(Inv)));
+        fields.Put("rareDrop", MonsterField(new JObj().Put("ItemId", battle.DropItemRare).Put("ChanceStep", battle.DropStepRare),
+            "{itemId:u16,chanceStep:u8}", "item-id and chance-step", btl, "+0x06 item / +0x03 step", en.MonsterNumber,
+            "Verified", "step 7 means no drop; item id may remain populated but is inactive", battle.DropStepRare == 7 ? "Never" : "chance step " + battle.DropStepRare.ToString(Inv)));
+        fields.Put("extraActions", MonsterField(battle.ExtraActions, "u3", "additional-actions-per-turn", btl,
+            "+0x10 bits 8..10", en.MonsterNumber, "Corroborated", "matches companion acts for all 307 base entries; copied to mon_moddata +0x0C bits 9..11", ""));
+        fields.Put("actionNumbers", MonsterField(IntValues(battle.Actions, 0, 6), "u16[6]", "numeric-action-id", btl,
+            "+0x18..+0x23", en.MonsterNumber, "Corroborated", "exact copy to mon_moddata +0x32..+0x3D; meanings/selection remain unproved", ""));
+        return new JObj().Put("Fields", fields);
     }
 
     static ModelInfo LoadModel(string code, Dictionary<string, DqixGpcVerifier.Member> enemyByName, Dictionary<string, List<InventoryEntry>> invByPath)

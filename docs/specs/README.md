@@ -62,6 +62,7 @@ Current integration contracts to read first:
 | [model-texture-binding.md](model-texture-binding.md) | Model to texture binding |
 | [mods.md](mods.md) | MODS movie container (Nintendo DS "Mobiclip") |
 | [mon-moddata-table.md](mon-moddata-table.md) | mon_moddata |
+| [monster-records-verified-2026-12-29.md](monster-records-verified-2026-12-29.md) | Verified monster records and reconciliation |
 | [mon-trv-table.md](mon-trv-table.md) | mon_trv1 and mon_trv2 |
 | [monsters-table.md](monsters-table.md) | Monsters table |
 | [movies-family.md](movies-family.md) | The movie family, contract and measured record |
