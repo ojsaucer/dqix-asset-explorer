@@ -446,7 +446,7 @@ namespace Dqix.Bootstrap
             {
                 procedure = delegate (IntPtr window, uint id, IntPtr w, IntPtr l) { return IntPtr.Zero; };
                 WindowClass type = new WindowClass();
-                type.Size = (uint)Marshal.SizeOf(typeof(WindowClass));
+                type.Size = (uint)Marshal.SizeOf<WindowClass>();
                 type.Name = "DqixBootstrapProgress";
                 type.Procedure = Marshal.GetFunctionPointerForDelegate(procedure);
                 type.Instance = GetModuleHandleW(null);

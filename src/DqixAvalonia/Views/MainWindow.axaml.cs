@@ -31,13 +31,18 @@ public partial class MainWindow : Window
     private readonly ColumnDefinition _browserColumn;
     private readonly ColumnDefinition _browserSplitterColumn;
 
-    public MainWindow(MainWindowViewModel viewModel)
+    public MainWindow()
     {
         InitializeComponent();
         _navColumn = ShellColumns.ColumnDefinitions[0];
         _navSplitterColumn = ShellColumns.ColumnDefinitions[1];
         _browserColumn = ShellColumns.ColumnDefinitions[2];
         _browserSplitterColumn = ShellColumns.ColumnDefinitions[3];
+        _vm = null!;
+    }
+
+    public MainWindow(MainWindowViewModel viewModel) : this()
+    {
         _vm = viewModel;
         DataContext = viewModel;
 

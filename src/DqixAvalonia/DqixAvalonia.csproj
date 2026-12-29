@@ -19,6 +19,10 @@
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="..\..\data\items-recipes\item-recipes-index.json" LogicalName="DqixAvalonia.Data.item-recipes-index.json" />
+    <EmbeddedResource Include="..\..\data\character-assembly-index.json" LogicalName="DqixAvalonia.Data.character-assembly-index.json" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.3.24" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />

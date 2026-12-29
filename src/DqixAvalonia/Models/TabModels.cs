@@ -10,7 +10,9 @@ public enum TabKind
     Files,
     Variants,
     Palette,
-    References
+    References,
+    Recipes,
+    Availability
 }
 
 public sealed class TabViewModel : ObservableObject
@@ -56,6 +58,11 @@ public sealed class CatalogSnapshot
     public int SemanticEntityCount { get; init; }
     public int InventoryCount { get; init; }
     public int FontCount { get; init; }
+    public int ItemCount { get; init; }
+    public int EquipmentCount { get; init; }
+    public int RecipeCount { get; init; }
+    public int RecipeBookLinkCount { get; init; }
+    public int ShopSlotCount { get; init; }
 }
 
 public sealed class CategoryData

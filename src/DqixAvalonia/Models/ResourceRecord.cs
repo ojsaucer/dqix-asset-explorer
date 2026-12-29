@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace DqixAvalonia.Models;
 
 public enum ResourceType
@@ -14,6 +16,16 @@ public enum ResourceType
 public sealed record ResourceRelation(string Role, string RelativePath, string? Confidence);
 
 public sealed record DetailRow(string Label, string Value);
+public sealed record RecipeIngredient(int ItemId, string Name, int Quantity);
+public sealed record RecipeBookPlacement(int Book, string File, int Map, int CaseNumber, int RecipeNumber);
+public sealed record ShopItemPlacement(int ShopNumber, int Slot, int Rate, int Kind);
+public sealed record ItemRecipeRecord(
+    int Number,
+    int ResultItemId,
+    string ResultName,
+    int Success,
+    IReadOnlyList<RecipeIngredient> Ingredients,
+    IReadOnlyList<RecipeBookPlacement> Books);
 
 /// <summary>
 /// Portable record shape proposed for the shared catalog contract (see docs/workbench/avalonia-shell-2026-12-29.md).
@@ -27,7 +39,7 @@ public sealed class ResourceRecord
     public required string CategoryLabel { get; init; }
     public required string TypeLabel { get; init; }
     public ResourceType Type { get; init; }
-    public string Subtitle { get; init; } = "";
+    public string Subtitle { get; set; } = "";
 
     // Relative to the prepared workspace root, using forward slashes.
     public string? ThumbnailPath { get; set; }
@@ -63,6 +75,18 @@ public sealed class ResourceRecord
     public string? EntityType { get; init; }
     public string? SharedModelGroup { get; set; }
     public string? DisplayCategory { get; init; }
+    public int? ItemNumericId { get; set; }
+    public int? BuyPrice { get; set; }
+    public int? SellPrice { get; set; }
+    public int? Attack { get; set; }
+    public int? Defence { get; set; }
+    public string? ItemType { get; set; }
+    public string? VisualEffect { get; set; }
+    public string? VisualEffectState { get; set; }
+    public List<ItemRecipeRecord> RecipesMade { get; } = new();
+    public List<ItemRecipeRecord> RecipesUsed { get; } = new();
+    public List<RecipeBookPlacement> RecipeBookPlacements { get; } = new();
+    public List<ShopItemPlacement> ShopPlacements { get; } = new();
     public List<ResourceRelation> Relations { get; init; } = new();
     public List<ResourceRecord> RelatedTextures { get; init; } = new();
     public List<DetailRow> Statistics { get; init; } = new();
@@ -132,6 +156,12 @@ public sealed class ResourceRecord
             || Contains(CategoryLabel, query)
             || Contains(TypeLabel, query)
             || Contains(AssetKind, query)
+            || Contains(ItemType, query)
+            || Contains(BuyPrice?.ToString(CultureInfo.InvariantCulture), query)
+            || Contains(SellPrice?.ToString(CultureInfo.InvariantCulture), query)
+            || Contains(Attack?.ToString(CultureInfo.InvariantCulture), query)
+            || Contains(Defence?.ToString(CultureInfo.InvariantCulture), query)
+            || Contains(VisualEffect, query)
             || Contains(PlaceholderGlyph, query);
     }
 

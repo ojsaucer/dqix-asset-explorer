@@ -1575,8 +1575,8 @@ public sealed class MainWindowViewModel : ObservableObject
         TabKind[] kinds = record.Type switch
         {
             ResourceType.Monster => new[] { TabKind.Preview, TabKind.Animations, TabKind.Textures, TabKind.Statistics, TabKind.Files },
-            ResourceType.Equipment => new[] { TabKind.Preview, TabKind.Variants, TabKind.Textures, TabKind.Statistics, TabKind.Files },
-            ResourceType.Item => new[] { TabKind.Preview, TabKind.Textures, TabKind.Statistics, TabKind.Files },
+            ResourceType.Equipment => new[] { TabKind.Preview, TabKind.Recipes, TabKind.Availability, TabKind.Variants, TabKind.Textures, TabKind.Statistics, TabKind.Files },
+            ResourceType.Item => new[] { TabKind.Preview, TabKind.Recipes, TabKind.Availability, TabKind.Textures, TabKind.Statistics, TabKind.Files },
             ResourceType.Map => new[] { TabKind.Preview, TabKind.Files },
             ResourceType.Texture => new[] { TabKind.Preview, TabKind.Palette, TabKind.References, TabKind.Files },
             ResourceType.Font => new[] { TabKind.Preview, TabKind.Statistics, TabKind.Files },
@@ -1617,6 +1617,8 @@ public sealed class MainWindowViewModel : ObservableObject
             TabKind.Variants => "Variants",
             TabKind.Palette => "Palette",
             TabKind.References => "References",
+            TabKind.Recipes => "Recipes",
+            TabKind.Availability => "Availability",
             _ => kind.ToString()
         };
     }
@@ -1650,6 +1652,12 @@ public sealed class MainWindowViewModel : ObservableObject
                 break;
             case TabKind.Variants:
                 BuildVariantsSections(record, sections);
+                break;
+            case TabKind.Recipes:
+                BuildRecipesSections(record, sections);
+                break;
+            case TabKind.Availability:
+                BuildAvailabilitySections(record, sections);
                 break;
             case TabKind.Textures:
                 BuildTexturesSections(record, sections);
@@ -1698,6 +1706,78 @@ public sealed class MainWindowViewModel : ObservableObject
             Subtitle = "Animation clips recorded by the semantic index. Playback controls arrive with the shared animation state contract.",
             Rows = rows,
             EmptyMessage = "No animation resources are recorded for this entity."
+        });
+    }
+
+    private static void BuildRecipesSections(ResourceRecord record, List<TabSectionViewModel> sections)
+    {
+        var recipes = record.RecipesMade.Concat(record.RecipesUsed)
+            .DistinctBy(recipe => recipe.Number)
+            .OrderBy(recipe => recipe.Number)
+            .ToList();
+        if (recipes.Count == 0)
+        {
+            sections.Add(new TabSectionViewModel
+            {
+                Title = "Recipes",
+                Subtitle = "Verified alchemy results and ingredient links from the item research index.",
+                EmptyMessage = "No recipe link is recorded for this item."
+            });
+            return;
+        }
+
+        foreach (var recipe in recipes)
+        {
+            var rows = recipe.Ingredients
+                .Select(ingredient => new DetailRow(
+                    $"Ingredient · {ingredient.Name}",
+                    $"ID {ingredient.ItemId} · quantity {ingredient.Quantity} · Verified"))
+                .ToList();
+            rows.Add(new DetailRow("Result", $"{recipe.ResultName} · ID {recipe.ResultItemId} · Verified"));
+            rows.Add(new DetailRow("Success", $"{recipe.Success}% · Verified"));
+            sections.Add(new TabSectionViewModel
+            {
+                Title = $"Recipe #{recipe.Number}",
+                Subtitle = record.RecipesMade.Any(itemRecipe => itemRecipe.Number == recipe.Number)
+                    ? "Makes this item. Ingredient and result fields are Verified."
+                    : "Uses this item as an ingredient. Ingredient and result fields are Verified.",
+                Rows = rows
+            });
+        }
+    }
+
+    private static void BuildAvailabilitySections(ResourceRecord record, List<TabSectionViewModel> sections)
+    {
+        var bookRows = record.RecipesMade.Concat(record.RecipesUsed)
+            .SelectMany(recipe => recipe.Books)
+            .DistinctBy(book => (book.Book, book.RecipeNumber, book.File, book.Map, book.CaseNumber))
+            .OrderBy(book => book.Book)
+            .ThenBy(book => book.RecipeNumber)
+            .Select(book => new DetailRow(
+                $"Book #{book.Book} · Recipe #{book.RecipeNumber}",
+                $"file {book.File} · map {book.Map} · case {book.CaseNumber} · Verified placement"))
+            .ToList();
+        sections.Add(new TabSectionViewModel
+        {
+            Title = "Recipe book placements",
+            Subtitle = "The numeric index records book-to-recipe placement; book titles and physical locations are not inferred.",
+            Rows = bookRows,
+            EmptyMessage = "No recipe book placement is recorded for this item's recipes."
+        });
+
+        var shopRows = record.ShopPlacements
+            .OrderBy(shop => shop.ShopNumber)
+            .ThenBy(shop => shop.Slot)
+            .Select(shop => new DetailRow(
+                $"Shop #{shop.ShopNumber} · slot {shop.Slot}",
+                $"rate {shop.Rate} · kind {shop.Kind} · Verified slot; location Unknown"))
+            .ToList();
+        sections.Add(new TabSectionViewModel
+        {
+            Title = "Shop slots",
+            Subtitle = "Verified shop item slots. A shop number is not a proved map location.",
+            Rows = shopRows,
+            EmptyMessage = "No shop slot is recorded for this item."
         });
     }
 
@@ -2304,6 +2384,11 @@ public sealed class MainWindowViewModel : ObservableObject
                         SemanticEntityCount = _catalog.SemanticEntityCount,
                         InventoryCount = _catalog.InventoryCount,
                         FontCount = _catalog.FontCount,
+                        ItemCount = _catalog.ItemCount,
+                        EquipmentCount = _catalog.EquipmentCount,
+                        RecipeCount = _catalog.RecipeCount,
+                        RecipeBookLinkCount = _catalog.RecipeBookLinkCount,
+                        ShopSlotCount = _catalog.ShopSlotCount,
                         SearchPool = _catalog.SearchPool.Count,
                         Categories = _catalog.Categories.ToDictionary(p => p.Key, p => p.Value.Records.Count),
                         ReferenceRecords = _catalog.ReferencesByRecordId.Count

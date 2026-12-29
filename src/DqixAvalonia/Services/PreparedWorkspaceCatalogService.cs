@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -77,21 +78,29 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
 
         var categories = BuildCategories(textures, semantic, inventory, fonts);
 
+        var equipmentIds = new HashSet<int>(semantic.Equipment
+            .Where(record => record.ItemNumericId.HasValue)
+            .Select(record => record.ItemNumericId!.Value));
+        var uniqueItemSearchRecords = semantic.Items
+            .Where(record => !record.ItemNumericId.HasValue || !equipmentIds.Contains(record.ItemNumericId.Value))
+            .ToList();
         var searchPool = new List<ResourceRecord>(
-            semantic.Monsters.Count + semantic.Equipment.Count + semantic.Items.Count
+            semantic.Monsters.Count + semantic.Equipment.Count + uniqueItemSearchRecords.Count
             + textures.Records.Count + inventory.Records.Count + fonts.Records.Count);
         searchPool.AddRange(semantic.Monsters);
         searchPool.AddRange(semantic.Equipment);
-        searchPool.AddRange(semantic.Items);
+        searchPool.AddRange(uniqueItemSearchRecords);
         searchPool.AddRange(textures.Records);
         searchPool.AddRange(inventory.Records);
         searchPool.AddRange(fonts.Records);
 
-        var recordsById = new Dictionary<string, ResourceRecord>(searchPool.Count, StringComparer.OrdinalIgnoreCase);
-        foreach (var record in searchPool)
+        var recordsById = new Dictionary<string, ResourceRecord>(searchPool.Count + semantic.Items.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var record in searchPool.Concat(semantic.Items))
         {
             recordsById.TryAdd(record.Id, record);
         }
+
+        var recipes = semantic.Items.SelectMany(record => record.RecipesMade).DistinctBy(recipe => recipe.Number).ToList();
 
         total.Stop();
         timings["total"] = Math.Round(total.Elapsed.TotalMilliseconds, 1);
@@ -106,9 +115,14 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
             TimingsMs = timings,
             Warnings = warnings,
             TextureCount = textures.Records.Count,
-            SemanticEntityCount = semantic.Monsters.Count + semantic.Equipment.Count + semantic.Items.Count,
+            SemanticEntityCount = semantic.Monsters.Count + semantic.Items.Count,
             InventoryCount = inventory.Records.Count,
-            FontCount = fonts.Records.Count
+            FontCount = fonts.Records.Count,
+            ItemCount = semantic.Items.Count,
+            EquipmentCount = semantic.Equipment.Count,
+            RecipeCount = recipes.Count,
+            RecipeBookLinkCount = recipes.Sum(recipe => recipe.Books.Count),
+            ShopSlotCount = semantic.Items.Sum(record => record.ShopPlacements.Count)
         };
     }
 
@@ -231,23 +245,6 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
         {
             warnings.Add("SEMANTIC_INDEX/semantic-index.json has no Entities array.");
             return new SemanticLoadResult(monsters, equipment, new List<ResourceRecord>(), iconHints, warnings, 0);
-        }
-
-        var equipmentIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var entity in entities.EnumerateArray())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var entityType = GetString(entity, "EntityType") ?? "";
-            var entityId = GetString(entity, "EntityId");
-            if (string.IsNullOrWhiteSpace(entityId))
-            {
-                continue;
-            }
-
-            if (entityType.Equals("equipment", StringComparison.OrdinalIgnoreCase))
-            {
-                equipmentIds.Add(entityId);
-            }
         }
 
         foreach (var entity in entities.EnumerateArray())
@@ -398,14 +395,8 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
             }
             else
             {
-                // Item entities include equipment records. Library > Items shows the non-equipment items.
-                var equipmentKey = entityId.StartsWith("item:", StringComparison.OrdinalIgnoreCase)
-                    ? "equipment:" + entityId[5..]
-                    : entityId;
-                if (!equipmentIds.Contains(equipmentKey))
-                {
-                    itemsAll.Add(record);
-                }
+                // Items includes all 1,178 named itemname rows, including the equipment subset.
+                itemsAll.Add(record);
 
                 if (!string.IsNullOrWhiteSpace(itemIconPath))
                 {
@@ -419,6 +410,7 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
             }
         }
 
+        ApplyEmbeddedItemResearch(itemsAll, equipment, warnings, cancellationToken);
         watch.Stop();
         return new SemanticLoadResult(
             monsters,
@@ -427,6 +419,291 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
             iconHints,
             warnings,
             Math.Round(watch.Elapsed.TotalMilliseconds, 1));
+    }
+
+    private static void ApplyEmbeddedItemResearch(
+        List<ResourceRecord> allItems,
+        List<ResourceRecord> equipment,
+        List<string> warnings,
+        CancellationToken cancellationToken)
+    {
+        const string itemResourceName = "DqixAvalonia.Data.item-recipes-index.json";
+        const string assemblyResourceName = "DqixAvalonia.Data.character-assembly-index.json";
+        var assembly = typeof(PreparedWorkspaceCatalogService).Assembly;
+        using var itemStream = assembly.GetManifestResourceStream(itemResourceName);
+        using var assemblyStream = assembly.GetManifestResourceStream(assemblyResourceName);
+        if (itemStream is null || assemblyStream is null)
+        {
+            warnings.Add("Embedded item or character assembly research data is missing. Item prices, recipes and equipment evidence are unavailable.");
+            return;
+        }
+
+        using var itemDoc = JsonDocument.Parse(itemStream);
+        using var assemblyDoc = JsonDocument.Parse(assemblyStream);
+        var itemRoot = itemDoc.RootElement;
+        var assemblyRoot = assemblyDoc.RootElement;
+        var recordsByItemId = allItems
+            .Select(record => (Record: record, Id: NumericId(record.Id)))
+            .Where(pair => pair.Id.HasValue)
+            .ToDictionary(pair => pair.Id!.Value, pair => pair.Record);
+        var equipmentByItemId = equipment
+            .Select(record => (Record: record, Id: NumericId(record.Id)))
+            .Where(pair => pair.Id.HasValue)
+            .ToDictionary(pair => pair.Id!.Value, pair => pair.Record);
+        var categoryNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (itemRoot.TryGetProperty("categories", out var categories) && categories.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var category in categories.EnumerateArray())
+            {
+                var letter = GetString(category, "letter");
+                var name = GetString(category, "name");
+                if (!string.IsNullOrWhiteSpace(letter) && !string.IsNullOrWhiteSpace(name))
+                {
+                    categoryNames[letter] = name;
+                }
+            }
+        }
+
+        var visualEvidence = ReadEquipmentVisualEvidence(assemblyRoot);
+        var matchedItems = 0;
+        if (itemRoot.TryGetProperty("items", out var itemRows) && itemRows.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var row in itemRows.EnumerateArray())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var id = ParseInt(GetString(row, "id"));
+                if (id is null || !recordsByItemId.TryGetValue(id.Value, out var item))
+                {
+                    continue;
+                }
+
+                matchedItems++;
+                var categoryKey = GetString(row, "cat") ?? "";
+                var category = categoryNames.GetValueOrDefault(categoryKey);
+                var buy = ParseInt(GetString(row, "buy"));
+                if (buy < 0)
+                {
+                    buy = null;
+                }
+                var sell = ParseInt(GetString(row, "sell"));
+                item.ItemNumericId = id;
+                item.BuyPrice = buy;
+                item.SellPrice = sell;
+                item.ItemType = category;
+                item.Statistics.RemoveAll(stat => stat.Label is "Attack" or "Defence" or "Price");
+                item.Statistics.Add(new DetailRow("Item type · Verified", category is null ? "Unknown" : TitleCase(category)));
+                item.Statistics.Add(new DetailRow("Buy · Verified", buy is null ? "Unknown" : $"{buy.Value} · itemdt +0x08"));
+                item.Statistics.Add(new DetailRow("Sell · Verified", sell is null ? "Unknown" : $"{sell.Value} · itemdt +0x06"));
+                item.Subtitle = $"{(category is null ? "Unknown type" : TitleCase(category))} · ID {id.Value} · Buy {buy?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"} · Sell {sell?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"}";
+
+                if (!equipmentByItemId.TryGetValue(id.Value, out var gear))
+                {
+                    continue;
+                }
+
+                var attack = ParseInt(GetString(row, "attack"));
+                var defence = ParseInt(GetString(row, "defence"));
+                gear.ItemNumericId = id;
+                gear.BuyPrice = buy;
+                gear.SellPrice = sell;
+                gear.Attack = attack;
+                gear.Defence = defence;
+                gear.ItemType = category;
+                gear.Statistics.RemoveAll(stat => stat.Label is "Attack" or "Defence" or "Price");
+                gear.Statistics.Add(new DetailRow("Attack · Verified", attack?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"));
+                gear.Statistics.Add(new DetailRow("Defence · Verified", defence?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"));
+                gear.Statistics.Add(new DetailRow("Style · Unknown", "No verified per-item style value is present in the equipment rows."));
+                gear.Statistics.Add(new DetailRow("Buy · Verified", buy is null ? "Unknown" : $"{buy.Value} · itemdt +0x08"));
+                gear.Statistics.Add(new DetailRow("Sell · Verified", sell is null ? "Unknown" : $"{sell.Value} · itemdt +0x06"));
+                gear.Statistics.Add(new DetailRow("Item type · Verified", category is null ? "Unknown" : TitleCase(category)));
+                if (visualEvidence.TryGetValue(gear.Name, out var visual))
+                {
+                    gear.VisualEffect = visual.Label;
+                    gear.VisualEffectState = visual.State;
+                    gear.Statistics.Add(new DetailRow($"Visual effect · {visual.State}", visual.Label + " · " + visual.Evidence));
+                    gear.Subtitle = $"{(category is null ? "Unknown type" : TitleCase(category))} · ID {id.Value} · ATK {attack?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"} · DEF {defence?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"} · Style Unknown · Visual {visual.Label}";
+                }
+                else
+                {
+                    gear.VisualEffect = "Unknown";
+                    gear.VisualEffectState = "Unknown";
+                    gear.Statistics.Add(new DetailRow("Visual effect · Unknown", "No per-item visual effect finding is recorded in the character assembly index."));
+                    gear.Subtitle = $"{(category is null ? "Unknown type" : TitleCase(category))} · ID {id.Value} · ATK {attack?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"} · DEF {defence?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"} · Style Unknown · Visual Unknown";
+                }
+            }
+        }
+
+        if (matchedItems != allItems.Count || matchedItems != 1178)
+        {
+            warnings.Add($"The embedded item index matched {matchedItems} rows to {allItems.Count} workspace item names; expected 1,178. Unmatched records keep Unknown fields.");
+        }
+
+        var namesByItemId = recordsByItemId.ToDictionary(pair => pair.Key, pair => pair.Value.Name);
+        var booksByRecipe = new Dictionary<int, List<RecipeBookPlacement>>();
+        var bookLinkCount = 0;
+        if (itemRoot.TryGetProperty("recipe_books", out var books) && books.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var book in books.EnumerateArray())
+            {
+                var bookId = ParseInt(GetString(book, "book"));
+                var file = GetString(book, "file") ?? "Unknown";
+                var map = ParseInt(GetString(book, "map")) ?? -1;
+                var caseNumber = ParseInt(GetString(book, "case")) ?? -1;
+                if (bookId is null || !book.TryGetProperty("recipes", out var recipeIds) || recipeIds.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                foreach (var recipeIdElement in recipeIds.EnumerateArray())
+                {
+                    if (!recipeIdElement.TryGetInt32(out var recipeId)) continue;
+                    if (!booksByRecipe.TryGetValue(recipeId, out var placements))
+                    {
+                        placements = new List<RecipeBookPlacement>();
+                        booksByRecipe[recipeId] = placements;
+                    }
+
+                    placements.Add(new RecipeBookPlacement(bookId.Value, file, map, caseNumber, recipeId));
+                    bookLinkCount++;
+                }
+            }
+        }
+
+        var recipeCount = 0;
+        if (itemRoot.TryGetProperty("recipes", out var recipes) && recipes.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var recipe in recipes.EnumerateArray())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var number = ParseInt(GetString(recipe, "number"));
+                var resultId = ParseInt(GetString(recipe, "result"));
+                if (number is null || resultId is null) continue;
+                var ingredients = new List<RecipeIngredient>();
+                if (recipe.TryGetProperty("ingredients", out var ingredientRows) && ingredientRows.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var ingredient in ingredientRows.EnumerateArray())
+                    {
+                        if (ingredient.ValueKind != JsonValueKind.Array || ingredient.GetArrayLength() < 2) continue;
+                        var ingredientId = ingredient[0].TryGetInt32(out var parsedId) ? parsedId : -1;
+                        var quantity = ingredient[1].TryGetInt32(out var parsedQuantity) ? parsedQuantity : 0;
+                        if (ingredientId < 0) continue;
+                        ingredients.Add(new RecipeIngredient(ingredientId,
+                            namesByItemId.GetValueOrDefault(ingredientId, $"Unknown item ID {ingredientId}"), quantity));
+                    }
+                }
+
+                var booksForRecipe = booksByRecipe.GetValueOrDefault(number.Value) ?? new List<RecipeBookPlacement>();
+                var recipeRecord = new ItemRecipeRecord(
+                    number.Value,
+                    resultId.Value,
+                    namesByItemId.GetValueOrDefault(resultId.Value, $"Unknown item ID {resultId.Value}"),
+                    ParseInt(GetString(recipe, "success")) ?? 0,
+                    ingredients,
+                    booksForRecipe);
+                if (recordsByItemId.TryGetValue(resultId.Value, out var resultRecord))
+                {
+                    resultRecord.RecipesMade.Add(recipeRecord);
+                }
+
+                foreach (var ingredientId in ingredients.Select(ingredient => ingredient.ItemId).Distinct())
+                {
+                    if (recordsByItemId.TryGetValue(ingredientId, out var ingredientRecord))
+                    {
+                        ingredientRecord.RecipesUsed.Add(recipeRecord);
+                    }
+                }
+
+                recipeCount++;
+            }
+        }
+
+        var shopSlotCount = 0;
+        if (itemRoot.TryGetProperty("shops", out var shops) && shops.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var shop in shops.EnumerateArray())
+            {
+                var number = ParseInt(GetString(shop, "number"));
+                var rate = ParseInt(GetString(shop, "rate")) ?? 0;
+                var kind = ParseInt(GetString(shop, "kind")) ?? 0;
+                if (number is null || !shop.TryGetProperty("items", out var shopItems) || shopItems.ValueKind != JsonValueKind.Array) continue;
+                var slot = 0;
+                foreach (var itemIdElement in shopItems.EnumerateArray())
+                {
+                    slot++;
+                    if (!itemIdElement.TryGetInt32(out var itemId) || !recordsByItemId.TryGetValue(itemId, out var record)) continue;
+                    record.ShopPlacements.Add(new ShopItemPlacement(number.Value, slot, rate, kind));
+                    shopSlotCount++;
+                }
+            }
+        }
+
+        if (matchedItems == 1178 && recipeCount != 470)
+        {
+            warnings.Add($"The embedded item index contains {recipeCount} recipe rows; expected 470.");
+        }
+        if (matchedItems == 1178 && bookLinkCount != 345)
+        {
+            warnings.Add($"The embedded item index contains {bookLinkCount} recipe-book placements; expected 345.");
+        }
+        if (matchedItems == 1178 && shopSlotCount != 559)
+        {
+            warnings.Add($"The embedded item index matched {shopSlotCount} shop slots to named items; expected 559.");
+        }
+    }
+
+    private static Dictionary<string, (string Label, string State, string Evidence)> ReadEquipmentVisualEvidence(JsonElement assemblyRoot)
+    {
+        var result = new Dictionary<string, (string Label, string State, string Evidence)>(StringComparer.OrdinalIgnoreCase);
+        if (!assemblyRoot.TryGetProperty("equipment", out var rows) || rows.ValueKind != JsonValueKind.Array)
+        {
+            return result;
+        }
+
+        foreach (var row in rows.EnumerateArray())
+        {
+            var sample = GetString(row, "sample");
+            var effect = GetString(row, "effect") ?? "";
+            if (string.IsNullOrWhiteSpace(sample)) continue;
+            var normalized = effect.ToLowerInvariant();
+            var label = normalized.Contains("separate-geometry", StringComparison.Ordinal)
+                ? "Separate geometry"
+                : normalized.Contains("geometry-and-textures", StringComparison.Ordinal)
+                    ? "Separate geometry + texture change"
+                    : normalized.Contains("replacement", StringComparison.Ordinal)
+                        ? "Replacement"
+                        : normalized.Contains("body and legwear geometry", StringComparison.Ordinal)
+                            ? "Separate geometry"
+                            : normalized.Contains("texture/material", StringComparison.Ordinal)
+                                ? "Texture change"
+                                : normalized.Contains("no player-rig model or texture resource", StringComparison.Ordinal)
+                                    ? "No visual effect"
+                                    : "Unknown";
+            var status = GetString(row, "status") ?? "unknown";
+            var state = status switch
+            {
+                "verified" => "Verified",
+                "verified-resource-role" => "Verified resource role",
+                "candidate-attachment" => "Candidate attachment",
+                "verified-resource-absence" => "Candidate",
+                _ => "Unknown"
+            };
+            var evidence = GetString(row, "evidence") ?? "No evidence note is recorded.";
+            result[sample] = (label, state, evidence);
+        }
+
+        return result;
+    }
+
+    private static int? NumericId(string id)
+    {
+        var separator = id.LastIndexOf(':');
+        return separator >= 0 ? ParseInt(id[(separator + 1)..]) : null;
+    }
+
+    private static string TitleCase(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return value;
+        return char.ToUpperInvariant(value[0]) + value[1..];
     }
 
     private static bool TryValidateSemanticIndex(string workspaceRoot, string indexPath, out string problem)
@@ -895,10 +1172,13 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
             semantic.Monsters, "No named monsters are present in this workspace. Texture-only monster sheets are under Textures.");
         Add("characters", "Characters", "Character source textures from the existing texture library.",
             textures.Records.Where(r => string.Equals(r.RawCategory, "Characters", StringComparison.OrdinalIgnoreCase)));
-        Add("equipment", "Equipment", "Named equipment with mapped cached icon parts and model links.",
+        Add("equipment", "Equipment", "Verified attack and defence. Style is Unknown; visual effect is item-specific and unlisted items remain Unknown.",
             semantic.Equipment, "No equipment entities are present in this workspace.");
-        Add("items", "Items", "Non-equipment items (tools and consumables) from the semantic index.",
-            semantic.Items, "No non-equipment items are present in this workspace.");
+        var recipes = semantic.Items.SelectMany(record => record.RecipesMade).DistinctBy(recipe => recipe.Number).ToList();
+        var bookLinks = recipes.Sum(recipe => recipe.Books.Count);
+        var shopSlots = semantic.Items.Sum(record => record.ShopPlacements.Count);
+        Add("items", "Items", $"{semantic.Items.Count:N0} named rows · {recipes.Count:N0} recipes · {bookLinks:N0} recipe-book placements · {shopSlots:N0} shop slots. Equipment appears here too.",
+            semantic.Items, "No named item records are present in this workspace.");
         Add("maps", "Maps", "Area files from the universal inventory. Map previews await the GPU map viewport contract.",
             inventory.Records.Where(r => r.Extension == ".amdj"), "No .amdj area files are present in this workspace.");
         Add("skills", "Skills", "Skill definitions and references.",
