@@ -37,6 +37,7 @@ $suites=@(
     @{File='Test-DqixModelViewportResize.ps1';Args=@()},
     @{File='Test-DqixMapAreaAutoSelect.ps1';Args=@()},
     @{File='Test-DqixModelAutoLoad.ps1';Args=@()},
+    @{File='Test-DqixClipPartAlphaFallback.ps1';Args=@()},
     @{File='Test-DqixReleaseSafety.ps1';Args=@()},
     @{File='Test-DqixEndToEndWorkflow.ps1';Args=@()},
     @{File='Test-DqixModelThumbnails.ps1';Args=@()},
