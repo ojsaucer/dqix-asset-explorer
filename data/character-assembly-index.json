@@ -1,4 +1,4 @@
-﻿{
+{
     "schemaVersion":  1,
     "title":  "DQIX character assembly, equipment and animation evidence",
     "region":  "USA YDQE",
@@ -249,12 +249,12 @@
                                                  "attack1a"
                                              ],
                            "available":  "available",
-                           "compatible":  "unknown",
+                           "compatible":  "compatible",
                            "associated":  "candidate",
                            "invoked":  "not-observed",
                            "named":  "named",
-                           "verified":  "not-verified",
-                           "evidence":  "battle pack BCFG and BACT link; no player skeleton compatibility or battle invocation trace"
+                           "verified":  "viewer-verified",
+                           "evidence":  "USA mp0201be.chr BCFG/NSBCA attack1a rendered and visually inspected in the real Stage 2 chara_pc viewer sample (19 frames, 14 tracks); gameplay invocation remains unobserved"
                        },
                        {
                            "label":  "cast",
@@ -542,18 +542,18 @@
                              "recordIndex":  9,
                              "genderField":  1,
                              "appearanceAndEquipment":  {
-                                                           "arms":  14622,
-                                                           "torso":  13622,
-                                                           "legwear":  null,
-                                                           "face":  9031,
-                                                           "hair":  9011,
-                                                           "gloves":  null,
-                                                           "footwear":  17140,
-                                                           "headgear":  12432,
-                                                           "weapon":  null,
-                                                           "shield":  null,
-                                                           "accessory":  null
-                                                       },
+                                                            "arms":  14622,
+                                                            "torso":  13622,
+                                                            "legwear":  null,
+                                                            "face":  9031,
+                                                            "hair":  9011,
+                                                            "gloves":  null,
+                                                            "footwear":  17140,
+                                                            "headgear":  12432,
+                                                            "weapon":  null,
+                                                            "shield":  null,
+                                                            "accessory":  null
+                                                        },
                              "rigAssemblies":  [
                                                    {
                                                        "rig":  "chara_pc",
@@ -601,7 +601,7 @@
                                              "chara_pd",
                                              "chara_pc"
                                          ],
-                            "evidence":  "USA character-creation records expose five width/height choices per gender, but no decoded USA mapping joins chara_pd or chara_pc to those choices. Erinn preset field 2 is 1, but that field is not a mapping from either archive rig to a body type."
+                            "evidence":  "Overlay 9 creation fields include gender/body/hair/hair colour/face/eyes/skin; func_ov009_02188b14 choice-table rows are not decoded. func_0201099c GetBodySize indexes data_020e6d98 for two dimensions. Neither table maps chara_pd or chara_pc to a choice; Erinn preset field 2 is not a rig-to-body mapping."
                         },
     "attachmentEvidence":  {
                                "verifiedNamedBoneAttachments":  [
@@ -637,5 +637,38 @@
                              "httpStatus":  200,
                              "interactiveCatalog":  "unavailable",
                              "evidence":  "retry returned 1448-byte client-rendered shell; catalog API returned 401; no live selector values treated as observed"
-                         }
+                         },
+    "characterCreationEvidence":  {
+                                      "source":  "USA YDQE Overlay 9 and ARM9 data",
+                                      "creationHandler":  "func_ov009_02188ee8 at 0x02188ee8",
+                                      "choiceLookup":  "func_ov009_02188b14; backing choice-table contents not decoded",
+                                      "bodySizeLookup":  "GetBodySize via data_020e6d98; stores two dimensions; table rows not decoded here",
+                                      "presetScript":  {
+                                                           "path":  "bin/charapreset.bin",
+                                                           "bytes":  13072,
+                                                           "sha256":  "401b398049a27a14b20a20b12a8f466f2e030bfd0b0b4b6fdef8b4d975ae67ee",
+                                                           "instructions":  30,
+                                                           "status":  "opcode meanings and appearance-choice joins unknown"
+                                                       },
+                                      "rigMapping":  "unknown: no USA table joins gender/body/face/hair choices to chara_pc or chara_pd model members"
+                                  },
+    "viewerAnimationEvidence":  {
+                                    "verifiedLabels":  4,
+                                    "denominator":  16,
+                                    "labels":  [
+                                                   "stand",
+                                                   "walk",
+                                                   "run",
+                                                   "attack"
+                                               ],
+                                    "attackClip":  {
+                                                       "pack":  "chara_mp.gp2!mp0201be.chr",
+                                                       "clip":  "attack1a",
+                                                       "frames":  19,
+                                                       "tracks":  14,
+                                                       "rig":  "chara_pc",
+                                                       "viewerEvidence":  "docs/workbench/v1-player-stage2-2026-12-24.md; real headless viewer receipt and inspected pc-attack1a render",
+                                                       "gameplayInvocation":  "not-observed"
+                                                   }
+                                }
 }

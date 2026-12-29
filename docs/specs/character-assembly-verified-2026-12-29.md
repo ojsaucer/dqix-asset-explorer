@@ -138,7 +138,7 @@ can be supplied by the companion even when every ROM relationship is unknown.
 | Stand | Y | Y (pd and pc preview rigs) | Y | Y | Y | Y (viewer sample) | BCFG `stand`; selected in runtime trace; Stage 2 accepts and previews it on both player rigs. Game-pose identity remains unverified. |
 | Walk | Y | Y (pc preview rig) | Y (queued field motion pack) | N | Y | Y (viewer sample) | `mp0201ne.chr` has BCFG `walk` + `walk.nsbca`; field selection call not captured. |
 | Run | Y | Y (pc preview rig) | Y (`mp0201n.chr`) | Y | Y | Y (viewer sample) | BCFG `run` + `run.nsbca`; runtime selection was traced twice. |
-| Attack | Y | ? | candidate | N | Y | N | USA has `attack0a` and `attack1a` records; `mp0201.bact` names `attack1a`; no battle invocation or sample receipt. |
+| Attack | Y | Y (pc preview rig) | candidate | N | Y | Y (viewer sample) | USA `mp0201be.chr` has `attack1a.nsbca` and BCFG; the real Stage 2 viewer receipt rendered and inspected the 19-frame, 14-track lunge on `chara_pc`. This verifies the clip on the preview rig and its visual action label, not gameplay invocation. `mp0201.bact` also names `attack1a`; no battle invocation was traced. |
 | Cast | Y | ? | candidate | N | Y | N | `mp0201bm.chr` BCFG says `magic`; candidate mapping to companion Cast. |
 | Defend | Y | ? | candidate | N | Y | N | `mp0201b.chr` BCFG says `guard`; candidate mapping to companion Defend. |
 | Use item | Y | ? | candidate | N | Y | N | `mp0201bi.chr` BCFG says `item`; candidate mapping to companion Use an item. |
@@ -153,11 +153,11 @@ can be supplied by the companion even when every ROM relationship is unknown.
 
 Companion names counted: 16/16. A USA BCFG/NSBCA member with a plausible
 resource name exists for 16/16, but this is availability only. Compatible:
-3/16 (stand, walk, run) in the Stage 2 preview. Associated: 3/16 supported
+4/16 (stand, walk, run, attack) in the Stage 2 preview. Associated: 3/16 supported
 (stand, walk, run) plus 1/16 candidate (attack via BACT), for 4/16 with an
 association claim at some confidence. Invoked: 2/16 (stand, run). Named:
 13/16, with Harvest, Open chest and Battle intro unknown. Independently
-viewer-validated: 3/16 (stand, walk, run); viewer playback does not promote
+viewer-validated: 4/16 (stand, walk, run, attack); viewer playback does not promote
 the game-event invocation flag. This is a bounded player motion-pack inventory,
 not proof that every action is used by gameplay or that every clip targets both
 player rig forms.
@@ -213,7 +213,13 @@ The static ROM check now closes the named-character record link. FAT `1493` is `
 | headgear 12432 | `p_m432.nsbmd`; `d_m432.nsbmd` | USA member presence verified |
 | legwear, gloves, weapon, shield, accessory | preset values are `-1` | explicitly none in this preset |
 
-The preset records the named character and selected appearance/equipment IDs; it does not encode archive prefixes as gender. The field/walking `chara_pc` members are the `p_` variants and the standing/equipment `chara_pd` members are the `d_` variants. Those are two rig-use contexts, not male/female body types. The player rig samples establish 14 native nodes for the field form and 21 for standing/equipment form. The exact node list of each Erinn-specific body model was not independently decoded in this regression. USA character-creation/recompilation evidence separately shows five width/height body choices per gender; it does not map either archive rig to a gender or body choice. Thus Erinn is a verified named preset/part assembly, while the requested mapping of the two rig forms to body types remains **Unknown**.
+The preset records the named character and selected appearance/equipment IDs; it does not encode archive prefixes as gender. The field/walking `chara_pc` members are the `p_` variants and the standing/equipment `chara_pd` members are the `d_` variants. Those are two rig-use contexts, not male/female body types. The player rig samples establish 14 native nodes for the field form and 21 for standing/equipment form. The exact node list of each Erinn-specific body model was not independently decoded in this regression.
+
+### Character creation data boundary
+
+USA-targeted Overlay 9 code identifies the creation-state fields as gender, body, hair, hair colour, face, eyes and skin (`func_ov009_02188ee8`, USA `0x02188ee8`; `CharacterCreationUI.h` state fields). The handler stores face and hair through the lookup results of `func_ov009_02188b14`, at appearance model slots 2 and 3; its choice-table contents are not decoded. The USA character builder's `GetBodySize` indexes `data_020e6d98` and stores two dimensions for generated characters (`func_0201099c`, USA `0x0201099c`). That is evidence of a body-size lookup, but it is not a decoded mapping from those choices to a player archive model. `bin/charapreset.bin` is present in the USA data and has 30 script instructions; its opcode meanings and choice rows remain unresolved, so it does not close the model mapping.
+
+Static result: gender/body/face/hair are creation inputs, and a body-size lookup exists, but the USA choice-table rows and their mapping to the two model-set prefixes are unproven. `chara_pc` and `chara_pd` remain rig-use contexts; mapping either to one of the game's body or gender choices remains **Unknown**. No missing field is inferred from Erinn's preset gender value.
 
 ### Static attachment source audit
 

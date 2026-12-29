@@ -272,6 +272,8 @@ public static class CharacterAssemblyRomRegression
         Need(ReadBcfgNames(idlePack["mp0201n.bcfg"].Data, "mp0201n.bcfg").Contains("stand") && ReadBcfgNames(idlePack["mp0201n.bcfg"].Data, "mp0201n.bcfg").Contains("run"), "pc idle/run BCFG names are incomplete.");
         Need(ReadBcfgNames(walkPack["mp0201ne.bcfg"].Data, "mp0201ne.bcfg").Contains("walk"), "pc walk BCFG name is missing.");
         Need(ReadBcfgNames(battlePack["mp0201be.bcfg"].Data, "mp0201be.bcfg").Contains("attack1a"), "pc attack1a BCFG name is missing.");
+        Need(battlePack["attack1a.nsbca"].Data.Length >= 4 && String.Equals(Encoding.ASCII.GetString(battlePack["attack1a.nsbca"].Data, 0, 4), "BCA0", StringComparison.Ordinal),
+            "pc attack1a viewer clip is not a complete BCA0 animation member.");
         string[] reactions = ReadBcfgNames(reactionPack["mp0201b.bcfg"].Data, "mp0201b.bcfg").ToArray();
         foreach (string name in new string[] { "damage", "death", "guard", "slip", "dance" })
         {
@@ -298,6 +300,6 @@ public static class CharacterAssemblyRomRegression
         return "PASS: ROM YDQE " + RomSha + "; decoded chara_pd=" + pdArchive.Members.Count +
             " chara_pc=" + pcArchive.Members.Count + " chara_mp=" + mpArchive.Members.Count +
             "; configurations=" + decodedSamples + " across rigForms=" + rigForms.Count +
-            "; decoded pd stand/stand_cm and pc stand/run/walk/attack/reaction/item/magic/ladder/treasure/start package names; verified Hero-role mp0200 motion-pack members and named USA Erinn preset row/parts across both rig archives; strength ring resolves c000 with no p_c000/d_c000 model.";
+            "; decoded pd stand/stand_cm and pc stand/run/walk/attack/reaction/item/magic/ladder/treasure/start package names; verified USA attack1a BCFG/BCA0 viewer clip, Hero-role mp0200 motion-pack members and named Erinn preset row/parts across both rig archives; strength ring resolves c000 with no p_c000/d_c000 model.";
     }
 }
