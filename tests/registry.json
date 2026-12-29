@@ -5944,6 +5944,26 @@
                     "Note": "Synthetic ROM-free gate suite for the consolidated texture-member conversion service. Exercises All Files single and batch converted export plus the viewer read path for BNCL/NCLR palette.json + palette.png swatches, NCGR OBJ cells (one-each, R1 loose exact-stem, R2 structural unique match), BNCG/BNSC, LZ10 BCFG, preserved refusals, exact source SHA-256 checks and provenance (converter, commit, output path, file paths/hashes). Parses written palette JSON and PNG swatches back through Agent 2 independent readers and compares them to source bytes. Guards that duplicate conversion implementations are not reintroduced."
                   },
                   {
+                      "Name":  "tests/Test-DqixSlimeProfile.ps1",
+                      "Area":  "research",
+                      "Classification":  "fresh-rom",
+                      "Gate":  false,
+                      "Prerequisites":  [ "USA YDQE ROM and prepared workspace from that ROM" ],
+                      "Params":  {
+                                     "RomPath":  true,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "InventoryPath":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixSlimeProfile.ps1 -RomPath <USA YDQE ROM> -Workspace <prepared workspace from same ROM> [-InventoryPath <inventory.json>]",
+                                       "Result":  "not-run",
+                                       "Date":  "2026-12-29"
+                                   },
+                      "Note":  "Read-only Slime profile regression: checks the verified row chain and stats/drops, builds Generator 1.4 output in TEMP, validates the five ROM names/model and inferred animation link labels, and parses the documented Slime encounter rows and F01/F43 area joins from the USA workspace. Never writes to the ROM."
+                  },
+                  {
                       "Name":  "tests/Test-DqixMonsterRecords.ps1",
                       "Area":  "research",
                       "Classification":  "fresh-rom",
