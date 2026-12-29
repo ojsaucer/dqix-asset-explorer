@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform;
 
@@ -8,6 +9,7 @@ namespace DqixAvalonia.Views;
 public sealed class ModelBrowserNativeHost : NativeControlHost
 {
     private readonly DqixModelBrowser _browser;
+    private IntPtr _nativeHandle;
 
     public ModelBrowserNativeHost(DqixModelBrowser browser)
     {
@@ -25,7 +27,22 @@ public sealed class ModelBrowserNativeHost : NativeControlHost
             SetParent(handle, parent.Handle);
         }
 
+        _nativeHandle = handle;
         return new PlatformHandle(handle, "HWND");
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        var arranged = base.ArrangeOverride(finalSize);
+        if (_nativeHandle != IntPtr.Zero)
+        {
+            var width = Math.Max(1, (int)Math.Round(arranged.Width));
+            var height = Math.Max(1, (int)Math.Round(arranged.Height));
+            SetWindowPos(_nativeHandle, IntPtr.Zero, 0, 0, width, height, SwpNoZOrder | SwpNoActivate);
+            _browser.Size = new System.Drawing.Size(width, height);
+        }
+
+        return arranged;
     }
 
     protected override void DestroyNativeControlCore(IPlatformHandle control)
@@ -38,4 +55,11 @@ public sealed class ModelBrowserNativeHost : NativeControlHost
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr SetParent(IntPtr child, IntPtr parent);
+
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 }
