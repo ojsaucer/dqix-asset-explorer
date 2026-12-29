@@ -1,0 +1,11 @@
+{
+  "kind": "dqix-agent",
+  "agent": 3,
+  "work": {
+    "title": "Avalonia desktop UI shell and prepared-workspace data",
+    "status": "Review",
+    "scope": "Avalonia MVVM shell: three-panel layout, real catalog data, bounded thumbnails, contextual tabs, persisted layout; no GPU viewport yet",
+    "next": "Match the approved concept image and replace adapters with the shared core and GPU viewport contracts",
+    "proof": "Commits e96e078 and f95c3fc; docs/workbench/avalonia-shell-2026-12-29.md; Debug build pass; 11 Windows launch captures in artifacts/avalonia-shell-2026-12-29/ (not committed)"
+  }
+}

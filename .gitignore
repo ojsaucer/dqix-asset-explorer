@@ -79,6 +79,10 @@
 !/data/
 !/data/**
 
+# Authored agent dashboard records (directive 2026-12-29).
+!/dashboard/
+!/dashboard/**
+
 # Defensive explicit ignores (redundant while /* is in effect, kept for clarity).
 # The game ROM:
 *.nds

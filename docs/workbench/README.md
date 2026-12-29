@@ -6,6 +6,9 @@ map is `docs/README.md`.
 
 ## Current notes
 
+- [avalonia-shell-2026-12-29.md](avalonia-shell-2026-12-29.md) — Agent 3 Avalonia desktop shell:
+  service boundary and proposed contract fields, category mapping, real-data counts,
+  screenshots evidence locations, measurements and known limits.
 - [coverage-ledger-summary.md](coverage-ledger-summary.md) — **authoritative coverage record**
   (schema 2, 2026-12-18): one row per inventory occurrence in `coverage-ledger.csv`,
   machine-readable `coverage-ledger-summary.json`, named timings in `coverage-timings.csv`,
