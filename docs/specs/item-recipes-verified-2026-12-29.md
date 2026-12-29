@@ -12,8 +12,9 @@ that ledger, so a fresh branch was used. No merge to release.
 
 Regression test: `tests/tables/itemsrecipes/Invoke-DqixItemRecipeIndex.ps1` with
 `tests/tables/itemsrecipes/DqixItemRecipeIndex.cs`. It opens the ROM read-only, reads the fixed
-container offsets recorded in the universal inventory, decodes the GPC2 members itself (methods 0
-and 1), asserts the verified fields and checks the committed index.
+container offsets recorded in the universal inventory, decodes the GPC2 members itself (methods 0–3:
+item tables use 0/1; chara archive metadata uses 1/3), asserts the verified fields and checks the
+committed index.
 Follow-up regression checks: `tests/tables/itemsrecipes/Invoke-DqixSemanticActionsRegression.ps1`
 (22 checks, semantic `Actions0/1`) and `tests/tables/itemprices/Invoke-DqixItemPrices.ps1` (18 proof
 rows, sell/buy formula). The shop handler and method-2 scenario tag evidence is documented in §9
@@ -39,6 +40,13 @@ objects (additive; existing keys/types unchanged). The item/recipe regression no
 assertions in `-WriteIndex` mode (158 including the verify-mode committed-index check); see §9.2.
 The semantic regression remains 22/22. No Avalonia shell or rendering file was edited.
 
+Archive asset-role follow-up (base `27822dc`): the index adds per-item `asset_role`,
+`asset_role_status` and `asset_evidence` plus top-level `equipment_asset_roles` and additive
+`counts` keys, all from the `chara_pc.gp2` / `chara_pd.gp2` member lists. Existing keys and types
+are unchanged. The item/recipe regression now runs 161 assertions in `-WriteIndex` mode (162
+including the verify-mode committed-index check); see §9.2. The semantic regression remains 22/22.
+No Avalonia shell or rendering file was edited.
+
 ## Evidence classes
 
 | Class | Meaning in this document |
@@ -52,7 +60,8 @@ The semantic regression remains 22/22. No Avalonia shell or rendering file was e
 
 GPC2 method 3 (`iteminfo_en.gp2`, host of `itemdrop2`/`itemplace2`/`itm_mob`) was already verified
 by `docs/specs/gpc-method-3.md` and the product `DqixGpcVerifier`; it is not changed here. All
-containers newly decoded here are methods 0/1.
+containers newly decoded here are methods 0/1; the `chara_pc.gp2`/`chara_pd.gp2` member-list
+checks in §9.2 also decode GPC2 metadata method 1 and table method 3.
 
 ---
 
@@ -612,9 +621,41 @@ warrior's shield 21000 `0x07300000` -> `p_s000`; shell shield 21001 `0x07300401`
 tussler's top 13001 `0x06200401` -> `p_b001`; leather armour 13101 `0x06219465` -> `p_b101`;
 Ragnar's armour 13193 `0x062304C1` -> `p_b193`; ascetic robe 13300 `0x0624B12C` -> `p_b300`.
 The male and female numbers differ where the game has separate models: celestial suit 13007 has
-male 7 -> `p_b007` and female 8 -> `p_b008`. What each referenced asset does (separate geometry,
-texture-only, or no dedicated model) is **not** proved for the 936 rows without assembly evidence;
-those asset roles remain Unknown. The field that chooses the resource is now decoded for all 944 rows.
+male 7 -> `p_b007` and female 8 -> `p_b008`.
+
+**Archive asset roles — Verified from `chara_pc.gp2` and `chara_pd.gp2` member lists.** For every
+equipment row, the decoded male and female selectors `p_<letter><nnn>` were checked by exact member
+name against the two USA player archives, read through the NDS FAT: `fat:6449` `chara_pc.gp2`
+(SHA-256 `7e1e8d0a417dec5309f393be18188c90b61f921a3d9246cb32cb5ae671791df5`, 1,373 members) and
+`fat:6450` `chara_pd.gp2` (SHA-256
+`4a12bb78abbc0e26fbe5a0de5947630dbc565f1ed88de792f264c9a3a5f33f26`, 1,385 members). Member names link
+to the selector by exact base: field model `p_<letter><nnn>.nsbmd`, field texture
+`p_<letter><nnn>.nsbtx`, menu model `d_<letter><nnn>.nsbmd`. The proof is exact membership in the
+decoded archive member table, not name similarity or record order. The index emits per item
+`asset_role`, `asset_role_status` and `asset_evidence` (`selector_bases`, `field_model_members`,
+`field_texture_members`, `menu_model_members`), plus top-level `equipment_asset_roles` and additive
+`counts` keys. Roles on all 944 equipment rows:
+
+- `dedicated_model_present` 183: body rows (letter `b`); selector has `p_b<nnn>.nsbmd` in
+  `chara_pc.gp2` and `d_b<nnn>.nsbmd` in `chara_pd.gp2` (the body slot has a model).
+- `separate_geometry` 530: weapon/shield/head/legwear rows (letters `w`/`s`/`m`/`p`); selector has
+  `p_<letter><nnn>.nsbmd` in `chara_pc.gp2` and `d_<letter><nnn>.nsbmd` in `chara_pd.gp2` (an added
+  geometry model exists for the slot).
+- `texture_only` 179: gloves/footwear rows (letters `g`/`r`); selector has only
+  `p_g<nnn>.nsbtx` or `p_r<nnn>.nsbtx` in `chara_pc.gp2`, no `.nsbmd` there, and menu
+  `d_<letter><nnn>.nsbmd` exists in `chara_pd.gp2`.
+- `no_dedicated_model` 52: accessory rows (letter `c`); no `p_c<nnn>.*` member in `chara_pc.gp2`
+  and no `d_c<nnn>.*` member in `chara_pd.gp2` (absence checked on both archives).
+
+Unknown 0. The rule is asserted on all 944 rows (counts, member presence/absence, 892 menu models)
+and on 32 new rows across all 8 letter classes (4 each), checked by exact name against the archive
+member lists: w 19050/20103/20402/20619 -> `p_w050`/`p_w101`/`p_w402`/`p_w618`; s
+21004/21092/21281/21298 -> `p_s004`/`p_s092`/`p_s281`/`p_s298`; b 13000/13161/13301/13515 ->
+`p_b000`/`p_b161`/`p_b301`/`p_b515`; p 16093/16216/16243/16290 -> `p_p093`/`p_p216`/`p_p243`/
+`p_p290`; m 12180/12296/12432/12797 -> `p_m180`/`p_m295`/`p_m313`/`p_m797`; g
+15001/15023/15042/15108 -> `p_g001`/`p_g023`/`p_g091`/`p_g105`; r 17091/17119/17179/17395 ->
+`p_r091`/`p_r119`/`p_r179`/`p_r391`; c 18001/18014/18027/18043 -> `p_c001`/`p_c014`/`p_c027`/
+`p_c043`. These 32 rows were not used in the 8 assembly samples or the 24 selector-byte rows.
 
 **Style — documented fact; no per-item value in the item rows.** No per-item Style/charm value exists
 in the `itemdt` item records or in the equipment stats rows. Style (charm) is a character stat in the
@@ -786,7 +827,8 @@ gigasteel lance, #70 spiked steel whip, #456 densinium ×3); lava lump 22093 is 
 | Success range proof | 6 / 6 sample rows | 3 shell-sampled (#18, #35, #330) + 3 extra (#51, #307, #409); 470 / 470 records carry `success_range` (448 fixed, 22 variant) |
 | Visual effect driver | 944 / 944 equipment rows | one `visual_effect` object per item; 24 rows asserted across 8 weapons, 7 shields and 9 body pieces; all 8 character-assembly sample models matched; bits 0–9 male, 10–19 female, 20–27 letter, 28–31 zero |
 | Style finding | 944 / 944 equipment rows | no per-item Style field in `itemdt` item/stats rows; all rows `style: null`; raw candidate Noscar word0 bits20–29 = 60 and 8 candidate rows recorded as trace lead only; trace target `0x02083e28` |
-| Regression checks | 157 | 157 ROM assertions | plus 1 committed-index equality check in verify mode (158); `-WriteIndex` regenerates index; semantic and itemprice checks are separate above |
+| Archive asset roles | 944 / 944 equipment rows | dedicated_model_present 183, separate_geometry 530, texture_only 179, no_dedicated_model 52, Unknown 0; `chara_pc.gp2` 1,373 and `chara_pd.gp2` 1,385 members hashed and checked; 32 new rows across all 8 letters checked by exact member name; 8 assembly samples and 24 selector rows preserved |
+| Regression checks | 161 | 161 ROM assertions | plus 1 committed-index equality check in verify mode (162); `-WriteIndex` regenerates index; semantic and itemprice checks are separate above |
 
 ### Item/equipment field ledger (28 definitions)
 
@@ -822,11 +864,12 @@ gigasteel lance, #70 spiked steel whip, #456 densinium ×3); lava lump 22093 is 
 | 28 | legacy rule sell = buy/2 | Conflicting |
 | 29 | visual selector item record +0x0C | Verified |
 | 30 | per-item Style value | Not applicable (no per-item field; character stat recomputed at runtime `0x02083e28`) |
+| 31 | archive asset role (selector member check) | Verified (944 / 944 equipment rows; 183 dedicated_model_present, 530 separate_geometry, 179 texture_only, 52 no_dedicated_model, 0 Unknown) |
 
 Totals on the original 28 definitions: **Verified 13/28, Corroborated 12/28, Unknown 2/28,
-Conflicting 1/28.** Added definitions 29 (visual selector) is Verified and 30 (per-item Style) is Not
-applicable; adjusted 30-definition totals: **Verified 14/30, Corroborated 12/30, Unknown 2/30,
-Conflicting 1/30, Not applicable 1/30.**
+Conflicting 1/28.** Added definitions 29 (visual selector), 30 (per-item Style) and 31 (asset role)
+are Verified, Not applicable and Verified; adjusted 31-definition totals: **Verified 15/31,
+Corroborated 12/31, Unknown 2/31, Conflicting 1/31, Not applicable 1/31.**
 
 ---
 
@@ -875,26 +918,28 @@ Conflicting 1/30, Not applicable 1/30.**
    both changes are additive. The 22-row before/after counts are in §9.1 and the six-row range
    proof is in §7. The Avalonia shell still needs Agent 3 to read/attach these fields to Equipment
    detail records and display the range; shell and rendering files were not edited here.
-10. **Equipment Style and visual effect follow-up — Index part resolved (§9.2).** The index now
-    carries the verified visual selector decoded from item record `+0x0C` for all 944 equipment rows
-    (`visual_effect`, 24 asserted rows across weapons/shields/body, 8 assembly models matched) and
-    documents Style as no per-item field in `itemdt` rows (`style: null`, `style_status`), with the
-    unverified Noscar word0 candidate left Unknown. Asset roles (geometry vs texture vs absent)
-    remain Verified only for the 8 assembly samples; the other 936 roles stay Unknown. No shell or
-    rendering edit; Agent 3 can consume the additive fields by item id.
+10. **Equipment Style, visual effect and archive asset roles — Index part resolved (§9.2).** The index
+    now carries the verified visual selector decoded from item record `+0x0C` for all 944 equipment
+    rows (`visual_effect`, 24 asserted rows across weapons/shields/body, 8 assembly models matched)
+    and documents Style as no per-item field in `itemdt` rows (`style: null`, `style_status`), with the
+    unverified Noscar word0 candidate left Unknown. Archive asset roles are now verified on all 944
+    equipment rows from exact member names in `chara_pc.gp2`/`chara_pd.gp2` (183
+    dedicated_model_present, 530 separate_geometry, 179 texture_only, 52 no_dedicated_model, 0
+    Unknown); 32 new rows across all 8 letter classes are asserted by name and the member lists are
+    hashed. No shell or rendering edit; Agent 3 can consume the additive fields by item id.
 
 ---
 
 ## Integration, next actions, blockers
 
-- Deliverables on `work/agent4-items-2026-12-29`: accepted commits `2cfac21`, `8a49318` and
-  `1dd1d7a` plus this equipment Unknown follow-up (additive `style`/`style_status`/`visual_effect`
-  fields, top-level evidence objects, ROM assertions for the visual selector and Style candidate;
-  regenerated index). No exe build, no full gate, no ROM writes, no ROM-derived assets committed;
-  push to `gitlab-dqix` only, no merge.
-- Equipment residual blockers: resolving the raw Noscar Style candidate needs a runtime trace of
-  `0x02083e28` and equipment stats word 0 bits 20–29; asset role classification for the 936 rows
-  outside the 8 assembly samples needs archive-member/assembly evidence (no value guessed).
+- Deliverables on `work/agent4-items-2026-12-29`: accepted commits `2cfac21`, `8a49318`,
+  `1dd1d7a` and `27822dc` plus this archive asset-role follow-up (additive `asset_role`,
+  `asset_role_status`, `asset_evidence` fields, top-level `equipment_asset_roles` object, archive
+  assertions on `chara_pc.gp2`/`chara_pd.gp2`; regenerated index). No exe build, no full gate, no
+  ROM writes, no ROM-derived assets committed; push to `gitlab-dqix` only, no merge.
+- Equipment residual blocker: resolving the raw Noscar Style candidate needs a runtime trace of
+  `0x02083e28` and equipment stats word 0 bits 20–29. Archive asset roles are now closed for all
+  944 rows (0 Unknown); no value was guessed.
 - Remaining next actions (not defects in this piece): Agent 3 wires the additive per-item joins to
   Equipment detail records and displays `success_range` in the shell; add recipe/alchemy/shop/book
   views if the UI owner wants them; classify the 245 unnamed combined item ids and the extra

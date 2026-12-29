@@ -23,6 +23,11 @@ public sealed class DqixIrItem
     public int GraphicOffset, GraphicMale, GraphicFemale;
     public uint GraphicWord;
     public char GraphicLetter;
+    public string AssetRole = "not_equipment", AssetRoleStatus = "not_equipment";
+    public List<string> SelectorBases = new List<string>();
+    public List<string> FieldModelMembers = new List<string>();
+    public List<string> FieldTextureMembers = new List<string>();
+    public List<string> MenuModelMembers = new List<string>();
 }
 
 public sealed class DqixIrRecipe
@@ -125,6 +130,26 @@ public static class DqixItemRecipeIndex
         }
     }
 
+    static string Sha256Data(byte[] data)
+    {
+        using (SHA256 sha = SHA256.Create())
+        {
+            byte[] hash = sha.ComputeHash(data);
+            StringBuilder sb = new StringBuilder();
+            foreach (byte x in hash) sb.Append(x.ToString("x2", Inv));
+            return sb.ToString();
+        }
+    }
+
+    static byte[] FatFile(string romPath, long fatOffset, long fatSize, int fileId)
+    {
+        if (fileId < 0 || (long)(fileId + 1) * 8 > fatSize) throw new InvalidDataException("FAT file id outside table: " + fileId);
+        byte[] entry = ReadAt(romPath, fatOffset + (long)fileId * 8, 8);
+        long start = U32(entry, 0), end = U32(entry, 4);
+        if (end <= start || end - start > 16 * 1024 * 1024) throw new InvalidDataException("bad FAT file range for id " + fileId);
+        return ReadAt(romPath, start, (int)(end - start));
+    }
+
     static byte[] ReadAt(string romPath, long offset, int size)
     {
         byte[] buffer = new byte[size];
@@ -142,8 +167,8 @@ public static class DqixItemRecipeIndex
         return buffer;
     }
 
-    // ---- GPC1/GPC2 (methods 0 and 1 only; all tables read here use them) ---------------------
-    static List<MemberInfo> GpcRead(byte[] b)
+    // ---- GPC1/GPC2 (methods 0..3; item tables use 0/1, chara archive metadata uses 1/3) --------
+    static List<MemberInfo> GpcIndex(byte[] b)
     {
         if (b.Length < 20) throw new InvalidDataException("container shorter than header");
         string sig = Encoding.ASCII.GetString(b, 0, 4);
@@ -156,7 +181,6 @@ public static class DqixItemRecipeIndex
         byte[] table = sig == "GPC2" ? GpcDecode(Slice(b, tableOffset, namesOffset - tableOffset)) : Slice(b, tableOffset, namesOffset - tableOffset);
         byte[] names = sig == "GPC2" ? GpcDecode(Slice(b, namesOffset, dataOffset - namesOffset)) : Slice(b, namesOffset, dataOffset - namesOffset);
         if (table.Length != count * 12) throw new InvalidDataException("GPC member table size mismatch");
-        bool uncompressed = sig == "GPC1" || (flags & 0x10000000) != 0;
         List<MemberInfo> members = new List<MemberInfo>();
         for (int i = 0; i < count; i++)
         {
@@ -179,6 +203,18 @@ public static class DqixItemRecipeIndex
             if (end <= nameAt || end >= names.Length) throw new InvalidDataException("bad GPC member name");
             m.Name = Encoding.ASCII.GetString(names, nameAt, end - nameAt);
             nameAt = end + 1;
+        }
+        return members;
+    }
+
+    static List<MemberInfo> GpcRead(byte[] b)
+    {
+        string sig = Encoding.ASCII.GetString(b, 0, 4);
+        uint flags = U32u(b, 16);
+        bool uncompressed = sig == "GPC1" || (flags & 0x10000000) != 0;
+        List<MemberInfo> members = GpcIndex(b);
+        foreach (MemberInfo m in members)
+        {
             byte[] stored = Slice(b, m.Offset, m.StoredLength);
             m.Data = uncompressed ? stored : GpcDecode(stored);
         }
@@ -190,7 +226,7 @@ public static class DqixItemRecipeIndex
         if (bytes.Length < 4) throw new InvalidDataException("compressed member shorter than prefix");
         uint prefix = U32u(bytes, 0);
         int method = (int)(prefix & 7), length = (int)(prefix >> 3);
-        if (method > 1 || length <= 0 || length > 8 * 1024 * 1024) throw new InvalidDataException("unsupported GPC method " + method + " or size " + length);
+        if (method > 3 || length <= 0 || length > 8 * 1024 * 1024) throw new InvalidDataException("unsupported GPC method " + method + " or size " + length);
         byte[] output = new byte[length];
         int source = 4, target = 0;
         if (method == 0)
@@ -199,25 +235,56 @@ public static class DqixItemRecipeIndex
             Buffer.BlockCopy(bytes, 4, output, 0, length);
             return output;
         }
+        if (method == 1)
+        {
+            while (target < length)
+            {
+                Bounds(bytes, source, 1);
+                int flags = bytes[source++];
+                for (int bit = 7; bit >= 0 && target < length; bit--)
+                {
+                    if ((flags & (1 << bit)) == 0)
+                    {
+                        Bounds(bytes, source, 1);
+                        output[target++] = bytes[source++];
+                    }
+                    else
+                    {
+                        Bounds(bytes, source, 2);
+                        int first = bytes[source++], second = bytes[source++];
+                        int run = (first >> 4) + 3, distance = ((first & 15) << 8 | second) + 1;
+                        if (distance > target || run > length - target) throw new InvalidDataException("bad GPC backreference");
+                        for (int i = 0; i < run; i++) { output[target] = output[target - distance]; target++; }
+                    }
+                }
+            }
+            return output;
+        }
+        Bounds(bytes, source, 1);
+        int treeStart = source, treeLength = (bytes[source] + 1) * 2;
+        Bounds(bytes, treeStart, treeLength); source += treeLength;
+        int node = 1, available = 0, nibble = 0;
+        uint bits = 0;
         while (target < length)
         {
-            Bounds(bytes, source, 1);
-            int flags = bytes[source++];
-            for (int bit = 7; bit >= 0 && target < length; bit--)
+            if (available == 0)
             {
-                if ((flags & (1 << bit)) == 0)
-                {
-                    Bounds(bytes, source, 1);
-                    output[target++] = bytes[source++];
-                }
-                else
-                {
-                    Bounds(bytes, source, 2);
-                    int first = bytes[source++], second = bytes[source++];
-                    int run = (first >> 4) + 3, distance = ((first & 15) << 8 | second) + 1;
-                    if (distance > target || run > length - target) throw new InvalidDataException("bad GPC backreference");
-                    for (int i = 0; i < run; i++) { output[target] = output[target - distance]; target++; }
-                }
+                Bounds(bytes, source, 4);
+                bits = U32u(bytes, source); source += 4; available = 32;
+            }
+            int branch = (int)(bits >> 31); bits <<= 1; available--;
+            if (node <= 0 || node >= treeLength) throw new InvalidDataException("invalid GPC Huffman node");
+            int descriptor = bytes[treeStart + node];
+            int child = (node & ~1) + ((descriptor & 63) + 1) * 2 + branch;
+            if (child >= treeLength) throw new InvalidDataException("GPC Huffman child outside tree");
+            if ((descriptor & (branch == 0 ? 128 : 64)) == 0) { node = child; continue; }
+            int value = bytes[treeStart + child]; node = 1;
+            if (method == 3) output[target++] = (byte)value;
+            else
+            {
+                if (value >= 16) throw new InvalidDataException("invalid GPC four-bit Huffman symbol");
+                if (nibble == 0) { output[target] = (byte)value; nibble = 1; }
+                else { output[target++] |= (byte)(value << 4); nibble = 0; }
             }
         }
         return output;
@@ -522,6 +589,112 @@ public static class DqixItemRecipeIndex
         }
         int withStats = 0; foreach (DqixIrItem it in items) if (it.HasStats) withStats++;
         Check(withStats == 944, "944 of 1,178 items have a stats entry (all equipment); 234 tools do not");
+
+        // ---- equipment archive asset role (chara_pc.gp2 / chara_pd.gp2 member list) ------------
+        byte[] fatHeader = ReadAt(fullRom, 0x48, 8);
+        long fatOffset = U32(fatHeader, 0), fatSize = (long)U32(fatHeader, 4);
+        byte[] pcArchive = FatFile(fullRom, fatOffset, fatSize, 6449);
+        byte[] pdArchive = FatFile(fullRom, fatOffset, fatSize, 6450);
+        string pcArchiveSha = Sha256Data(pcArchive), pdArchiveSha = Sha256Data(pdArchive);
+        List<MemberInfo> pcMembers = GpcIndex(pcArchive);
+        List<MemberInfo> pdMembers = GpcIndex(pdArchive);
+        Dictionary<string, MemberInfo> pcByName = new Dictionary<string, MemberInfo>();
+        foreach (MemberInfo m in pcMembers)
+        {
+            if (pcByName.ContainsKey(m.Name)) throw new InvalidDataException("duplicate chara_pc member " + m.Name);
+            pcByName[m.Name] = m;
+        }
+        Dictionary<string, MemberInfo> pdByName = new Dictionary<string, MemberInfo>();
+        foreach (MemberInfo m in pdMembers)
+        {
+            if (pdByName.ContainsKey(m.Name)) throw new InvalidDataException("duplicate chara_pd member " + m.Name);
+            pdByName[m.Name] = m;
+        }
+        Check(pcArchiveSha == "7e1e8d0a417dec5309f393be18188c90b61f921a3d9246cb32cb5ae671791df5" && pcMembers.Count == 1373
+            && pdArchiveSha == "4a12bb78abbc0e26fbe5a0de5947630dbc565f1ed88de792f264c9a3a5f33f26" && pdMembers.Count == 1385,
+            "chara_pc.gp2 (fat:6449, SHA-256 7e1e...1df5, 1,373 members) and chara_pd.gp2 (fat:6450, SHA-256 4a12...3f26, 1,385 members) archive identities match");
+        int roleDedicated = 0, roleSeparate = 0, roleTexture = 0, roleNoModel = 0, roleUnknown = 0, roleMenuModelRows = 0, roleNoModelAbsenceOk = 0;
+        foreach (DqixIrItem it in items)
+        {
+            if (!it.HasStats) continue;
+            List<string> stems = new List<string>();
+            string maleStem = GraphicRef('p', it.GraphicLetter, it.GraphicMale);
+            string femaleStem = GraphicRef('p', it.GraphicLetter, it.GraphicFemale);
+            stems.Add(maleStem);
+            if (femaleStem != maleStem) stems.Add(femaleStem);
+            bool otherExt = false;
+            foreach (string stem in stems)
+            {
+                it.SelectorBases.Add(stem);
+                string modelName = stem + ".nsbmd", texName = stem + ".nsbtx";
+                string menuName = "d_" + stem.Substring(2) + ".nsbmd";
+                if (pcByName.ContainsKey(modelName)) it.FieldModelMembers.Add(modelName);
+                if (pcByName.ContainsKey(texName)) it.FieldTextureMembers.Add(texName);
+                if (pdByName.ContainsKey(menuName)) it.MenuModelMembers.Add(menuName);
+                foreach (string key in pcByName.Keys)
+                {
+                    if (key.StartsWith(stem + ".", StringComparison.Ordinal) && key != modelName && key != texName) otherExt = true;
+                }
+            }
+            bool anyModel = it.FieldModelMembers.Count > 0, allModel = stems.Count > 0 && it.FieldModelMembers.Count == stems.Count;
+            bool anyTex = it.FieldTextureMembers.Count > 0, allTex = stems.Count > 0 && it.FieldTextureMembers.Count == stems.Count;
+            if (!otherExt && allModel && !anyTex)
+            {
+                if (it.Cat == "b") { it.AssetRole = "dedicated_model_present"; roleDedicated++; }
+                else { it.AssetRole = "separate_geometry"; roleSeparate++; }
+                it.AssetRoleStatus = "verified_archive_member";
+            }
+            else if (!otherExt && !anyModel && allTex)
+            {
+                it.AssetRole = "texture_only"; roleTexture++; it.AssetRoleStatus = "verified_archive_member";
+            }
+            else if (!otherExt && !anyModel && !anyTex && it.MenuModelMembers.Count == 0)
+            {
+                bool absent = true;
+                foreach (string stem in stems)
+                {
+                    string prefixP = stem + ".", prefixD = "d_" + stem.Substring(2) + ".";
+                    foreach (string key in pcByName.Keys) if (key.StartsWith(prefixP, StringComparison.Ordinal)) absent = false;
+                    foreach (string key in pdByName.Keys) if (key.StartsWith(prefixD, StringComparison.Ordinal)) absent = false;
+                }
+                if (absent) { it.AssetRole = "no_dedicated_model"; it.AssetRoleStatus = "verified_archive_absence"; roleNoModel++; roleNoModelAbsenceOk++; }
+                else { it.AssetRole = "unknown"; it.AssetRoleStatus = "unknown"; roleUnknown++; }
+            }
+            else { it.AssetRole = "unknown"; it.AssetRoleStatus = "unknown"; roleUnknown++; }
+            if (stems.Count > 0 && it.MenuModelMembers.Count == stems.Count) roleMenuModelRows++;
+        }
+        Check(roleDedicated == 183 && roleSeparate == 530 && roleTexture == 179 && roleNoModel == 52 && roleUnknown == 0 && roleMenuModelRows == 892,
+            "asset role rule checked on all 944 equipment rows: dedicated_model_present 183 (body p_b<nnn>.nsbmd), separate_geometry 530 (weapon/shield/head/legwear p_<letter><nnn>.nsbmd), texture_only 179 (gloves/footwear p_<letter><nnn>.nsbtx only), no_dedicated_model 52 (accessory p_c<nnn> absent), unknown 0; 892 rows have menu d_<letter><nnn>.nsbmd");
+        Check(roleNoModel == 52 && roleNoModelAbsenceOk == 52,
+            "no_dedicated_model applies to all 52 accessory rows: no p_c<nnn>.* member in chara_pc.gp2 and no d_c<nnn>.* member in chara_pd.gp2");
+        int[] ruleSampleIds = new int[] {
+            19050, 20103, 20402, 20619,  21004, 21092, 21281, 21298,  13000, 13161, 13301, 13515,  16093, 16216, 16243, 16290,
+            12180, 12296, 12432, 12797,  15001, 15023, 15042, 15108,  17091, 17119, 17179, 17395,  18001, 18014, 18027, 18043 };
+        string[] ruleSampleModels = new string[] {
+            "p_w050", "p_w101", "p_w402", "p_w618",  "p_s004", "p_s092", "p_s281", "p_s298",  "p_b000", "p_b161", "p_b301", "p_b515",  "p_p093", "p_p216", "p_p243", "p_p290",
+            "p_m180", "p_m295", "p_m313", "p_m797",  "p_g001", "p_g023", "p_g091", "p_g105",  "p_r091", "p_r119", "p_r179", "p_r391",  "p_c001", "p_c014", "p_c027", "p_c043" };
+        string[] ruleSampleRoles = new string[] {
+            "separate_geometry", "separate_geometry", "separate_geometry", "separate_geometry",  "separate_geometry", "separate_geometry", "separate_geometry", "separate_geometry",  "dedicated_model_present", "dedicated_model_present", "dedicated_model_present", "dedicated_model_present",  "separate_geometry", "separate_geometry", "separate_geometry", "separate_geometry",
+            "separate_geometry", "separate_geometry", "separate_geometry", "separate_geometry",  "texture_only", "texture_only", "texture_only", "texture_only",  "texture_only", "texture_only", "texture_only", "texture_only",  "no_dedicated_model", "no_dedicated_model", "no_dedicated_model", "no_dedicated_model" };
+        int ruleSampleBad = 0; HashSet<char> ruleSampleLetters = new HashSet<char>();
+        for (int i = 0; i < ruleSampleIds.Length; i++)
+        {
+            DqixIrItem it = Item(itemsById, ruleSampleIds[i]);
+            string stem = GraphicRef('p', it.GraphicLetter, it.GraphicMale);
+            string menuName = "d_" + stem.Substring(2) + ".nsbmd";
+            string role = ruleSampleRoles[i];
+            bool ok = stem == ruleSampleModels[i] && it.AssetRole == role && it.SelectorBases.Contains(stem);
+            if (ok && role == "texture_only")
+                ok = it.FieldModelMembers.Count == 0 && it.FieldTextureMembers.Contains(stem + ".nsbtx") && pcByName.ContainsKey(stem + ".nsbtx") && !pcByName.ContainsKey(stem + ".nsbmd") && it.MenuModelMembers.Contains(menuName) && pdByName.ContainsKey(menuName);
+            else if (ok && role == "no_dedicated_model")
+                ok = it.FieldModelMembers.Count == 0 && it.FieldTextureMembers.Count == 0 && it.MenuModelMembers.Count == 0 && !pcByName.ContainsKey(stem + ".nsbmd") && !pcByName.ContainsKey(stem + ".nsbtx") && !pdByName.ContainsKey(menuName);
+            else if (ok)
+                ok = it.FieldModelMembers.Contains(stem + ".nsbmd") && pcByName.ContainsKey(stem + ".nsbmd") && !pcByName.ContainsKey(stem + ".nsbtx") && it.MenuModelMembers.Contains(menuName) && pdByName.ContainsKey(menuName);
+            if (!ok) ruleSampleBad++;
+            ruleSampleLetters.Add(it.GraphicLetter);
+        }
+        Check(ruleSampleBad == 0 && ruleSampleIds.Length == 32 && ruleSampleLetters.Count == 8,
+            "asset role rule checked by name on 32 new rows across all 8 letter classes (4 each): p_w050/p_w101/p_w402/p_w618, p_s004/p_s092/p_s281/p_s298, p_b000/p_b161/p_b301/p_b515, p_p093/p_p216/p_p243/p_p290, p_m180/p_m295/p_m313/p_m797, p_g001/p_g023/p_g091/p_g105, p_r091/p_r119/p_r179/p_r391, p_c001/p_c014/p_c027/p_c043");
 
         // ---- equipment visual selector (item record +0x0C) and Style evidence -----------------
         int visualRows = 0, visualUnusedHighBad = 0;
@@ -1177,6 +1350,12 @@ public static class DqixItemRecipeIndex
         JsonKey(sb, "alchemy_alchemiracle_pairs"); Num(sb, 22); sb.Append(',');
         JsonKey(sb, "visual_effect_rows"); Num(sb, 944); sb.Append(',');
         JsonKey(sb, "style_unknown_rows"); Num(sb, 944); sb.Append(',');
+        JsonKey(sb, "asset_role_rows"); Num(sb, 944); sb.Append(',');
+        JsonKey(sb, "asset_role_dedicated_model_present"); Num(sb, roleDedicated); sb.Append(',');
+        JsonKey(sb, "asset_role_separate_geometry"); Num(sb, roleSeparate); sb.Append(',');
+        JsonKey(sb, "asset_role_texture_only"); Num(sb, roleTexture); sb.Append(',');
+        JsonKey(sb, "asset_role_no_dedicated_model"); Num(sb, roleNoModel); sb.Append(',');
+        JsonKey(sb, "asset_role_unknown_rows"); Num(sb, roleUnknown); sb.Append(',');
         JsonKey(sb, "assertions_passed"); Num(sb, checks);
         sb.Append("},\n");
         sb.Append("  \"categories\":[");
@@ -1209,6 +1388,17 @@ public static class DqixItemRecipeIndex
             sb.Append(",\"female_model\":"); JsonStr(sb, GraphicRef('p', it.GraphicLetter, it.GraphicFemale));
             sb.Append(",\"male_icon\":"); JsonStr(sb, GraphicRef('d', it.GraphicLetter, it.GraphicMale));
             sb.Append(",\"female_icon\":"); JsonStr(sb, GraphicRef('d', it.GraphicLetter, it.GraphicFemale)); sb.Append('}');
+            sb.Append(",\"asset_role\":"); JsonStr(sb, it.AssetRole);
+            sb.Append(",\"asset_role_status\":"); JsonStr(sb, it.AssetRoleStatus);
+            sb.Append(",\"asset_evidence\":");
+            if (!it.HasStats) sb.Append("null");
+            else
+            {
+                sb.Append("{\"selector_bases\":["); AppendStringList(sb, it.SelectorBases);
+                sb.Append("],\"field_model_members\":["); AppendStringList(sb, it.FieldModelMembers);
+                sb.Append("],\"field_texture_members\":["); AppendStringList(sb, it.FieldTextureMembers);
+                sb.Append("],\"menu_model_members\":["); AppendStringList(sb, it.MenuModelMembers); sb.Append("]}");
+            }
             List<int> itemMade, itemUsed;
             sb.Append(",\"recipes_made\":["); AppendIntList(sb, recipesMadeByItem.TryGetValue(it.Id, out itemMade) ? itemMade : null); sb.Append(']');
             sb.Append(",\"recipes_used\":["); AppendIntList(sb, recipesUsedByItem.TryGetValue(it.Id, out itemUsed) ? itemUsed : null); sb.Append(']');
@@ -1334,6 +1524,7 @@ public static class DqixItemRecipeIndex
         JsonKey(sb, "recipe_gate"); sb.Append("{\"known_bit\":\"GameState alchemy entry bit0 isKnown\",\"made_bit\":\"bit1 isMade\",\"placeholder_text_id\":37,\"confirm_unknown_blocked\":true,\"bookshelf_sets_known\":true,\"bookshelf_requires_global_flag\":\"0x777\",\"bookshelf_once_flag\":\"0x114c + book id\",\"trigger_action_sets_known\":\"0x0a1\",\"success_marks_variant_made_known_and_base_known\":true,\"failure_marks_base_made_known\":true,\"pair_rows_taught_by_books\":0,\"base_alchemiracle_row_learning_source\":\"unknown\"}"); sb.Append('}'); sb.Append(",\n");
         sb.Append("  \"equipment_style\":{\"value\":null,\"status\":\"no_per_item_value\",\"finding\":\"No per-item Style value is present in the itemdt item records or equipment stats rows. Style (charm) is a character stat in level table column 5; equipment rows keep style null.\",\"candidate\":\"Noscar 18054 raw stats word0 bits20-29 = 60; word0 is unverified and the runtime item record begins at word3.\",\"trace_target\":\"0x02083e28 (size 0xc3c) and reads of equipment stats word0 bits20-29\"},\n");
         sb.Append("  \"equipment_visual_effect\":{\"field\":\"item record word +0x0C (file offset 0x1C+32*record_index)\",\"meaning\":\"bits0-9 male graphic number, bits10-19 female graphic number, bits20-27 record letter, bits28-31 unused (0 on all 944 rows)\",\"native_code\":\"GetPreferredPackedField 0x020de234 and model path builder 0x02072e94; model base p_<letter><nnn>, icon base d_<letter><nnn>\",\"rows_decoded\":944,\"checked_rows\":24,\"sample_rows_matched\":8,\"sample_models\":[\"p_w024\",\"p_s009\",\"p_m193\",\"p_b162\",\"p_g286\",\"p_p256\",\"p_r120\",\"p_c000\"]},\n");
+        sb.Append("  \"equipment_asset_roles\":{\"archive_pc\":{\"path\":\"data/data/pack_lv5/chara_pc.gp2\",\"fat_id\":6449,\"sha256\":\"7e1e8d0a417dec5309f393be18188c90b61f921a3d9246cb32cb5ae671791df5\",\"members\":1373},\"archive_pd\":{\"path\":\"data/data/pack_lv5/chara_pd.gp2\",\"fat_id\":6450,\"sha256\":\"4a12bb78abbc0e26fbe5a0de5947630dbc565f1ed88de792f264c9a3a5f33f26\",\"members\":1385},\"rule\":\"decode selector p_<letter><nnn> from item record +0x0C (male and female); check exact member base in chara_pc.gp2 and chara_pd.gp2; field .nsbmd -> dedicated_model_present for body or separate_geometry for other attached slots, field .nsbtx only -> texture_only, no selector member -> no_dedicated_model\",\"roles\":{\"dedicated_model_present\":183,\"separate_geometry\":530,\"texture_only\":179,\"no_dedicated_model\":52,\"unknown\":0},\"sample_rows_checked\":32,\"sample_ids\":[19050,20103,20402,20619,21004,21092,21281,21298,13000,13161,13301,13515,16093,16216,16243,16290,12180,12296,12432,12797,15001,15023,15042,15108,17091,17119,17179,17395,18001,18014,18027,18043]},\n");
         sb.Append("  \"validation\":{\"attacks\":{\"20004\":7,\"20005\":13,\"20000\":63,\"20007\":45,\"20008\":62},\"steel_recipe\":{\"number\":2,\"result\":20007,\"ingredients\":[[20006,1],[22071,1],[22093,1]],\"success\":100,\"book\":7,\"used_in_recipe\":3},\"counts\":{\"recipe_2_taught_by_book_7\":true,\"result_20007_used_only_in_recipe_3\":true,\"iron_ore_recipes\":29,\"lava_lump_recipes\":13}}\n");
         sb.Append("}\n");
         string indexText = sb.ToString();
@@ -1411,6 +1602,11 @@ public static class DqixItemRecipeIndex
     {
         if (list == null) return;
         for (int i = 0; i < list.Count; i++) { if (i > 0) sb.Append(','); Num(sb, list[i]); }
+    }
+    static void AppendStringList(StringBuilder sb, List<string> list)
+    {
+        if (list == null) return;
+        for (int i = 0; i < list.Count; i++) { if (i > 0) sb.Append(','); JsonStr(sb, list[i]); }
     }
     static bool SameList(List<int> a, List<int> b)
     {
