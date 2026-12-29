@@ -3,6 +3,8 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>DQIXAssetExplorer</AssemblyName>
+    <Version>0.8.0</Version>
+    <ApplicationIcon>..\DqixAvalonia\Assets\Icons\dqix-app.ico</ApplicationIcon>
     <RootNamespace>Dqix.Bootstrap</RootNamespace>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>

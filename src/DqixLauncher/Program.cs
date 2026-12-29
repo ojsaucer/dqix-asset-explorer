@@ -119,12 +119,20 @@ namespace Dqix.Bootstrap
 
         static int Main(string[] args)
         {
+            if (args.Length == 1 && (String.Equals(args[0], "-Version", StringComparison.OrdinalIgnoreCase)
+                || String.Equals(args[0], "--version", StringComparison.OrdinalIgnoreCase)))
+            {
+                Console.WriteLine("0.8.0");
+                return 0;
+            }
+
             // A console run keeps its output: the launcher passes straight through to the application.
             try { attached = AttachConsole(-1); } catch (Exception) { }
 
+            string workspace = null;
             try
             {
-                string workspace = Workspace(args);
+                workspace = Workspace(args);
                 if (String.IsNullOrEmpty(workspace))
                 {
                     Say("No workspace was chosen, so nothing was started.", true);
@@ -139,7 +147,7 @@ namespace Dqix.Bootstrap
                 Directory.CreateDirectory(temp);
                 Directory.CreateDirectory(bundle);
 
-                ProcessStartInfo start = new ProcessStartInfo(app, CommandLine(args));
+                ProcessStartInfo start = new ProcessStartInfo(app, CommandLine(args, workspace));
                 start.UseShellExecute = false;
                 start.WorkingDirectory = Path.Combine(workspace, "Runtime");
                 // The three folders the child may use for temporary work all live in the workspace.
@@ -156,6 +164,16 @@ namespace Dqix.Bootstrap
             }
             catch (Exception error)
             {
+                try
+                {
+                    if (!String.IsNullOrEmpty(workspace))
+                    {
+                        string log = Path.Combine(Path.Combine(Path.Combine(workspace, "Staging"), "bootstrap"), "launcher-error.txt");
+                        Directory.CreateDirectory(Path.GetDirectoryName(log));
+                        File.AppendAllText(log, DateTime.UtcNow.ToString("O") + Environment.NewLine + error + Environment.NewLine);
+                    }
+                }
+                catch (Exception) { }
                 CloseProgress();
                 Say("The application could not start: " + error.Message, true);
                 return 1;
@@ -164,18 +182,21 @@ namespace Dqix.Bootstrap
 
         // The arguments, with -Workspace and its folder removed when the launcher already resolved it,
         // so the application never sees two answers. The workspace reaches it as DQIX_WORKSPACE.
-        static string CommandLine(string[] args)
+        static string CommandLine(string[] args, string workspace)
         {
-            StringBuilder line = new StringBuilder();
+            StringBuilder line = new StringBuilder("--workspace=\"");
+            line.Append(workspace.Replace("\"", "\\\"")).Append('"');
             for (int i = 0; i < args.Length; i++)
             {
                 string arg = args[i];
-                if (String.Equals(arg, "-Workspace", StringComparison.OrdinalIgnoreCase))
+                if (String.Equals(arg, "-Workspace", StringComparison.OrdinalIgnoreCase)
+                    || String.Equals(arg, "--workspace", StringComparison.OrdinalIgnoreCase))
                 {
                     i++;
                     continue;
                 }
-                if (arg.StartsWith("-Workspace=", StringComparison.OrdinalIgnoreCase)) continue;
+                if (arg.StartsWith("-Workspace=", StringComparison.OrdinalIgnoreCase)
+                    || arg.StartsWith("--workspace=", StringComparison.OrdinalIgnoreCase)) continue;
                 if (line.Length > 0) line.Append(' ');
                 line.Append('"').Append(arg.Replace("\"", "\\\"")).Append('"');
             }
@@ -186,10 +207,13 @@ namespace Dqix.Bootstrap
         {
             for (int i = 0; i < args.Length; i++)
             {
-                if (String.Equals(args[i], "-Workspace", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                if ((String.Equals(args[i], "-Workspace", StringComparison.OrdinalIgnoreCase)
+                    || String.Equals(args[i], "--workspace", StringComparison.OrdinalIgnoreCase)) && i + 1 < args.Length)
                     return args[i + 1];
                 if (args[i].StartsWith("-Workspace=", StringComparison.OrdinalIgnoreCase))
                     return args[i].Substring("-Workspace=".Length);
+                if (args[i].StartsWith("--workspace=", StringComparison.OrdinalIgnoreCase))
+                    return args[i].Substring("--workspace=".Length);
             }
             string named = Environment.GetEnvironmentVariable("DQIX_WORKSPACE");
             if (String.IsNullOrEmpty(named)) named = Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE");
