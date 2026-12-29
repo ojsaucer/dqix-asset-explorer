@@ -3628,11 +3628,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             {
 
+                Stopwatch modelLoadWatch = Stopwatch.StartNew();
                 var result = resources.Load(selected, forceRebuild, source.Token, message => Ui(request, delegate { SetStatus(message); }), crossContainerAttached ? crossContainerAnimations : null);
+                modelLoadWatch.Stop();
+                long modelLoadDispatchTicks = Stopwatch.GetTimestamp();
 
                 Ui(request, delegate
 
                 {
+
+                    LastModelLoadWorkMilliseconds = modelLoadWatch.Elapsed.TotalMilliseconds;
+                    LastModelLoadUiDispatchMilliseconds = (Stopwatch.GetTimestamp() - modelLoadDispatchTicks) * 1000.0 / Stopwatch.Frequency;
 
                     try
 
@@ -3970,6 +3976,24 @@ public sealed class DqixModelBrowser : Forms.UserControl
         }
     }
 
+    public double LastModelLoadWorkMilliseconds { get; private set; }
+    public double LastModelLoadUiDispatchMilliseconds { get; private set; }
+    public double LastSoftwareRasterMilliseconds { get; private set; }
+    public double LastGpuPipelineMilliseconds { get; private set; }
+    public double LastSurfaceConversionMilliseconds { get; private set; }
+    public double LastSurfacePresentationMilliseconds { get; private set; }
+    public double LastGpuContextCreateMilliseconds { get; private set; }
+    public double LastGpuShaderCompileLinkMilliseconds { get; private set; }
+    public double LastGpuSceneBuildMilliseconds { get; private set; }
+    public double LastGpuSceneUpdateMilliseconds { get; private set; }
+    public double LastGpuTextureUploadMilliseconds { get; private set; }
+    public double LastGpuGeometryUploadMilliseconds { get; private set; }
+    public double LastGpuFrameSetupMilliseconds { get; private set; }
+    public double LastGpuDrawMilliseconds { get; private set; }
+    public double LastGpuReadbackMilliseconds { get; private set; }
+    public double LastGpuReadbackCopyMilliseconds { get; private set; }
+    public double LastGpuPixelCopyMilliseconds { get; private set; }
+
     void RenderSoftwareFrame(DqixModelResult result)
     {
         if (surface == null || result == null) return;
@@ -3990,29 +4014,55 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (renderFrame == null || renderFrame.Width != width || renderFrame.Height != height)
             renderFrame = new DqixModelFrame(width, height, raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
         bool gpuRendered = false;
+        LastSoftwareRasterMilliseconds = 0.0;
+        LastGpuPipelineMilliseconds = 0.0;
         if (GpuRenderingRequested())
         {
             if (gpuViewport == null) gpuViewport = new DqixGpuViewport();
             gpuViewport.RestFallbackClipTime = restFallbackClipTime;
             int gpuTriangles = 0;
+            Stopwatch gpuWatch = Stopwatch.StartNew();
             try
             {
                 gpuRendered = gpuViewport.TryRender(result.Mesh, clipIndex, clipTime, smoothMotion, BuildCamera(), raster, PartTexture, renderFrame, out gpuTriangles);
             }
             catch (Exception ex) { gpuLastError = ex.Message; gpuRendered = false; }
+            gpuWatch.Stop();
+            LastGpuPipelineMilliseconds = gpuWatch.Elapsed.TotalMilliseconds;
+            LastGpuContextCreateMilliseconds = gpuViewport.LastContextCreateMilliseconds;
+            LastGpuShaderCompileLinkMilliseconds = gpuViewport.LastShaderCompileLinkMilliseconds;
+            LastGpuSceneBuildMilliseconds = gpuViewport.LastSceneBuildMilliseconds;
+            LastGpuSceneUpdateMilliseconds = gpuViewport.LastSceneUpdateMilliseconds;
+            LastGpuTextureUploadMilliseconds = gpuViewport.LastTextureUploadMilliseconds;
+            LastGpuGeometryUploadMilliseconds = gpuViewport.LastGeometryUploadMilliseconds;
+            LastGpuFrameSetupMilliseconds = gpuViewport.LastFrameSetupMilliseconds;
+            LastGpuDrawMilliseconds = gpuViewport.LastDrawMilliseconds;
+            LastGpuReadbackMilliseconds = gpuViewport.LastReadbackMilliseconds;
+            LastGpuReadbackCopyMilliseconds = gpuViewport.LastReadbackCopyMilliseconds;
+            LastGpuPixelCopyMilliseconds = gpuViewport.LastGpuPixelCopyMilliseconds;
             if (gpuRendered) { LastRenderedTriangles = gpuTriangles; gpuLastError = null; }
         }
         if (gpuRendered)
         {
+            Stopwatch conversionWatch = Stopwatch.StartNew();
             bitmap = RenderFrameToSurface(renderFrame);
+            conversionWatch.Stop();
+            LastSurfaceConversionMilliseconds = conversionWatch.Elapsed.TotalMilliseconds;
         }
         else
         {
             // Software reference path (always the default and the fallback). Render resets the reused
             // frame's colour and depth before each attempt, so no clear is needed here.
+            Stopwatch softwareWatch = Stopwatch.StartNew();
             LastRenderedTriangles = RenderCurrent(renderFrame, BuildCamera(), result.Mesh.Parts);
+            softwareWatch.Stop();
+            LastSoftwareRasterMilliseconds = softwareWatch.Elapsed.TotalMilliseconds;
+            Stopwatch conversionWatch = Stopwatch.StartNew();
             bitmap = RenderFrameToSurface(renderFrame);
+            conversionWatch.Stop();
+            LastSurfaceConversionMilliseconds = conversionWatch.Elapsed.TotalMilliseconds;
         }
+        Stopwatch presentationWatch = Stopwatch.StartNew();
         Bitmap previous = surfaceBitmap; surfaceBitmap = bitmap;
 
         if (!ReferenceEquals(surface.Image, bitmap)) surface.Image = bitmap; else surface.Invalidate();
@@ -4022,6 +4072,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         // Paint the completed frame now so a later tick cannot coalesce two renders into one paint.
 
         if (surface.IsHandleCreated && surface.Visible) surface.Update();
+        presentationWatch.Stop();
+        LastSurfacePresentationMilliseconds = presentationWatch.Elapsed.TotalMilliseconds;
 
     }
 
@@ -7291,6 +7343,17 @@ public sealed class DqixGpuViewport : IDisposable
     bool materialAnimated;
     bool lastUsedIgnoreAlphaFallback, lastUsedNativeOpacityFallback, lastUsedTwoSidedFallback, lastUsedTurnedYawFallback;
     int lastRenderAttempts;
+    public double LastContextCreateMilliseconds { get; private set; }
+    public double LastShaderCompileLinkMilliseconds { get; private set; }
+    public double LastSceneBuildMilliseconds { get; private set; }
+    public double LastSceneUpdateMilliseconds { get; private set; }
+    public double LastTextureUploadMilliseconds { get; private set; }
+    public double LastGeometryUploadMilliseconds { get; private set; }
+    public double LastFrameSetupMilliseconds { get; private set; }
+    public double LastDrawMilliseconds { get; private set; }
+    public double LastReadbackMilliseconds { get; private set; }
+    public double LastReadbackCopyMilliseconds { get; private set; }
+    public double LastGpuPixelCopyMilliseconds { get; private set; }
     readonly System.Collections.Generic.Dictionary<DqixModelTexture, byte[]> rgbaCache = new System.Collections.Generic.Dictionary<DqixModelTexture, byte[]>();
     readonly System.Collections.Generic.Dictionary<string, int> textureByKey = new System.Collections.Generic.Dictionary<string, int>(StringComparer.Ordinal);
     readonly System.Collections.Generic.List<DqixModelPart> partSources = new System.Collections.Generic.List<DqixModelPart>();
@@ -7331,6 +7394,8 @@ public sealed class DqixGpuViewport : IDisposable
             var created = new Dqix.Rendering.OpenGL.OpenGLRenderBackend();
             created.Initialize();
             backend = created;
+            LastContextCreateMilliseconds = created.LastContextCreateMilliseconds;
+            LastShaderCompileLinkMilliseconds = created.LastShaderCompileLinkMilliseconds;
             camera = new Dqix.Rendering.RenderCamera();
             options = new Dqix.Rendering.RenderFrameOptions();
             pose = new Dqix.Rendering.RenderPose();
@@ -7392,6 +7457,7 @@ public sealed class DqixGpuViewport : IDisposable
         if (!EnsureScene(mesh, resolve, restDraw)) return false;
         if (materialAnimated)
         {
+            Stopwatch sceneUpdateWatch = Stopwatch.StartNew();
             if (UpdateAnimatedScene(mesh, resolve))
             {
                 try { backend.UpdateScene(scene); }
@@ -7409,7 +7475,10 @@ public sealed class DqixGpuViewport : IDisposable
                 sceneMesh = null; scene = null;
                 if (!EnsureScene(mesh, resolve, restDraw)) return false;
             }
+            sceneUpdateWatch.Stop();
+            LastSceneUpdateMilliseconds = sceneUpdateWatch.Elapsed.TotalMilliseconds;
         }
+        else LastSceneUpdateMilliseconds = 0.0;
 
         float aspect = target.Height > 0 ? target.Width / (float)target.Height : 4f / 3f;
         camera.Position = new System.Numerics.Vector3((float)view.Position.X, (float)view.Position.Y, (float)view.Position.Z);
@@ -7479,17 +7548,24 @@ public sealed class DqixGpuViewport : IDisposable
         options.TurnedYaw = raster.TurnedYaw;
 
         Dqix.Rendering.RenderFrameResult frame = backend.RenderFrame(camera, options, framePose);
+        LastFrameSetupMilliseconds = frame.FrameSetupMilliseconds;
+        LastDrawMilliseconds = frame.DrawMilliseconds;
+        LastReadbackMilliseconds = frame.ReadbackMilliseconds;
+        LastReadbackCopyMilliseconds = frame.ReadbackCopyMilliseconds;
         byte[] source = frame.PixelsRgba;
         byte[] destination = target.Pixels;
         if (source == null || destination == null || source.Length != destination.Length) return false;
         int bgB = raster.BackgroundB, bgG = raster.BackgroundG, bgR = raster.BackgroundR;
         bool hasGeometry = false;
+        Stopwatch pixelCopyWatch = Stopwatch.StartNew();
         for (int i = 0; i < source.Length; i += 4)
         {
             byte r = source[i], g = source[i + 1], b = source[i + 2];
             destination[i] = b; destination[i + 1] = g; destination[i + 2] = r; destination[i + 3] = 255;
             if (!hasGeometry && (r != bgR || g != bgG || b != bgB)) hasGeometry = true;
         }
+        pixelCopyWatch.Stop();
+        LastGpuPixelCopyMilliseconds = pixelCopyWatch.Elapsed.TotalMilliseconds;
         lastFrameBlank = !hasGeometry;
         lastUsedIgnoreAlphaFallback = frame.UsedIgnoreAlphaFallback;
         lastUsedNativeOpacityFallback = frame.UsedNativeOpacityDisabledFallback;
@@ -7534,8 +7610,13 @@ public sealed class DqixGpuViewport : IDisposable
         try
         {
             if (!ReferenceEquals(sceneMesh, mesh) || sceneRestDraw != restDraw) rgbaCache.Clear();
+            Stopwatch sceneBuildWatch = Stopwatch.StartNew();
             scene = BuildScene(mesh, resolve, restDraw);
-            backend.UploadScene(scene);
+            sceneBuildWatch.Stop();
+            LastSceneBuildMilliseconds = sceneBuildWatch.Elapsed.TotalMilliseconds;
+            Dqix.Rendering.RenderUploadStats upload = backend.UploadScene(scene);
+            LastTextureUploadMilliseconds = upload.TextureUploadMilliseconds;
+            LastGeometryUploadMilliseconds = upload.GeometryUploadMilliseconds;
             sceneMesh = mesh;
             sceneRestDraw = restDraw;
             restDrawFingerprint = fingerprint;

@@ -20,7 +20,10 @@ param(
     [string]$OutJson = '',
     [int]$WindowWidth = 0,
     [int]$WindowHeight = 0,
-    [string]$ModelCacheDirectory = ''
+    [string]$ModelCacheDirectory = '',
+    [double]$MaxCpuLoadPercent = 25.0,
+    [int]$CpuLoadAttempts = 5,
+    [switch]$FirstFrameOnly
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -167,6 +170,7 @@ try {
         if(!$tried.Add([string]$context.Id)){ continue }
         Write-Host ("Trying model: " + $context.Source)
         try {
+            $cpuAtSelect = Get-CpuLoadPercent
             $loadClock = [Diagnostics.Stopwatch]::StartNew()
             $probe.Clear()
             $probe.Restart()
@@ -180,7 +184,8 @@ try {
             $maxDuration = 0.0
             foreach($c in $clips){ if($c.Duration -gt $maxDuration){ $maxDuration = $c.Duration } }
             $parts = $browser.CurrentResult.Mesh.Parts.Count
-            $attempts += [pscustomobject]@{ Source = $context.Source; Clips = $clips.Count; MaxDuration = $maxDuration; Parts = $parts; LoadToResultMs = [Math]::Round($loadClock.Elapsed.TotalMilliseconds, 3); CacheHit = [bool]$browser.CurrentResult.CacheHit }
+            $cpuAtResult = Get-CpuLoadPercent
+            $attempts += [pscustomobject]@{ Source = $context.Source; Clips = $clips.Count; MaxDuration = $maxDuration; Parts = $parts; LoadToResultMs = [Math]::Round($loadClock.Elapsed.TotalMilliseconds, 3); CacheHit = [bool]$browser.CurrentResult.CacheHit; CpuAtSelectPercent = $cpuAtSelect; CpuAtResultPercent = $cpuAtResult }
             Write-Host ("  clips={0} parts={1} maxDuration={2:0.###}s" -f $clips.Count, $parts, $maxDuration)
             if($clips.Count -ge 2 -and $maxDuration -gt 0.1 -and $parts -gt 0){ $chosen = $context; $modelSelectionReadyMs = $loadClock.Elapsed.TotalMilliseconds; $modelLoadCacheHit = [bool]$browser.CurrentResult.CacheHit; break }
         } catch {
@@ -206,6 +211,39 @@ try {
         if(!$clip){ $clip = $clips[0] }
     }
     Write-Host ("Measured clip: {0} ({1:0.###}s)" -f $clip.Name, $clip.Duration)
+
+    $phaseNames = @(
+        'LastModelLoadWorkMilliseconds','LastModelLoadUiDispatchMilliseconds',
+        'LastGpuContextCreateMilliseconds','LastGpuShaderCompileLinkMilliseconds',
+        'LastGpuSceneBuildMilliseconds','LastGpuSceneUpdateMilliseconds','LastGpuTextureUploadMilliseconds',
+        'LastGpuGeometryUploadMilliseconds','LastGpuFrameSetupMilliseconds',
+        'LastGpuDrawMilliseconds','LastGpuReadbackMilliseconds',
+        'LastGpuReadbackCopyMilliseconds','LastGpuPixelCopyMilliseconds',
+        'LastSoftwareRasterMilliseconds','LastSurfaceConversionMilliseconds',
+        'LastSurfacePresentationMilliseconds'
+    )
+    $firstFrameBreakdown = [ordered]@{}
+    foreach($phaseName in $phaseNames){
+        $phaseProperty = $browser.GetType().GetProperty($phaseName)
+        $firstFrameBreakdown[$phaseName] = if($phaseProperty){ [Math]::Round([double]$phaseProperty.GetValue($browser, $null), 3) } else { 0.0 }
+    }
+    if($FirstFrameOnly){
+        $output = [ordered]@{
+            Timestamp = (Get-Date).ToString('o')
+            ModelSource = $chosen.Source
+            ModelClipCount = $clips.Count
+            Clip = if($ClipName){ $ClipName } else { '' }
+            ModelCacheHit = $modelLoadCacheHit
+            ModelLoadToResultMs = [Math]::Round($modelSelectionReadyMs, 3)
+            CpuAtModelSelectPercent = $attempts[-1].CpuAtSelectPercent
+            CpuAtModelReadyPercent = $attempts[-1].CpuAtResultPercent
+            FirstFrameBreakdownMs = $firstFrameBreakdown
+        }
+        $json = $output | ConvertTo-Json -Depth 6
+        if($OutJson){ [IO.File]::WriteAllText($OutJson, $json, (New-Object System.Text.UTF8Encoding($false))) }
+        Write-Host $json
+        return
+    }
 
     # The model surface paints only while the Models page is the active page.
     $viewer.NavigateTo('Models')
@@ -239,7 +277,15 @@ try {
             [Windows.Forms.Application]::ExitThread()
         }
         $stopTimer.Add_Tick($stopHandler)
-        $loadBefore = Get-CpuLoadPercent
+        $cpuLoadChecks = New-Object 'System.Collections.Generic.List[double]'
+        $loadBefore = -1.0
+        for($cpuTry = 0; $cpuTry -lt $CpuLoadAttempts; $cpuTry++){
+            $candidateLoad = Get-CpuLoadPercent
+            $cpuLoadChecks.Add($candidateLoad)
+            if($candidateLoad -ge 0 -and $candidateLoad -lt $MaxCpuLoadPercent){ $loadBefore = $candidateLoad; break }
+            if($cpuTry + 1 -lt $CpuLoadAttempts){ Start-Sleep -Seconds 1 }
+        }
+        if($loadBefore -lt 0){ throw ("CPU stayed at/above {0:0.#}% for {1} checks; refusing contaminated playback sample. Loads={2}" -f $MaxCpuLoadPercent, $CpuLoadAttempts, ($cpuLoadChecks -join ',')) }
         $memBefore = Get-FreePhysicalMemoryMB
         $cpuCounter = $null
         $loadDuring = -1.0
@@ -321,6 +367,7 @@ try {
             ModelCacheHit = $modelLoadCacheHit
             ModelLoadToResultMs = [Math]::Round($modelSelectionReadyMs, 3)
             LoadToFirstPresentedFrameMs = $loadToFirstPresentedFrameMs
+            FirstFrameBreakdownMs = $firstFrameBreakdown
             Parts = $measuredParts
             Triangles = $measuredTriangles
             WindowWidth = $viewer.Width
@@ -346,6 +393,7 @@ try {
             RenderWorkMeanMs = [Math]::Round((($samples | ForEach-Object { [double]$_.WorkMs } | Measure-Object -Average).Average), 3)
             RenderWorkMaxMs = [Math]::Round((($samples | ForEach-Object { [double]$_.WorkMs } | Measure-Object -Maximum).Maximum), 3)
             CpuLoadBeforePercent = $loadBefore
+            CpuLoadChecksPercent = @($cpuLoadChecks.ToArray())
             CpuLoadDuringPercent = $loadDuring
             CpuLoadAfterPercent = $loadAfter
             FreePhysicalMemoryMBBefore = $memBefore

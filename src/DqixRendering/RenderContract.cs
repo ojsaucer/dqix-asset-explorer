@@ -223,6 +223,11 @@ namespace Dqix.Rendering
         public int PartsCulled;
         public int PartsHidden;
         public double CpuMilliseconds;
+        // Optional backend timing detail for first-frame profiling; values are milliseconds.
+        public double FrameSetupMilliseconds;
+        public double DrawMilliseconds;
+        public double ReadbackMilliseconds;
+        public double ReadbackCopyMilliseconds;
         // Slice 3: true when at least one output pixel differs from the background colour.
         public bool HasVisibleGeometry;
         // Slice 3: which blank-model fallback produced the returned frame.
@@ -310,6 +315,8 @@ namespace Dqix.Rendering
         public long IndexBufferBytes;
         public long TextureBytes;
         public double UploadMilliseconds;
+        public double TextureUploadMilliseconds;
+        public double GeometryUploadMilliseconds;
         public double TextureDecodeMilliseconds;
     }
 

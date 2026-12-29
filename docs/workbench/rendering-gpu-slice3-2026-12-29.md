@@ -255,3 +255,48 @@ cold software 62.9%, warm software 83.6%, warm GPU 71.9% CPU during sample). Tre
 as observed end-to-end timings on this machine, not intrinsic decoder costs. Warm OpenGL
 result readiness took 6.108 s versus 3.327 s for software, a 2.781 s difference in these
 loaded probes. No separate load-time optimization was attempted.
+
+## 7. First-frame phase breakdown and load-gated playback follow-up
+
+The playback probe now records phase timings at model presentation and refuses an FPS sample
+unless one of five CPU checks is below 25%. The same `z077a_i1` model, `777_i` clip, 1920x1080
+off-screen window and 1332x343 surface were used. Cold means the task-specific model cache
+missed; warm means it hit. Each probe used a fresh viewer, so the GPU context was cold in both
+GPU probes. CPU readings below are at selection and when the model result was ready.
+
+| First-frame phase (ms) | GPU cold, CPU 99->97% | GPU warm, CPU 21->56% | Software cold, CPU 59->62% | Software warm, CPU 57->70% |
+| --- | ---: | ---: | ---: | ---: |
+| Total selection to model result ready | 11164.180 | 4818.096 | 4186.175 | 3560.208 |
+| Resource load/decode work | 6891.495 | 1467.881 | 2007.222 | 1495.190 |
+| Model-load UI dispatch wait | 41.934 | 22.619 | 43.397 | 8.535 |
+| WGL context creation | 1016.724 | 706.710 | — | — |
+| Shader compile and link | 315.104 | 200.013 | — | — |
+| GPU scene construction | 3.022 | 2.349 | — | — |
+| GPU scene update | 0.481 | 0.337 | — | — |
+| Texture upload | 0.395 | 0.233 | — | — |
+| Skeleton, vertex and index preparation/upload | 2.556 | 1.228 | — | — |
+| Frame target and pose setup | 0.091 | 0.077 | — | — |
+| Draw | 0.193 | 0.162 | — | — |
+| Synchronous `glReadPixels` | 0.411 | 0.188 | — | — |
+| Readback copy, vertical flip and alpha scan | 0.220 | 0.165 | — | — |
+| GPU RGBA-to-preview pixel copy | 0.493 | 0.448 | — | — |
+| Software raster | — | — | 0.372 | 0.314 |
+| Surface conversion/scaling | 0.546 | 0.405 | 0.983 | 0.537 |
+| Surface assignment and paint/update | 1.340 | 0.384 | 0.465 | 0.420 |
+
+The largest measured GPU-only cost is WGL context creation, followed by shader compile/link.
+The code compiles the program once when a `DqixGpuViewport` initializes, not once per model;
+the viewport/backend and program are reused for later model selections in that same browser.
+Texture and geometry upload, render, and readback were each a few milliseconds for this model.
+The high and different CPU loads make the total column unsuitable for a GPU-versus-software
+latency claim: in particular, cold GPU resource-load work ran at 99% CPU while cold software
+ran at 59-62%, and the warm probes also had different load. No small safe change can remove
+context construction or shader compilation from this per-browser initialization; moving them
+earlier would move the wait rather than remove it, and cross-thread/context sharing would be a
+larger lifecycle change. The render path was left unchanged after profiling.
+
+The FPS harness now checks CPU load before every playback sample and permits at most five
+checks. The five checks on this PC were **71%, 52%, 68%, 63%, and 48%**. Every reading exceeded
+25%, so the harness refused to start a sample. No post-instrumentation FPS pair was run or
+reported. The previously accepted pre-change baseline (55.40 FPS GPU vs 59.42 FPS software)
+still does not prove current relative performance.
