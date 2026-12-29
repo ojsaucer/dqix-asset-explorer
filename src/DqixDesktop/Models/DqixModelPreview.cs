@@ -4448,6 +4448,51 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         if (homeRadius > 0) { center = homeCenter; radius = homeRadius; }
         RefitDistance();
+        if (!legacyWpf && CurrentResult != null) FitVisibleRasterContent(CurrentResult);
+    }
+
+    // Texture alpha can make a large, valid polygon contribute only a few visible pixels. Fit
+    // those pixels after the geometric fit so transparent atlas regions do not leave a tiny model
+    // in the stage. The existing rasterizer remains the source of the image.
+    void FitVisibleRasterContent(DqixModelResult result)
+    {
+        if (surface == null || result == null || result.Mesh == null) return;
+        for (int pass = 0; pass < 4; pass++)
+        {
+            RenderSoftwareFrame(result);
+            DqixModelFrame rendered = renderFrame;
+            if (rendered == null) return;
+            byte[] pixels = rendered.Pixels;
+            int minX = rendered.Width, minY = rendered.Height, maxX = -1, maxY = -1;
+            for (int y = 0; y < rendered.Height; y++)
+            {
+                int offset = y * rendered.Width * 4;
+                for (int x = 0; x < rendered.Width; x++, offset += 4)
+                {
+                    int difference = Math.Abs(pixels[offset] - raster.BackgroundB)
+                        + Math.Abs(pixels[offset + 1] - raster.BackgroundG)
+                        + Math.Abs(pixels[offset + 2] - raster.BackgroundR);
+                    if (difference <= 9) continue;
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+
+            int visibleWidth = maxX - minX + 1, visibleHeight = maxY - minY + 1;
+            if (visibleWidth <= 0 || visibleHeight <= 0) return;
+            double scale = Math.Min(
+                rendered.Width * 0.84 / visibleWidth,
+                rendered.Height * 0.84 / visibleHeight);
+            if (scale > 0.90 && scale < 1.10) return;
+            scale = Math.Max(0.25, Math.Min(4.0, scale));
+            double nextDistance = DqixModelCamera.ClampDistance(distance / scale, radius);
+            if (!(nextDistance > 0) || Math.Abs(nextDistance - distance) < Math.Max(1e-6, distance * 0.01)) return;
+            distance = nextDistance;
+        }
+
+        RenderSoftwareFrame(result);
     }
 
     // Distance-only fit for view changes (DS-screen toggle, viewport resize): the user's centre
