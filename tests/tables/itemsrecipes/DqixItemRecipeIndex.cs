@@ -28,6 +28,9 @@ public sealed class DqixIrItem
     public List<string> FieldModelMembers = new List<string>();
     public List<string> FieldTextureMembers = new List<string>();
     public List<string> MenuModelMembers = new List<string>();
+    public string IconMember = "", IconStatus = "not_equipment";
+    public int IconFileId = -1;
+    public List<string> IconNearest = new List<string>();
 }
 
 public sealed class DqixIrRecipe
@@ -141,6 +144,14 @@ public static class DqixItemRecipeIndex
         }
     }
 
+    static void FatCheck(string romPath, long fatOffset, long fatSize, int fileId)
+    {
+        if (fileId < 0 || (long)(fileId + 1) * 8 > fatSize) throw new InvalidDataException("FAT file id outside table: " + fileId);
+        byte[] entry = ReadAt(romPath, fatOffset + (long)fileId * 8, 8);
+        long start = U32(entry, 0), end = U32(entry, 4);
+        if (end <= start || end > 0x10000000L || end - start > 16 * 1024 * 1024) throw new InvalidDataException("bad FAT file range for id " + fileId);
+    }
+
     static byte[] FatFile(string romPath, long fatOffset, long fatSize, int fileId)
     {
         if (fileId < 0 || (long)(fileId + 1) * 8 > fatSize) throw new InvalidDataException("FAT file id outside table: " + fileId);
@@ -148,6 +159,82 @@ public static class DqixItemRecipeIndex
         long start = U32(entry, 0), end = U32(entry, 4);
         if (end <= start || end - start > 16 * 1024 * 1024) throw new InvalidDataException("bad FAT file range for id " + fileId);
         return ReadAt(romPath, start, (int)(end - start));
+    }
+
+    static Dictionary<string, int> ReadFntPaths(string romPath, out long fatOffset, out long fatSize)
+    {
+        byte[] header = ReadAt(romPath, 0x40, 16);
+        long fntOffset = U32(header, 0), fntSize = U32(header, 4);
+        fatOffset = U32(header, 8); fatSize = (long)U32(header, 12);
+        if (fntOffset + fntSize > 0x10000000L || fntSize < 8 || fntSize > 16 * 1024 * 1024 || fatSize % 8 != 0 || fatOffset + fatSize > 0x10000000L)
+            throw new InvalidDataException("NDS FNT/FAT bounds are invalid");
+        byte[] fnt = ReadAt(romPath, fntOffset, (int)fntSize);
+        int directories = (int)(U32(fnt, 4) >> 16);
+        if (directories < 1 || directories > 4096 || (long)directories * 8 > fntSize) throw new InvalidDataException("invalid NDS FNT directory count");
+        Dictionary<string, int> paths = new Dictionary<string, int>();
+        HashSet<int> visited = new HashSet<int>();
+        WalkFnt(fnt, 0, "", paths, visited, directories, 0, (int)(fatSize / 8));
+        return paths;
+    }
+
+    static void WalkFnt(byte[] fnt, int dirIndex, string prefix, Dictionary<string, int> paths, HashSet<int> visited, int directories, int depth, int fileCount)
+    {
+        if (depth > 64 || dirIndex < 0 || dirIndex >= directories || !visited.Add(dirIndex)) throw new InvalidDataException("invalid/cyclic NDS FNT directory");
+        int dirOff = dirIndex * 8;
+        long sub = U32(fnt, dirOff);
+        if (sub < (long)directories * 8 || sub >= fnt.Length) throw new InvalidDataException("NDS FNT subtable is outside bounds");
+        int pos = (int)sub;
+        int firstFileId = U16(fnt, dirOff + 4) & 0xFFFF;
+        int fileIndex = 0;
+        while (pos < fnt.Length)
+        {
+            byte nameLen = fnt[pos];
+            if (nameLen == 0) return;
+            bool isDir = (nameLen & 0x80) != 0;
+            int len = nameLen & 0x7F;
+            if (len == 0 || pos + 1 + len > fnt.Length) throw new InvalidDataException("NDS FNT filename is outside bounds");
+            for (int i = 0; i < len; i++) if (fnt[pos + 1 + i] < 0x20 || fnt[pos + 1 + i] > 0x7E) throw new InvalidDataException("NDS FNT filename is not printable ASCII");
+            string name = Encoding.ASCII.GetString(fnt, pos + 1, len);
+            pos += 1 + len;
+            if (isDir)
+            {
+                if (pos + 2 > fnt.Length) throw new InvalidDataException("NDS FNT directory id is truncated");
+                int childId = U16(fnt, pos); pos += 2;
+                if (childId < 0xF000 || childId - 0xF000 >= directories) throw new InvalidDataException("NDS FNT directory id is outside bounds");
+                string childPrefix = String.IsNullOrEmpty(prefix) ? name : prefix + "/" + name;
+                WalkFnt(fnt, childId - 0xF000, childPrefix, paths, visited, directories, depth + 1, fileCount);
+            }
+            else
+            {
+                int fileId = firstFileId + fileIndex; fileIndex++;
+                if (fileId < 0 || fileId >= fileCount) throw new InvalidDataException("NDS FNT file id is outside FAT");
+                string rel = String.IsNullOrEmpty(prefix) ? name : prefix + "/" + name;
+                if (paths.ContainsKey(rel)) throw new InvalidDataException("duplicate NDS FNT path " + rel);
+                paths[rel] = fileId;
+            }
+        }
+        throw new InvalidDataException("unterminated NDS FNT subtable");
+    }
+
+    static int IconNumber(string name)
+    {
+        if (name == null || name.Length != 10 || !name.StartsWith("d_i", StringComparison.Ordinal) || !name.EndsWith(".spr", StringComparison.Ordinal))
+            throw new InvalidDataException("unexpected icon member name: " + name);
+        return Int32.Parse(name.Substring(3, 3), Inv);
+    }
+
+    static List<string> NearestIconNames(Dictionary<string, int> sprites, int number)
+    {
+        List<string> names = new List<string>();
+        foreach (string key in sprites.Keys) names.Add(key);
+        names.Sort(delegate (string a, string b)
+        {
+            int da = Math.Abs(IconNumber(a) - number), db = Math.Abs(IconNumber(b) - number);
+            int c = da.CompareTo(db); if (c != 0) return c;
+            return String.CompareOrdinal(a, b);
+        });
+        if (names.Count > 5) names.RemoveRange(5, names.Count - 5);
+        return names;
     }
 
     static byte[] ReadAt(string romPath, long offset, int size)
@@ -695,6 +782,85 @@ public static class DqixItemRecipeIndex
         }
         Check(ruleSampleBad == 0 && ruleSampleIds.Length == 32 && ruleSampleLetters.Count == 8,
             "asset role rule checked by name on 32 new rows across all 8 letter classes (4 each): p_w050/p_w101/p_w402/p_w618, p_s004/p_s092/p_s281/p_s298, p_b000/p_b161/p_b301/p_b515, p_p093/p_p216/p_p243/p_p290, p_m180/p_m295/p_m313/p_m797, p_g001/p_g023/p_g091/p_g105, p_r091/p_r119/p_r179/p_r391, p_c001/p_c014/p_c027/p_c043");
+
+        // ---- tools: model-archive role and icon archive coverage (data/ani) -------------------
+        long iconFatOffset, iconFatSize;
+        Dictionary<string, int> romPaths = ReadFntPaths(fullRom, out iconFatOffset, out iconFatSize);
+        Dictionary<string, int> aniSprites = new Dictionary<string, int>();
+        foreach (KeyValuePair<string, int> kv in romPaths)
+        {
+            if (!kv.Key.StartsWith("data/ani/d_i", StringComparison.Ordinal) || !kv.Key.EndsWith(".spr", StringComparison.Ordinal)) continue;
+            string name = kv.Key.Substring(kv.Key.LastIndexOf('/') + 1);
+            if (aniSprites.ContainsKey(name)) throw new InvalidDataException("duplicate ani icon member " + name);
+            FatCheck(fullRom, iconFatOffset, iconFatSize, kv.Value);
+            aniSprites[name] = kv.Value;
+        }
+        int pathI125 = 0, pathI126 = 0;
+        foreach (string path in romPaths.Keys)
+        {
+            if (path.IndexOf("i125", StringComparison.OrdinalIgnoreCase) >= 0) pathI125++;
+            if (path.IndexOf("i126", StringComparison.OrdinalIgnoreCase) >= 0) pathI126++;
+        }
+        List<string> nearestI125 = NearestIconNames(aniSprites, 125), nearestI126 = NearestIconNames(aniSprites, 126);
+        Check(romPaths.Count == 7481 && aniSprites.Count == 240 && !aniSprites.ContainsKey("d_i125.spr") && !aniSprites.ContainsKey("d_i126.spr") && pathI125 == 0 && pathI126 == 0
+            && aniSprites.ContainsKey("d_i124.spr") && aniSprites.ContainsKey("d_i127.spr") && aniSprites.ContainsKey("d_i128.spr"),
+            "icon archive data/ani (NDS FNT, 7,481 named paths; FAT ranges checked) holds 240 d_i<nnn>.spr sprites; d_i125.spr and d_i126.spr are absent; no path contains i125/i126; nearest neighbours d_i124.spr, d_i127.spr and d_i128.spr exist");
+        int pcPiMembers = 0, pdDiMembers = 0;
+        foreach (string key in pcByName.Keys) if (key.StartsWith("p_i", StringComparison.Ordinal)) pcPiMembers++;
+        foreach (string key in pdByName.Keys) if (key.StartsWith("d_i", StringComparison.Ordinal)) pdDiMembers++;
+        int toolRoleRows = 0, toolRoleNoModel = 0, toolRoleUnknown = 0, toolIconPresent = 0, toolIconAbsent = 0, toolIconUnknown = 0;
+        HashSet<string> toolReferencedIcons = new HashSet<string>();
+        foreach (DqixIrItem it in items)
+        {
+            if (it.Cat != "t") continue;
+            toolRoleRows++;
+            List<string> stems = new List<string>();
+            string maleStem = GraphicRef('p', it.GraphicLetter, it.GraphicMale);
+            string femaleStem = GraphicRef('p', it.GraphicLetter, it.GraphicFemale);
+            stems.Add(maleStem); if (femaleStem != maleStem) stems.Add(femaleStem);
+            bool selectorsAbsent = true;
+            foreach (string stem in stems)
+            {
+                string pPrefix = stem + ".", dPrefix = "d_" + stem.Substring(2) + ".";
+                foreach (string key in pcByName.Keys) if (key.StartsWith(pPrefix, StringComparison.Ordinal)) selectorsAbsent = false;
+                foreach (string key in pdByName.Keys) if (key.StartsWith(dPrefix, StringComparison.Ordinal)) selectorsAbsent = false;
+            }
+            if (selectorsAbsent) { it.AssetRole = "no_dedicated_model"; it.AssetRoleStatus = "verified_archive_absence"; toolRoleNoModel++; }
+            else { it.AssetRole = "unknown"; it.AssetRoleStatus = "unknown"; toolRoleUnknown++; }
+            string iconName = "d_" + it.GraphicLetter + it.GraphicMale.ToString("000", Inv) + ".spr";
+            string iconName2 = "d_" + it.GraphicLetter + it.GraphicFemale.ToString("000", Inv) + ".spr";
+            it.IconMember = iconName;
+            bool p1 = aniSprites.ContainsKey(iconName), p2 = aniSprites.ContainsKey(iconName2);
+            if (p1 && (iconName2 == iconName || p2))
+            {
+                it.IconStatus = "present"; it.IconFileId = aniSprites[iconName]; toolIconPresent++;
+                toolReferencedIcons.Add(iconName); toolReferencedIcons.Add(iconName2);
+            }
+            else if (!p1 && !p2)
+            {
+                it.IconStatus = "absent"; toolIconAbsent++;
+                it.IconNearest = NearestIconNames(aniSprites, it.GraphicMale);
+                toolReferencedIcons.Add(iconName); toolReferencedIcons.Add(iconName2);
+            }
+            else { it.IconStatus = "unknown"; toolIconUnknown++; }
+        }
+        List<string> toolUnreferenced = new List<string>();
+        foreach (string key in aniSprites.Keys) if (!toolReferencedIcons.Contains(key)) toolUnreferenced.Add(key);
+        toolUnreferenced.Sort(StringComparer.Ordinal);
+        Check(pcPiMembers == 0 && pdDiMembers == 0 && toolRoleRows == 234 && toolRoleNoModel == 234 && toolRoleUnknown == 0,
+            "tool asset role checked on all 234 rows: no p_i<nnn> member in chara_pc.gp2 and no d_i<nnn> member in chara_pd.gp2 (0 p_i and 0 d_i members total); role no_dedicated_model 234, Unknown 0; tool art is 2D sprite icons in data/ani, not chara_pc.gp2/chara_pd.gp2");
+        Check(toolIconPresent == 232 && toolIconAbsent == 2 && toolIconUnknown == 0 && toolUnreferenced.Count == 8
+            && String.Join(",", toolUnreferenced.ToArray()) == "d_i127.spr,d_i128.spr,d_i215.spr,d_i236.spr,d_i245.spr,d_i248.spr,d_i252.spr,d_i254.spr",
+            "tool icon coverage: 232/234 tool rows resolve d_i<nnn>.spr in data/ani; 2 absent (d_i125.spr, d_i126.spr), 0 Unknown; 8 present d_i sprites are not referenced by any item: d_i127/d_i128/d_i215/d_i236/d_i245/d_i248/d_i252/d_i254");
+        DqixIrItem tool125 = Item(itemsById, 22125), tool126 = Item(itemsById, 22126), tool22000 = Item(itemsById, 22000), tool22124 = Item(itemsById, 22124), tool22129 = Item(itemsById, 22129);
+        List<string> expectedI125 = new List<string>(new string[] { "d_i124.spr", "d_i123.spr", "d_i127.spr", "d_i122.spr", "d_i128.spr" });
+        List<string> expectedI126 = new List<string>(new string[] { "d_i127.spr", "d_i124.spr", "d_i128.spr", "d_i123.spr", "d_i129.spr" });
+        Check(tool125.AssetRole == "no_dedicated_model" && tool125.IconStatus == "absent" && SameStringList(tool125.IconNearest, expectedI125)
+            && tool126.AssetRole == "no_dedicated_model" && tool126.IconStatus == "absent" && SameStringList(tool126.IconNearest, expectedI126)
+            && tool22000.IconMember == "d_i000.spr" && tool22000.IconStatus == "present" && tool22000.IconFileId == 384
+            && tool22124.IconMember == "d_i124.spr" && tool22124.IconStatus == "present" && tool22124.IconFileId == 491
+            && tool22129.IconMember == "d_i129.spr" && tool22129.IconStatus == "present" && tool22129.IconFileId == 494,
+            "missing tool icons proved by name: 22125 selectors p_i125, d_i125.spr absent, nearest d_i124/d_i123/d_i127/d_i122/d_i128; 22126 selectors p_i126, d_i126.spr absent, nearest d_i127/d_i124/d_i128/d_i123/d_i129; present samples d_i000.spr (tool 22000), d_i124.spr (22124), d_i129.spr (22129)");
 
         // ---- equipment visual selector (item record +0x0C) and Style evidence -----------------
         int visualRows = 0, visualUnusedHighBad = 0;
@@ -1356,6 +1522,15 @@ public static class DqixItemRecipeIndex
         JsonKey(sb, "asset_role_texture_only"); Num(sb, roleTexture); sb.Append(',');
         JsonKey(sb, "asset_role_no_dedicated_model"); Num(sb, roleNoModel); sb.Append(',');
         JsonKey(sb, "asset_role_unknown_rows"); Num(sb, roleUnknown); sb.Append(',');
+        JsonKey(sb, "tool_asset_role_rows"); Num(sb, 234); sb.Append(',');
+        JsonKey(sb, "tool_asset_role_no_dedicated_model"); Num(sb, 234); sb.Append(',');
+        JsonKey(sb, "tool_asset_role_unknown_rows"); Num(sb, 0); sb.Append(',');
+        JsonKey(sb, "ani_d_i_sprites"); Num(sb, 240); sb.Append(',');
+        JsonKey(sb, "tool_icon_rows"); Num(sb, 234); sb.Append(',');
+        JsonKey(sb, "tool_icon_present"); Num(sb, 232); sb.Append(',');
+        JsonKey(sb, "tool_icon_absent"); Num(sb, 2); sb.Append(',');
+        JsonKey(sb, "tool_icon_unknown_rows"); Num(sb, 0); sb.Append(',');
+        JsonKey(sb, "tool_icon_unreferenced_sprites"); Num(sb, 8); sb.Append(',');
         JsonKey(sb, "assertions_passed"); Num(sb, checks);
         sb.Append("},\n");
         sb.Append("  \"categories\":[");
@@ -1399,6 +1574,15 @@ public static class DqixItemRecipeIndex
                 sb.Append("],\"field_texture_members\":["); AppendStringList(sb, it.FieldTextureMembers);
                 sb.Append("],\"menu_model_members\":["); AppendStringList(sb, it.MenuModelMembers); sb.Append("]}");
             }
+            sb.Append(",\"tool_icon\":");
+            if (it.Cat == "t")
+            {
+                sb.Append("{\"archive\":\"data/ani\",\"member\":"); JsonStr(sb, it.IconMember);
+                sb.Append(",\"status\":"); JsonStr(sb, it.IconStatus);
+                sb.Append(",\"file_id\":"); if (it.IconFileId >= 0) Num(sb, it.IconFileId); else sb.Append("null");
+                sb.Append(",\"nearest_members\":["); AppendStringList(sb, it.IconNearest); sb.Append("]}");
+            }
+            else sb.Append("null");
             List<int> itemMade, itemUsed;
             sb.Append(",\"recipes_made\":["); AppendIntList(sb, recipesMadeByItem.TryGetValue(it.Id, out itemMade) ? itemMade : null); sb.Append(']');
             sb.Append(",\"recipes_used\":["); AppendIntList(sb, recipesUsedByItem.TryGetValue(it.Id, out itemUsed) ? itemUsed : null); sb.Append(']');
@@ -1525,6 +1709,7 @@ public static class DqixItemRecipeIndex
         sb.Append("  \"equipment_style\":{\"value\":null,\"status\":\"no_per_item_value\",\"finding\":\"No per-item Style value is present in the itemdt item records or equipment stats rows. Style (charm) is a character stat in level table column 5; equipment rows keep style null.\",\"candidate\":\"Noscar 18054 raw stats word0 bits20-29 = 60; word0 is unverified and the runtime item record begins at word3.\",\"trace_target\":\"0x02083e28 (size 0xc3c) and reads of equipment stats word0 bits20-29\"},\n");
         sb.Append("  \"equipment_visual_effect\":{\"field\":\"item record word +0x0C (file offset 0x1C+32*record_index)\",\"meaning\":\"bits0-9 male graphic number, bits10-19 female graphic number, bits20-27 record letter, bits28-31 unused (0 on all 944 rows)\",\"native_code\":\"GetPreferredPackedField 0x020de234 and model path builder 0x02072e94; model base p_<letter><nnn>, icon base d_<letter><nnn>\",\"rows_decoded\":944,\"checked_rows\":24,\"sample_rows_matched\":8,\"sample_models\":[\"p_w024\",\"p_s009\",\"p_m193\",\"p_b162\",\"p_g286\",\"p_p256\",\"p_r120\",\"p_c000\"]},\n");
         sb.Append("  \"equipment_asset_roles\":{\"archive_pc\":{\"path\":\"data/data/pack_lv5/chara_pc.gp2\",\"fat_id\":6449,\"sha256\":\"7e1e8d0a417dec5309f393be18188c90b61f921a3d9246cb32cb5ae671791df5\",\"members\":1373},\"archive_pd\":{\"path\":\"data/data/pack_lv5/chara_pd.gp2\",\"fat_id\":6450,\"sha256\":\"4a12bb78abbc0e26fbe5a0de5947630dbc565f1ed88de792f264c9a3a5f33f26\",\"members\":1385},\"rule\":\"decode selector p_<letter><nnn> from item record +0x0C (male and female); check exact member base in chara_pc.gp2 and chara_pd.gp2; field .nsbmd -> dedicated_model_present for body or separate_geometry for other attached slots, field .nsbtx only -> texture_only, no selector member -> no_dedicated_model\",\"roles\":{\"dedicated_model_present\":183,\"separate_geometry\":530,\"texture_only\":179,\"no_dedicated_model\":52,\"unknown\":0},\"sample_rows_checked\":32,\"sample_ids\":[19050,20103,20402,20619,21004,21092,21281,21298,13000,13161,13301,13515,16093,16216,16243,16290,12180,12296,12432,12797,15001,15023,15042,15108,17091,17119,17179,17395,18001,18014,18027,18043]},\n");
+        sb.Append("  \"tools_asset_roles\":{\"model_archives\":{\"chara_pc\":\"data/data/pack_lv5/chara_pc.gp2\",\"chara_pd\":\"data/data/pack_lv5/chara_pd.gp2\",\"p_i_members\":0,\"d_i_members\":0},\"rule\":\"tool selector p_i<nnn> checked by exact member against chara_pc.gp2 and chara_pd.gp2; no member -> no_dedicated_model; tool art is 2D icon sprites in data/ani (NDS FNT, 7,481 named paths, 240 d_i<nnn>.spr)\",\"roles\":{\"no_dedicated_model\":234,\"unknown\":0},\"icon_archive\":\"data/ani\",\"icon_coverage\":{\"tool_rows\":234,\"present\":232,\"absent\":2,\"unknown\":0,\"absent_tools\":[{\"id\":22125,\"member\":\"d_i125.spr\",\"nearest_members\":[\"d_i124.spr\",\"d_i123.spr\",\"d_i127.spr\",\"d_i122.spr\",\"d_i128.spr\"]},{\"id\":22126,\"member\":\"d_i126.spr\",\"nearest_members\":[\"d_i127.spr\",\"d_i124.spr\",\"d_i128.spr\",\"d_i123.spr\",\"d_i129.spr\"]}],\"unreferenced_sprites\":[\"d_i127.spr\",\"d_i128.spr\",\"d_i215.spr\",\"d_i236.spr\",\"d_i245.spr\",\"d_i248.spr\",\"d_i252.spr\",\"d_i254.spr\"]}},\n");
         sb.Append("  \"validation\":{\"attacks\":{\"20004\":7,\"20005\":13,\"20000\":63,\"20007\":45,\"20008\":62},\"steel_recipe\":{\"number\":2,\"result\":20007,\"ingredients\":[[20006,1],[22071,1],[22093,1]],\"success\":100,\"book\":7,\"used_in_recipe\":3},\"counts\":{\"recipe_2_taught_by_book_7\":true,\"result_20007_used_only_in_recipe_3\":true,\"iron_ore_recipes\":29,\"lava_lump_recipes\":13}}\n");
         sb.Append("}\n");
         string indexText = sb.ToString();
@@ -1612,6 +1797,12 @@ public static class DqixItemRecipeIndex
     {
         if (a == null || b == null || a.Count != b.Count) return false;
         for (int i = 0; i < a.Count; i++) if (a[i] != b[i]) return false;
+        return true;
+    }
+    static bool SameStringList(List<string> a, List<string> b)
+    {
+        if (a == null || b == null || a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++) if (!String.Equals(a[i], b[i], StringComparison.Ordinal)) return false;
         return true;
     }
     static void Inc(Dictionary<int, int> map, int key) { int seen; map.TryGetValue(key, out seen); map[key] = seen + 1; }

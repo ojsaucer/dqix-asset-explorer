@@ -47,6 +47,14 @@ are unchanged. The item/recipe regression now runs 161 assertions in `-WriteInde
 including the verify-mode committed-index check); see §9.2. The semantic regression remains 22/22.
 No Avalonia shell or rendering file was edited.
 
+Tools and icon-coverage follow-up (base `b1ce7da`): the index updates every tool row to
+`asset_role: "no_dedicated_model"`, `asset_role_status: "verified_archive_absence"` and adds per-tool
+`tool_icon` objects plus top-level `tools_asset_roles` and additive `counts` keys, all from the
+`chara_pc.gp2` / `chara_pd.gp2` member lists and the `data/ani` sprite file list. Existing keys and
+types are unchanged. The item/recipe regression now runs 165 assertions in `-WriteIndex` mode (166
+including the verify-mode committed-index check); see §9.2. The semantic regression remains 22/22.
+No Avalonia shell or rendering file was edited.
+
 ## Evidence classes
 
 | Class | Meaning in this document |
@@ -657,6 +665,23 @@ member lists: w 19050/20103/20402/20619 -> `p_w050`/`p_w101`/`p_w402`/`p_w618`; 
 `p_r091`/`p_r119`/`p_r179`/`p_r391`; c 18001/18014/18027/18043 -> `p_c001`/`p_c014`/`p_c027`/
 `p_c043`. These 32 rows were not used in the 8 assembly samples or the 24 selector-byte rows.
 
+**Tool archive roles and icon coverage — Verified from `chara_pc.gp2`, `chara_pd.gp2` and `data/ani`.**
+Tool rows use the same selector check with letter `i`: every tool selector is `p_i<nnn>`, checked by
+exact member base in both 3D model archives. `chara_pc.gp2` and `chara_pd.gp2` have **0** `p_i`
+members and **0** `d_i` members, so all 234 tool rows get `asset_role: "no_dedicated_model"` and
+`asset_role_status: "verified_archive_absence"` (Unknown 0). Tool art is **2D sprite icons in
+`data/ani`**, read as loose NDS FAT files through the FNT path list (7,481 named paths; 240
+`d_i<nnn>.spr` sprites). Each tool item carries `tool_icon` with `archive`, `member`, `status`,
+`file_id` and `nearest_members`. Coverage: **232 / 234** tool rows resolve their icon member in
+`data/ani`; **2** are absent: tool 22125 `d_i125.spr` and tool 22126 `d_i126.spr`. Neither name is
+present under a different name: no FNT path contains `i125` or `i126`. Closest neighbours by
+number: for `d_i125.spr` `d_i124.spr`, `d_i123.spr`, `d_i127.spr`, `d_i122.spr`, `d_i128.spr`; for
+`d_i126.spr` `d_i127.spr`, `d_i124.spr`, `d_i128.spr`, `d_i123.spr`, `d_i129.spr`. Eight `d_i`
+sprites are **present but not referenced by any item**: `d_i127.spr`, `d_i128.spr`, `d_i215.spr`,
+`d_i236.spr`, `d_i245.spr`, `d_i248.spr`, `d_i252.spr`, `d_i254.spr`. Present samples checked by name:
+tool 22000 `d_i000.spr` FAT file 384, tool 22124 `d_i124.spr` FAT file 491, tool 22129 `d_i129.spr`
+FAT file 494. Unknown 0; no missing icon is replaced with a guess.
+
 **Style — documented fact; no per-item value in the item rows.** No per-item Style/charm value exists
 in the `itemdt` item records or in the equipment stats rows. Style (charm) is a character stat in the
 level-table column 5 (`str_sta` status order: charm; alchemy stat id 5). The static item fields
@@ -828,7 +853,8 @@ gigasteel lance, #70 spiked steel whip, #456 densinium ×3); lava lump 22093 is 
 | Visual effect driver | 944 / 944 equipment rows | one `visual_effect` object per item; 24 rows asserted across 8 weapons, 7 shields and 9 body pieces; all 8 character-assembly sample models matched; bits 0–9 male, 10–19 female, 20–27 letter, 28–31 zero |
 | Style finding | 944 / 944 equipment rows | no per-item Style field in `itemdt` item/stats rows; all rows `style: null`; raw candidate Noscar word0 bits20–29 = 60 and 8 candidate rows recorded as trace lead only; trace target `0x02083e28` |
 | Archive asset roles | 944 / 944 equipment rows | dedicated_model_present 183, separate_geometry 530, texture_only 179, no_dedicated_model 52, Unknown 0; `chara_pc.gp2` 1,373 and `chara_pd.gp2` 1,385 members hashed and checked; 32 new rows across all 8 letters checked by exact member name; 8 assembly samples and 24 selector rows preserved |
-| Regression checks | 161 | 161 ROM assertions | plus 1 committed-index equality check in verify mode (162); `-WriteIndex` regenerates index; semantic and itemprice checks are separate above |
+| Tool asset roles and icon coverage | 234 / 234 tool rows | no_dedicated_model 234, Unknown 0 (`0 p_i` and `0 d_i` members in `chara_pc.gp2`/`chara_pd.gp2`); `data/ani` FNT/FAT holds 240 `d_i<nnn>.spr` sprites; icons 232 present, 2 absent (`d_i125.spr`, `d_i126.spr`), 8 present but unreferenced; nearest neighbours and present samples asserted |
+| Regression checks | 165 | 165 ROM assertions | plus 1 committed-index equality check in verify mode (166); `-WriteIndex` regenerates index; semantic and itemprice checks are separate above |
 
 ### Item/equipment field ledger (28 definitions)
 
@@ -865,11 +891,13 @@ gigasteel lance, #70 spiked steel whip, #456 densinium ×3); lava lump 22093 is 
 | 29 | visual selector item record +0x0C | Verified |
 | 30 | per-item Style value | Not applicable (no per-item field; character stat recomputed at runtime `0x02083e28`) |
 | 31 | archive asset role (selector member check) | Verified (944 / 944 equipment rows; 183 dedicated_model_present, 530 separate_geometry, 179 texture_only, 52 no_dedicated_model, 0 Unknown) |
+| 32 | tool asset role and icon coverage | Verified (234 / 234 tools: no_dedicated_model 234, Unknown 0; 232 icons present, 2 absent, 8 unreferenced) |
 
 Totals on the original 28 definitions: **Verified 13/28, Corroborated 12/28, Unknown 2/28,
-Conflicting 1/28.** Added definitions 29 (visual selector), 30 (per-item Style) and 31 (asset role)
-are Verified, Not applicable and Verified; adjusted 31-definition totals: **Verified 15/31,
-Corroborated 12/31, Unknown 2/31, Conflicting 1/31, Not applicable 1/31.**
+Conflicting 1/28.** Added definitions 29 (visual selector), 30 (per-item Style), 31 (asset role) and
+32 (tool asset role/icon coverage) are Verified, Not applicable, Verified and Verified; adjusted
+32-definition totals: **Verified 16/32, Corroborated 12/32, Unknown 2/32, Conflicting 1/32, Not
+applicable 1/32.**
 
 ---
 
@@ -927,19 +955,28 @@ Corroborated 12/31, Unknown 2/31, Conflicting 1/31, Not applicable 1/31.**
     dedicated_model_present, 530 separate_geometry, 179 texture_only, 52 no_dedicated_model, 0
     Unknown); 32 new rows across all 8 letter classes are asserted by name and the member lists are
     hashed. No shell or rendering edit; Agent 3 can consume the additive fields by item id.
+11. **Tool icon absences and tool asset roles — Index part resolved (§9.2).** All 234 tool rows now
+    carry `asset_role: "no_dedicated_model"` and `asset_role_status: "verified_archive_absence"`
+    from exact selector checks (`p_i<nnn>` has 0 members in `chara_pc.gp2` and 0 `d_i<nnn>` members
+    in `chara_pd.gp2`). Tool art is 2D icon sprites in `data/ani`. Coverage is 232 / 234 present and
+    2 absent: `d_i125.spr` (tool 22125) and `d_i126.spr` (tool 22126); no FNT path contains `i125`
+    or `i126`, so neither is present under another name. Nearest neighbours and the 8 present but
+    unreferenced `d_i` sprites are recorded and asserted. The app missing-icon state is real archive
+    absence; no member was invented. No shell or rendering edit.
 
 ---
 
 ## Integration, next actions, blockers
 
 - Deliverables on `work/agent4-items-2026-12-29`: accepted commits `2cfac21`, `8a49318`,
-  `1dd1d7a` and `27822dc` plus this archive asset-role follow-up (additive `asset_role`,
-  `asset_role_status`, `asset_evidence` fields, top-level `equipment_asset_roles` object, archive
-  assertions on `chara_pc.gp2`/`chara_pd.gp2`; regenerated index). No exe build, no full gate, no
-  ROM writes, no ROM-derived assets committed; push to `gitlab-dqix` only, no merge.
+  `1dd1d7a`, `27822dc` and `b1ce7da` plus this tools/icon follow-up (additive per-tool `tool_icon`,
+  `asset_role`/`asset_role_status` for tools, top-level `tools_asset_roles` object, archive
+  assertions on `chara_pc.gp2`/`chara_pd.gp2` and `data/ani`; regenerated index). No exe build, no
+  full gate, no ROM writes, no ROM-derived assets committed; push to `gitlab-dqix` only, no merge.
 - Equipment residual blocker: resolving the raw Noscar Style candidate needs a runtime trace of
-  `0x02083e28` and equipment stats word 0 bits 20–29. Archive asset roles are now closed for all
-  944 rows (0 Unknown); no value was guessed.
+  `0x02083e28` and equipment stats word 0 bits 20–29. Archive asset roles are closed for all 944
+  equipment rows and all 234 tool rows (0 Unknown); no value was guessed. The two absent tool icons
+  are archive absence, not an unknown.
 - Remaining next actions (not defects in this piece): Agent 3 wires the additive per-item joins to
   Equipment detail records and displays `success_range` in the shell; add recipe/alchemy/shop/book
   views if the UI owner wants them; classify the 245 unnamed combined item ids and the extra
