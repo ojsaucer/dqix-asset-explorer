@@ -36,10 +36,20 @@ public sealed class ModelBrowserNativeHost : NativeControlHost
         var arranged = base.ArrangeOverride(finalSize);
         if (_nativeHandle != IntPtr.Zero)
         {
-            var width = Math.Max(1, (int)Math.Round(arranged.Width));
-            var height = Math.Max(1, (int)Math.Round(arranged.Height));
-            SetWindowPos(_nativeHandle, IntPtr.Zero, 0, 0, width, height, SwpNoZOrder | SwpNoActivate);
+            var topLevel = TopLevel.GetTopLevel(this);
+            var origin = topLevel is null ? null : TranslatePoint(new Point(0, 0), topLevel);
+            if (origin is null)
+            {
+                return arranged;
+            }
+
+            var scale = topLevel?.RenderScaling ?? 1.0;
+            var x = (int)Math.Round(origin.Value.X * scale);
+            var y = (int)Math.Round(origin.Value.Y * scale);
+            var width = Math.Max(1, (int)Math.Round(arranged.Width * scale));
+            var height = Math.Max(1, (int)Math.Round(arranged.Height * scale));
             _browser.Size = new System.Drawing.Size(width, height);
+            SetWindowPos(_nativeHandle, IntPtr.Zero, x, y, width, height, SwpNoZOrder | SwpNoActivate);
         }
 
         return arranged;
