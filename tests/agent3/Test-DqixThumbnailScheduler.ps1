@@ -46,6 +46,7 @@ public sealed class SchedProbeGenerator : IDqixThumbnailGenerator {
     public static readonly List<string> Completed = new List<string>();
     public static ManualResetEventSlim Release = new ManualResetEventSlim(false);
     public static string FailFor = "";
+    public static string BlankFor = "";
     public static string OCEFor = "";
     public static bool BlockAll;
     public static bool IgnoreCancellation;
@@ -56,7 +57,7 @@ public sealed class SchedProbeGenerator : IDqixThumbnailGenerator {
     public string Version { get { return "probe-1"; } }
     public static void Reset() {
         lock (Gate) { Calls.Clear(); StartOrder.Clear(); Completed.Clear(); Active = 0; MaxActive = 0; StartedCount = 0; CancelledCount = 0; }
-        FailFor = ""; OCEFor = ""; BlockAll = false; IgnoreCancellation = false; FailFastAll = false;
+        FailFor = ""; BlankFor = ""; OCEFor = ""; BlockAll = false; IgnoreCancellation = false; FailFastAll = false;
         PrioritySeen = ThreadPriority.Normal;
         Release = new ManualResetEventSlim(false);
     }
@@ -87,11 +88,11 @@ public sealed class SchedProbeGenerator : IDqixThumbnailGenerator {
             if (id.StartsWith("slow")) Thread.Sleep(15);
             Bitmap image = new Bitmap(256, 256, PixelFormat.Format32bppArgb);
             using (Graphics g = Graphics.FromImage(image)) {
-                int r = (id.Length * 37) % 200 + 20;
-                g.Clear(Color.FromArgb(255, r, 60, 90));
+                if (id == BlankFor) g.Clear(Color.FromArgb(255, 28, 32, 42));
+                else { int r = (id.Length * 37) % 200 + 20; g.Clear(Color.FromArgb(255, r, 60, 90)); }
             }
             DqixThumbnailGenerateResult result = new DqixThumbnailGenerateResult();
-            result.Success = true; result.Visible = true; result.Image = image;
+            result.Success = true; result.Visible = id != BlankFor; result.Image = image;
             result.Generator = DqixThumbnailGeneratorKind.Converter; result.GeneratorVersion = "probe-1";
             result.FallbackReason = DqixThumbnailFallbackReason.NativeDisabled; result.FallbackDetail = "probe";
             result.ResolvedPose = new DqixThumbnailResolvedPose(); result.ResolvedPose.PoseKind = "rest";
@@ -299,6 +300,49 @@ try{
     if($lookup.Image -ne $null){$lookup.Image.Dispose()}
     if($sub.Result -ne $null -and $sub.Result.Image -ne $null){$sub.Result.Image.Dispose()}
     $sub.Dispose()
+    Close-Sched $o
+
+    # --- Previously blank cached thumbnail retries once under the new sampling rule ---
+    [SchedProbeGenerator]::Reset()
+    $o=New-Sched 'blankretry' 1
+    $sched=$o.Scheduler;$cache=$o.Cache
+    $retryCtx=New-Context 'blankretry'
+    [SchedProbeGenerator]::BlankFor='blankretry'
+    $blankLog=New-Log
+    Send-Request $sched $blankLog 'r-blank-new' $retryCtx ([DqixThumbnailPriority]::Selected)
+    $blankWait=Wait-Count $blankLog 1
+    $drained=Wait-Idle $sched
+    $blankResult=$blankLog.Find('r-blank-new')
+    $storeField=$cache.Store.GetType().GetField('entries',[Reflection.BindingFlags]'Instance,NonPublic')
+    $entries=$storeField.GetValue($cache.Store)
+    $masterKey=[DqixThumbnailIdentity]::Master($retryCtx,$null,$null).MasterKey
+    $newEntry=$entries[$masterKey]
+    Assert 'A blank master records the current sampling version and marks itself not visible' ($blankWait -and $drained -and $blankResult.Status -eq [DqixThumbnailStatus]::Ready -and $newEntry -ne $null -and (-not $newEntry.Visible) -and $newEntry.SamplingVersion -eq [DqixThumbnailMasterStore]::SamplingRuleVersion)
+    [SchedProbeGenerator]::BlankFor=''
+    $sameLog=New-Log
+    Send-Request $sched $sameLog 'r-blank-same' $retryCtx ([DqixThumbnailPriority]::Selected)
+    $sameWait=Wait-Count $sameLog 1
+    $drained=Wait-Idle $sched
+    $sameResult=$sameLog.Find('r-blank-same')
+    $calls=[SchedProbeGenerator]::CallSnapshot()
+    Assert 'A blank master stored under the current sampling rule is served from cache without a re-render' ($sameWait -and $drained -and $calls.Length -eq 1 -and $sameResult.Status -eq [DqixThumbnailStatus]::Ready -and $sameResult.FromMasterCache)
+    $entry=$entries[$masterKey]
+    $entry.SamplingVersion=0
+    $retryLog=New-Log
+    Send-Request $sched $retryLog 'r-blank-retry' $retryCtx ([DqixThumbnailPriority]::Selected)
+    $retryWait=Wait-Count $retryLog 1
+    $drained=Wait-Idle $sched
+    $retryResult=$retryLog.Find('r-blank-retry')
+    $calls=[SchedProbeGenerator]::CallSnapshot()
+    $newEntry=$entries[$masterKey]
+    Assert 'A blank master from an older sampling version is a cache miss and regenerates once' ($retryWait -and $drained -and $calls.Length -eq 2 -and $retryResult.Status -eq [DqixThumbnailStatus]::Ready -and (-not $retryResult.FromMasterCache) -and $newEntry.Visible -and $newEntry.SamplingVersion -eq [DqixThumbnailMasterStore]::SamplingRuleVersion)
+    $visibleLog=New-Log
+    Send-Request $sched $visibleLog 'r-blank-visible' $retryCtx ([DqixThumbnailPriority]::Selected) 120 90
+    $visWait=Wait-Count $visibleLog 1
+    $drained=Wait-Idle $sched
+    $visResult=$visibleLog.Find('r-blank-visible')
+    $calls=[SchedProbeGenerator]::CallSnapshot()
+    Assert 'The regenerated visible master stays cached for later display sizes' ($visWait -and $drained -and $calls.Length -eq 2 -and $visResult.Status -eq [DqixThumbnailStatus]::Ready -and $visResult.FromMasterCache -and $visResult.ResizedFromMaster)
     Close-Sched $o
 
     # --- Display fit: release framing, aspect preservation and no edge halo ---

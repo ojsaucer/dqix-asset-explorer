@@ -46,6 +46,8 @@ public sealed class DqixThumbnailGenerateResult
     public string FailureReason = "";
     public string FailureDetail = "";
     public double ElapsedMs;
+    // Number of animation frame renders the pose rule attempted (diagnostic only).
+    public int FrameEvaluations;
 }
 
 public interface IDqixThumbnailGenerator
@@ -59,6 +61,12 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
 {
     public const string NativeThumbnailVersion = "dqix-native-thumb-1";
     const double SourceRate = 30.0;
+    // Thumbnail frame sampling (Jay 2026-12-28): the original 0/50/80 positions keep their order.
+    // Only when every existing check (including other-clip, ignore-alpha and rest fallbacks) is
+    // blank are these nine positions tried in this order, stopping at the first visible frame.
+    // At most 12 unique frame evaluations run per animation; a fallback position whose frame
+    // index was already evaluated is skipped on short animations.
+    static readonly double[] FallbackFractions = new double[] { 0.25, 0.65, 0.90, 0.125, 0.375, 0.575, 0.725, 0.85, 0.95 };
     readonly DqixModelResources resources;
     bool disposed;
 
@@ -108,7 +116,8 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
             Bitmap nativeImage;
             bool nativeVisible;
             DqixThumbnailResolvedPose nativePose;
-            if (TryNativeMaster(context, master, token, out nativeImage, out nativeVisible, out nativePose, out nativeReason, out nativeDetail))
+            int nativeEvaluations;
+            if (TryNativeMaster(context, master, token, out nativeImage, out nativeVisible, out nativePose, out nativeReason, out nativeDetail, out nativeEvaluations))
             {
                 result.Success = true;
                 result.Visible = nativeVisible;
@@ -118,6 +127,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                 result.FallbackReason = DqixThumbnailFallbackReason.None;
                 result.FallbackDetail = "";
                 result.ResolvedPose = nativePose;
+                result.FrameEvaluations = nativeEvaluations;
                 result.ElapsedMs = clock.Elapsed.TotalMilliseconds;
                 return result;
             }
@@ -141,7 +151,8 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
             bool convertedVisible;
             DqixThumbnailResolvedPose convertedPose;
             string converterFailure, converterDetail;
-            if (TryConverterMaster(context, master, token, out converted, out convertedVisible, out convertedPose, out converterFailure, out converterDetail))
+            int converterEvaluations;
+            if (TryConverterMaster(context, master, token, out converted, out convertedVisible, out convertedPose, out converterFailure, out converterDetail, out converterEvaluations))
             {
                 result.Success = true;
                 result.Visible = convertedVisible;
@@ -151,6 +162,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                 result.FallbackReason = nativeReason;
                 result.FallbackDetail = Bound(nativeDetail);
                 result.ResolvedPose = convertedPose;
+                result.FrameEvaluations = converterEvaluations;
                 result.ElapsedMs = clock.Elapsed.TotalMilliseconds;
                 return result;
             }
@@ -159,6 +171,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
             result.FailureDetail = Bound(converterDetail);
             result.FallbackReason = nativeReason;
             result.FallbackDetail = Bound(nativeDetail);
+            result.FrameEvaluations = converterEvaluations;
             result.ElapsedMs = clock.Elapsed.TotalMilliseconds;
             return result;
         }
@@ -287,10 +300,10 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
 
     bool TryNativeMaster(DqixModelContext context, DqixThumbnailIdentity master, CancellationToken token,
         out Bitmap image, out bool visible, out DqixThumbnailResolvedPose resolvedPose,
-        out DqixThumbnailFallbackReason reason, out string detail)
+        out DqixThumbnailFallbackReason reason, out string detail, out int frameEvaluations)
     {
         image = null; visible = false; resolvedPose = new DqixThumbnailResolvedPose();
-        reason = DqixThumbnailFallbackReason.None; detail = "";
+        reason = DqixThumbnailFallbackReason.None; detail = ""; frameEvaluations = 0;
         NativeInterpretation interpretation = null;
         try
         {
@@ -329,7 +342,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
             }
             DqixModelFrame frame;
             frame = RunPoseRule(interpretation, master.Pose ?? new DqixThumbnailPoseChoice(),
-                realOptions, ignoreOptions, token, out resolvedPose);
+                realOptions, ignoreOptions, token, out resolvedPose, out frameEvaluations);
             if (frame == null || !frame.HasVisibleGeometry)
                 throw new NativeAbortException(DqixThumbnailFallbackReason.NativeNoVisibleGeometry,
                     "Native pose rule produced no visible pixel.");
@@ -966,10 +979,10 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
     // ------------------------------------------------------------------------------------
     bool TryConverterMaster(DqixModelContext context, DqixThumbnailIdentity master, CancellationToken token,
         out Bitmap image, out bool visible, out DqixThumbnailResolvedPose resolvedPose,
-        out string failureReason, out string failureDetail)
+        out string failureReason, out string failureDetail, out int frameEvaluations)
     {
         image = null; visible = false; resolvedPose = new DqixThumbnailResolvedPose();
-        failureReason = ""; failureDetail = "";
+        failureReason = ""; failureDetail = ""; frameEvaluations = 0;
         DqixModelResult result = null;
         DqixModelResult restFallback = null;
         string lastError = null;
@@ -1033,7 +1046,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                 DqixThumbnailContract.MasterWidth, DqixThumbnailContract.MasterHeight, token);
             DqixModelFrame frame;
             frame = RunPoseRule(adapter, master.Pose ?? new DqixThumbnailPoseChoice(),
-                realOptions, ignoreOptions, token, out resolvedPose);
+                realOptions, ignoreOptions, token, out resolvedPose, out frameEvaluations);
             image = frame.ToBitmap();
             visible = HasNonBackgroundPixel(image, master.RenderOptions);
             return true;
@@ -1050,8 +1063,16 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
         DqixModelRasterOptions realOptions, DqixModelRasterOptions ignoreOptions,
         double yaw, double pitch, double fieldOfView, CancellationToken token, out DqixThumbnailResolvedPose resolvedPose)
     {
+        int frameEvaluations;
+        return RenderConverterPose(mesh, maxWidth, maxHeight, realOptions, ignoreOptions, yaw, pitch, fieldOfView, token, out resolvedPose, out frameEvaluations);
+    }
+
+    internal static DqixModelFrame RenderConverterPose(DqixModelMesh mesh, int maxWidth, int maxHeight,
+        DqixModelRasterOptions realOptions, DqixModelRasterOptions ignoreOptions,
+        double yaw, double pitch, double fieldOfView, CancellationToken token, out DqixThumbnailResolvedPose resolvedPose, out int frameEvaluations)
+    {
         var adapter = new ConverterAdapter(mesh, realOptions, ignoreOptions, yaw, pitch, fieldOfView, maxWidth, maxHeight, token);
-        return RunPoseRule(adapter, new DqixThumbnailPoseChoice(), realOptions, ignoreOptions, token, out resolvedPose);
+        return RunPoseRule(adapter, new DqixThumbnailPoseChoice(), realOptions, ignoreOptions, token, out resolvedPose, out frameEvaluations);
     }
 
     internal static Dictionary<int, DqixModelTexture> FileTextures(DqixModelMesh mesh, CancellationToken token)
@@ -1189,10 +1210,11 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
 
     static DqixModelFrame RunPoseRule(ThumbnailPoseAdapter adapter, DqixThumbnailPoseChoice choice,
         DqixModelRasterOptions realOptions, DqixModelRasterOptions ignoreOptions, CancellationToken token,
-        out DqixThumbnailResolvedPose pose)
+        out DqixThumbnailResolvedPose pose, out int frameEvaluations)
     {
         choice = choice ?? new DqixThumbnailPoseChoice();
         pose = new DqixThumbnailResolvedPose { PoseKind = "rest", ClipRule = "none" };
+        frameEvaluations = 0;
         DqixModelFrame frame = null;
         token.ThrowIfCancellationRequested();
         bool restOnly = String.Equals(choice.ClipPolicy, "rest", StringComparison.Ordinal);
@@ -1213,6 +1235,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                     double seconds = adapter.ClipFractionTime(chosen, fractions[attempt]);
                     adapter.ApplyClipFrame(chosen, seconds);
                     frame = adapter.Render(false);
+                    frameEvaluations++;
                     if (frame.HasVisibleGeometry)
                     {
                         pose = new DqixThumbnailResolvedPose
@@ -1235,6 +1258,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                             double seconds = adapter.ClipFractionTime(other, fractions[attempt]);
                             adapter.ApplyClipFrame(other, seconds);
                             frame = adapter.Render(false);
+                            frameEvaluations++;
                             if (frame.HasVisibleGeometry)
                             {
                                 pose = new DqixThumbnailResolvedPose
@@ -1280,7 +1304,19 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                         return frame;
                     }
                 }
-                return frame;
+                // Every existing check produced no visible pixel. Try the fallback sample
+                // positions on the chosen clip only; if all fail, keep the old blank result.
+                DqixModelFrame blankFrame = frame;
+                DqixThumbnailResolvedPose blankPose = pose;
+                DqixModelFrame fallbackFrame;
+                DqixThumbnailResolvedPose fallbackPose;
+                if (TryClipFallback(adapter, chosen, fractions, choice, rule, out fallbackFrame, out fallbackPose, ref frameEvaluations, token))
+                {
+                    pose = fallbackPose;
+                    return fallbackFrame;
+                }
+                pose = blankPose;
+                return blankFrame;
             }
         }
         // Rest / no playable clip path, with optional material animation frames at 0/50/80.
@@ -1332,6 +1368,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
             lastFrame = materialFrame; lastFraction = materialFractions[attempt];
             adapter.ApplyMaterialFrame(materialFrame);
             frame = adapter.Render(false);
+            frameEvaluations++;
             if (frame.HasVisibleGeometry)
             {
                 pose = new DqixThumbnailResolvedPose
@@ -1352,8 +1389,130 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                 FrameFraction = lastFraction, FrameAttempt = lastFrame,
                 UsedIgnoreAlphaFallback = true, UsedTurnedYawFallback = frame.UsedTurnedYawFallback
             };
+            return frame;
         }
-        return frame;
+        // The existing rest, material and ignore-alpha checks all produced no visible pixel.
+        // Try the fallback material frames; if all fail, keep the old blank result.
+        DqixModelFrame blankMaterialFrame = frame;
+        DqixThumbnailResolvedPose blankMaterialPose = pose;
+        DqixModelFrame materialFallbackFrame;
+        DqixThumbnailResolvedPose materialFallbackPose;
+        if (TryMaterialFallback(adapter, materialFractions, choice, out materialFallbackFrame, out materialFallbackPose, ref frameEvaluations, token))
+        {
+            pose = materialFallbackPose;
+            return materialFallbackFrame;
+        }
+        pose = blankMaterialPose;
+        return blankMaterialFrame;
+    }
+
+    static bool AllowsFallbackSampling(DqixThumbnailPoseChoice choice)
+    {
+        return !(String.Equals(choice.FramePolicy, "explicit", StringComparison.Ordinal) &&
+            !double.IsNaN(choice.FrameFraction) && !double.IsInfinity(choice.FrameFraction));
+    }
+
+    static bool TryClipFallback(ThumbnailPoseAdapter adapter, int clipIndex, double[] fractions,
+        DqixThumbnailPoseChoice choice, string rule, out DqixModelFrame frame,
+        out DqixThumbnailResolvedPose pose, ref int frameEvaluations, CancellationToken token)
+    {
+        frame = null; pose = null;
+        if (!AllowsFallbackSampling(choice)) return false;
+        int[] originalFrames = new int[fractions.Length];
+        for (int i = 0; i < fractions.Length; i++)
+            originalFrames[i] = adapter.ClipMaterialFrame(clipIndex, adapter.ClipFractionTime(clipIndex, fractions[i]));
+        int[] fallbackFrames = new int[FallbackFractions.Length];
+        for (int i = 0; i < FallbackFractions.Length; i++)
+            fallbackFrames[i] = adapter.ClipMaterialFrame(clipIndex, adapter.ClipFractionTime(clipIndex, FallbackFractions[i]));
+        double[] unique = UniqueFallbackFractions(fractions, FallbackFractions, originalFrames, fallbackFrames);
+        for (int i = 0; i < unique.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            double fraction = unique[i];
+            double seconds = adapter.ClipFractionTime(clipIndex, fraction);
+            adapter.ApplyClipFrame(clipIndex, seconds);
+            frame = adapter.Render(false);
+            frameEvaluations++;
+            if (frame.HasVisibleGeometry)
+            {
+                pose = new DqixThumbnailResolvedPose
+                {
+                    PoseKind = "clip", ClipRule = rule, ClipIndex = clipIndex, ClipName = adapter.ClipNameAt(clipIndex),
+                    FrameFraction = fraction, FrameAttempt = FallbackAttempt(fraction),
+                    UsedTurnedYawFallback = frame.UsedTurnedYawFallback
+                };
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static bool TryMaterialFallback(ThumbnailPoseAdapter adapter, double[] fractions,
+        DqixThumbnailPoseChoice choice, out DqixModelFrame frame, out DqixThumbnailResolvedPose pose,
+        ref int frameEvaluations, CancellationToken token)
+    {
+        frame = null; pose = null;
+        if (!AllowsFallbackSampling(choice)) return false;
+        int[] originalFrames = new int[fractions.Length];
+        for (int i = 0; i < fractions.Length; i++) originalFrames[i] = adapter.MaterialFrameAtFraction(fractions[i]);
+        int[] fallbackFrames = new int[FallbackFractions.Length];
+        for (int i = 0; i < FallbackFractions.Length; i++)
+            fallbackFrames[i] = adapter.MaterialFrameAtFraction(FallbackFractions[i]);
+        double[] unique = UniqueFallbackFractions(fractions, FallbackFractions, originalFrames, fallbackFrames);
+        for (int i = 0; i < unique.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            double fraction = unique[i];
+            int materialFrame = adapter.MaterialFrameAtFraction(fraction);
+            adapter.ApplyMaterialFrame(materialFrame);
+            frame = adapter.Render(false);
+            frameEvaluations++;
+            if (frame.HasVisibleGeometry)
+            {
+                pose = new DqixThumbnailResolvedPose
+                {
+                    PoseKind = "material", ClipRule = "none", ClipIndex = -1, ClipName = "",
+                    FrameFraction = fraction, FrameAttempt = materialFrame,
+                    UsedTurnedYawFallback = frame.UsedTurnedYawFallback
+                };
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Fallback positions whose frame index is not already evaluated. The original 0/50/80
+    // fractions always run unchanged; fallback positions append in order and duplicate frame
+    // indices are skipped, so at most 12 unique frame evaluations run per animation.
+    internal static double[] UniqueFallbackFractions(double[] originalFractions, double[] fallbackFractions,
+        int[] originalFrames, int[] fallbackFrames)
+    {
+        var seen = new HashSet<int>();
+        if (originalFrames != null)
+            for (int i = 0; i < originalFrames.Length; i++) seen.Add(originalFrames[i]);
+        var unique = new List<double>();
+        if (fallbackFractions == null || fallbackFrames == null) return unique.ToArray();
+        int count = Math.Min(fallbackFractions.Length, fallbackFrames.Length);
+        for (int i = 0; i < count; i++)
+            if (seen.Add(fallbackFrames[i])) unique.Add(fallbackFractions[i]);
+        return unique.ToArray();
+    }
+
+    static int FallbackAttempt(double fraction)
+    {
+        for (int i = 0; i < FallbackFractions.Length; i++)
+            if (FallbackFractions[i] == fraction) return 3 + i;
+        return -1;
+    }
+
+    internal static double[] ThumbnailFractions(DqixThumbnailPoseChoice choice)
+    {
+        return Fractions(choice ?? new DqixThumbnailPoseChoice());
+    }
+
+    internal static double[] ThumbnailFallbackFractions()
+    {
+        return (double[])FallbackFractions.Clone();
     }
 
     static double[] Fractions(DqixThumbnailPoseChoice choice)

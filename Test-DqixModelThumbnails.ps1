@@ -699,6 +699,91 @@ public static class ThumbProbe {
     $matMesh=[DqixModelMesh]::new();$matTrack=[DqixModelMaterialTrack]::new();$matTrack.Frames=16;$matMesh.MaterialTracks.Add($matTrack)
     $patClip=[DqixModelPatternClip]::new();$patClip.Frames=23;$matMesh.PatternClips.Add($patClip)
     Assert 'Material frame count covers both material tracks and pattern clips' ([DqixModelSkin]::MaterialFrameCount($matMesh) -eq 23 -and [DqixModelSkin]::MaterialFrameCount([DqixModelMesh]::new()) -eq 0 -and [DqixModelSkin]::MaterialFrameCount($null) -eq 0)
+    # Blank animation fallback sampling (Jay 2026-12-28): original 0/50/80 order stays first,
+    # fallback positions 4..12 run only after all existing checks fail, duplicate frame indices
+    # are skipped, and at most 12 unique animation frame evaluations run.
+    function Same-Fractions($A,$B){
+        if($A.Length -ne $B.Length){return $false}
+        for($i=0;$i -lt $A.Length;$i++){if([Math]::Abs([double]$A[$i]-[double]$B[$i]) -gt 1e-12){return $false}}
+        return $true
+    }
+    $genType=[DqixThumbnailGenerator]
+    $staticFlags=[Reflection.BindingFlags]'Static,Public,NonPublic'
+    $thumbFractions=$genType.GetMethod('ThumbnailFractions',$staticFlags)
+    $thumbFallback=$genType.GetMethod('ThumbnailFallbackFractions',$staticFlags)
+    $uniqueFallback=$genType.GetMethod('UniqueFallbackFractions',$staticFlags)
+    if($thumbFractions -eq $null -or $thumbFallback -eq $null -or $uniqueFallback -eq $null){throw 'Thumbnail fallback helpers were not found.'}
+    $defaultChoice=[DqixThumbnailPoseChoice]::new()
+    $origFractions=@($thumbFractions.Invoke($null,[object[]]@($defaultChoice)))
+    $fbFractions=@($thumbFallback.Invoke($null,$null))
+    $expectedFb=@(0.25,0.65,0.90,0.125,0.375,0.575,0.725,0.85,0.95)
+    Assert 'Thumbnail sampling keeps 0/50/80 first, then the nine fallback positions, 12 unique maximum' ($origFractions.Length -eq 3 -and [Math]::Abs($origFractions[0]) -lt 1e-12 -and [Math]::Abs($origFractions[1]-0.5) -lt 1e-12 -and [Math]::Abs($origFractions[2]-0.8) -lt 1e-12 -and (Same-Fractions $fbFractions $expectedFb) -and ($origFractions.Length+$fbFractions.Length) -eq 12 -and @($origFractions+$fbFractions | Sort-Object -Unique).Count -eq 12)
+    $explicitChoice=[DqixThumbnailPoseChoice]::new();$explicitChoice.FramePolicy='explicit';$explicitChoice.FrameFraction=0.4
+    $explicitFractions=@($thumbFractions.Invoke($null,[object[]]@($explicitChoice)))
+    Assert 'Explicit single-fraction policy keeps its one fraction and gains no fallback sampling' ((Same-Fractions $explicitFractions @(0.4)))
+    $unique5=@($uniqueFallback.Invoke($null,[object[]]@([double[]]$origFractions,[double[]]$fbFractions,[int[]]@(0,2,3),[int[]]@(1,2,3,0,1,2,2,3,3))))
+    Assert 'Fallback sampling skips duplicate frame indices on a 5-frame animation and keeps 25% only' ((Same-Fractions $unique5 @(0.25)))
+    $unique4=@($uniqueFallback.Invoke($null,[object[]]@([double[]]$origFractions,[double[]]$fbFractions,[int[]]@(0,1,2),[int[]]@(0,1,2,0,1,1,2,2,2))))
+    Assert 'Fallback sampling skips every duplicate index on a 4-frame animation' ($unique4.Length -eq 0)
+    $orig16=@($origFractions | ForEach-Object {[DqixModelSkin]::MaterialFrameAtFraction($matSince,$_)})
+    $fb16=@($fbFractions | ForEach-Object {[DqixModelSkin]::MaterialFrameAtFraction($matSince,$_)})
+    $unique16=@($uniqueFallback.Invoke($null,[object[]]@([double[]]$origFractions,[double[]]$fbFractions,[int[]]$orig16,[int[]]$fb16)))
+    $expected16=@(0.25,0.65,0.90,0.125,0.375,0.575,0.725,0.95)
+    Assert '16-frame material fallback skips the duplicate 85% frame and keeps the other eight in order' ((Same-Fractions $unique16 $expected16))
+    # End-to-end pose rule on a synthetic scale-animated clip: only the listed frame is visible
+    # and the rest pose is blank, so visibility must come from the sampled clip frame.
+    function New-ScaleClipMesh([int]$Frames,[int]$VisibleFrame){
+        $mesh=[DqixModelMesh]::new();$mesh.ModelName=('synthetic-scale-clip-{0}-{1}' -f $Frames,$VisibleFrame)
+        $mesh.InstanceWorld=[Windows.Media.Media3D.Matrix3D]::Identity
+        $part=[DqixModelPart]::new();$part.MaterialIndex=0;$part.MaterialName='scale-triangle';$part.HasFlatColor=$true
+        $part.FlatR=220;$part.FlatG=140;$part.FlatB=60;$part.DoubleSided=$true
+        foreach($p in @(@(-1,-1,0),@(1,-1,0),@(0,1,0))){$part.Positions.Add([Windows.Media.Media3D.Point3D]::new($p[0],$p[1],$p[2]))}
+        foreach($i in @(0,1,2)){$part.Indices.Add($i)}
+        $mesh.Parts.Add($part)
+        $mesh.JointNames.Add('root');$mesh.Joints=1
+        $mesh.JointParent=[int[]]@(-1)
+        $mesh.BindPositions=$part.Positions.ToArray()
+        $zero=[Windows.Media.Media3D.Matrix3D]::Identity
+        $zero.M11=0;$zero.M12=0;$zero.M13=0;$zero.M14=0
+        $zero.M21=0;$zero.M22=0;$zero.M23=0;$zero.M24=0
+        $zero.M31=0;$zero.M32=0;$zero.M33=0;$zero.M34=0
+        $identity=[Windows.Media.Media3D.Matrix3D]::Identity
+        $mesh.JointRestLocal=[Windows.Media.Media3D.Matrix3D[]]@($zero)
+        $mesh.JointStaticAbove=[Windows.Media.Media3D.Matrix3D[]]@($identity)
+        $mesh.JointInverseBind=[Windows.Media.Media3D.Matrix3D[]]@($identity)
+        $mesh.InfluenceCount=[int[]]@(1,1,1)
+        $mesh.InfluenceJoint=New-Object 'int[]' 15
+        $mesh.InfluenceWeight=[double[]]@(1,0,0,0,0, 1,0,0,0,0, 1,0,0,0,0)
+        $clip=[DqixModelClip]::new();$clip.Name='stand'
+        $track=[DqixModelJointTrack]::new();$track.Joint=0
+        $track.Times=New-Object 'double[]' $Frames
+        $track.Frames=New-Object 'Windows.Media.Media3D.Matrix3D[]' $Frames
+        for($f=0;$f -lt $Frames;$f++){
+            $track.Times[$f]=$f/30.0
+            if($f -eq $VisibleFrame){$track.Frames[$f]=$identity}else{$track.Frames[$f]=$zero}
+        }
+        $clip.Duration=$track.Times[$Frames-1];$clip.Tracks.Add($track);$mesh.Clips.Add($clip)
+        return $mesh
+    }
+    $renderPose=$genType.GetMethods($staticFlags) | Where-Object { $_.Name -eq 'RenderConverterPose' -and $_.GetParameters().Length -eq 11 } | Select-Object -First 1
+    if($renderPose -eq $null){throw 'RenderConverterPose 11-parameter overload was not found.'}
+    $poseRealOptions=[DqixModelBrowser]::ThumbnailRasterOptions(44,44)
+    $poseIgnoreOptions=[DqixModelBrowser]::ThumbnailRasterOptions(44,44)
+    function Invoke-PoseRender($Mesh){
+        $a=[object[]]@($Mesh,44,44,$poseRealOptions,$poseIgnoreOptions,[double][DqixModelThumbnailRecipe]::CanonicalYaw,[double][DqixModelThumbnailRecipe]::CanonicalPitch,45.0,[Threading.CancellationToken]::None,$null,0)
+        $frame=$renderPose.Invoke($null,$a)
+        return [pscustomobject]@{Frame=$frame;Pose=$a[9];Evals=[int]$a[10]}
+    }
+    $takeFirst=Invoke-PoseRender (New-ScaleClipMesh 100 0)
+    Assert 'Animation visible at 0% succeeds with one frame evaluation and no fallback' ($takeFirst.Frame.HasVisibleGeometry -and (Count-NonBg $takeFirst.Frame) -gt 0 -and $takeFirst.Evals -eq 1 -and $takeFirst.Pose.PoseKind -eq 'clip' -and $takeFirst.Pose.FrameFraction -eq 0 -and $takeFirst.Pose.FrameAttempt -eq 0)
+    $takeMid=Invoke-PoseRender (New-ScaleClipMesh 100 49)
+    Assert 'Animation visible at 50% succeeds with two frame evaluations and no fallback' ($takeMid.Frame.HasVisibleGeometry -and $takeMid.Evals -eq 2 -and [Math]::Abs($takeMid.Pose.FrameFraction-0.5) -lt 1e-12 -and $takeMid.Pose.FrameAttempt -eq 1)
+    $takeFallback=Invoke-PoseRender (New-ScaleClipMesh 100 12)
+    Assert 'Blank 0/50/80 clip is caught at fallback position 7 (12.5%) after positions 4-6 fail' ($takeFallback.Frame.HasVisibleGeometry -and (Count-NonBg $takeFallback.Frame) -gt 0 -and $takeFallback.Evals -eq 7 -and [Math]::Abs($takeFallback.Pose.FrameFraction-0.125) -lt 1e-12 -and $takeFallback.Pose.FrameAttempt -eq 6 -and $takeFallback.Pose.PoseKind -eq 'clip' -and $takeFallback.Pose.ClipName -eq 'stand')
+    $takeLast=Invoke-PoseRender (New-ScaleClipMesh 100 94)
+    Assert 'Fallback order reaches 95% last and uses at most 12 unique frame evaluations' ($takeLast.Frame.HasVisibleGeometry -and $takeLast.Evals -eq 12 -and [Math]::Abs($takeLast.Pose.FrameFraction-0.95) -lt 1e-12 -and $takeLast.Pose.FrameAttempt -eq 11)
+    $shortSkip=Invoke-PoseRender (New-ScaleClipMesh 4 3)
+    Assert 'Short 4-frame clip skips all duplicate fallback indices and keeps the old blank result' ((-not $shortSkip.Frame.HasVisibleGeometry) -and (Count-NonBg $shortSkip.Frame) -eq 0 -and $shortSkip.Evals -eq 3 -and $shortSkip.Pose.PoseKind -eq 'rest')
     $helperSha=[Security.Cryptography.SHA256]::Create()
     try{foreach($name in $helpers){$after=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes(((Resolve-DqixHelper $name))))).Replace('-','');Assert "Helper unchanged during tests: $name" ($after -ceq $hashes[$name])}}finally{$helperSha.Dispose()}
     [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;Qualification='M2 fixture coverage: recipe keys, failure sentinels, bounded/cancellable work, list/grid parity, shared appearance, item states. No ROM conversion runs.'}|
