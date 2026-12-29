@@ -26,7 +26,7 @@ accepted floor is 0.90.
 | Large static model | `chara_sub/e001` | 0.99872 | 219 | 0.0324 |
 | Large static model | `chara_sub/s002` | 0.99970 | 52 | 0.0117 |
 | Large static model | `chara_sub/s003` | 0.99994 | 11 | 0.0022 |
-| Large static model | `chara_sub/s010` | 0.99993 | 12 | 0.0031 |
+| Large static model | `chara_sub/s015` | 0.99975 | 42 | 0.0142 |
 | Large static model | `chara_sub/s011` | 0.99968 | 55 | 0.0228 |
 | Map | `B01M05` | 0.99164 | 1832 | 0.1821 |
 | Map | `Z01M01` | 0.99521 | 1051 | 0.0960 |
@@ -69,6 +69,50 @@ GPU context creation and shader compile/link are substeps of the cold GPU render
 These are measured samples, not a claim that GPU is faster: GPU cold was 4.061 s slower and
 warm was 166.154 ms slower on this F02 map at the actual client size. No playback FPS sample
 was taken in this turn.
+
+## Warm static-map frame profile and resident-scene update
+
+The allowed warm-frame profile was taken on F02 at 1278×684 client size (1300×740 requested).
+The machine was busy with other agent work, so this is a **contaminated sample**, not a clean
+performance result. This profile was captured before the resident-scene guard below.
+
+| Warm-frame step | Cost |
+| --- | ---: |
+| Scene evaluation | 0.217 ms |
+| Scene build | 0 ms |
+| Scene update | 62.294 ms |
+| Texture upload | 0 ms |
+| Geometry upload | 0 ms |
+| Context creation | 0 ms |
+| Shader compile/link | 0 ms |
+| Frame setup | 0.002 ms |
+| Draw | 26.040 ms |
+| Readback | 59.604 ms |
+| Readback copy | 4.724 ms |
+| Pixel copy | 10.361 ms |
+| Bitmap conversion | 1.966 ms |
+| UI dispatch after renderer frame | 2.917 ms |
+
+The renderer-frame total was 327.755 ms; the end-to-end warm sample was 359.322 ms. The
+instrumented renderer steps sum to 165.208 ms, leaving 162.547 ms inside the renderer frame
+unaccounted by the current step timers. The 31.567 ms difference between end-to-end and panel
+frame includes scheduling and event-pump time. These times describe the pre-change busy sample
+only.
+
+The static map path now keeps its scene, GPU buffers, textures and shader resident across
+unchanged frames. Before calling the existing incremental scene update, it checks source part
+and geometry/UV/index collection identity plus the material, visibility and texture-key state;
+unchanged frames skip `UpdateScene`, and changed state continues through the existing update or
+rebuild path. This replaces a full per-vertex/per-index comparison on every warm draw with a
+per-part state check. Map evaluation is frame-zero; phase, texture, UV, material and visibility
+changes still invalidate the match. Public viewport entry points and backend routing are
+unchanged. The focused map suite passed 178 checks after this change.
+
+Fresh routed parity was rerun after the resident-scene change. The five static model and five
+map similarities in the tables above are from that run; all ten were at or above the unchanged
+0.90 floor. The runtime routing check again selected GPU for `chara_sub/e001` (596 triangles,
+6 parts, static) and software for that model during active animation. No post-change timing or
+FPS sample was taken while another agent's gate was running.
 
 ## Full gate attempt
 

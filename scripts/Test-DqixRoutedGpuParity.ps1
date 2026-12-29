@@ -1,15 +1,32 @@
 [CmdletBinding()]
 param(
     [string]$CheckpointPath = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\checkpoint\viewer-checkpoint.json',
+    [string]$ScratchRoot = 'J:\dqix-agent2-gpu-frame-profile',
     [string]$OutJson = ''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Run with powershell.exe -STA.' }
 . "$PSScriptRoot\Initialize-DqixSymbolsHelpers.ps1"
-$run = Join-Path ([IO.Path]::GetTempPath()) ('dqix-routed-parity-' + [Guid]::NewGuid().ToString('N'))
+$run = Join-Path $ScratchRoot ('routed-parity-' + [Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($run)
-$workspace = [string](Get-Content -LiteralPath $CheckpointPath -Raw -Encoding UTF8 | ConvertFrom-Json).DataWorkspace
+$sourceCheckpoint = Get-Content -LiteralPath $CheckpointPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$sourceWorkspace = [string]$sourceCheckpoint.DataWorkspace
+$workspace = Join-Path $ScratchRoot ([IO.Path]::GetFileName($sourceWorkspace))
+$checkpointCopy = Join-Path $workspace 'checkpoint\viewer-checkpoint.json'
+if (-not (Test-Path -LiteralPath $checkpointCopy -PathType Leaf)) {
+    [void][IO.Directory]::CreateDirectory($workspace)
+    $skip = @('Staging','Diagnostics','startup-cache','VIEWER_USER_DATA','VIEWER_USER_DATAstartup-cache')
+    foreach ($entry in Get-ChildItem -LiteralPath $sourceWorkspace -Force) {
+        if ($entry.PSIsContainer -and $skip -contains $entry.Name) { continue }
+        if (-not $entry.PSIsContainer -and $entry.Extension -match '^\.(nds|3ds|rom)$') { continue }
+        Copy-Item -LiteralPath $entry.FullName -Destination $workspace -Recurse
+    }
+}
+$workspaceCheckpoint = Get-Content -LiteralPath $checkpointCopy -Raw -Encoding UTF8 | ConvertFrom-Json
+$workspaceCheckpoint.DataWorkspace = $workspace
+$workspaceCheckpoint.ManifestDirectory = Join-Path $workspace ([IO.Path]::GetFileName([string]$sourceCheckpoint.ManifestDirectory))
+[IO.File]::WriteAllText($checkpointCopy,($workspaceCheckpoint | ConvertTo-Json -Depth 100),(New-Object System.Text.UTF8Encoding($false)))
 $cacheRoot = Join-Path $workspace ('VIEWER_USER_DATA\routed-parity-' + [Guid]::NewGuid().ToString('N'))
 $cacheCreated = $false
 $viewport = $null
@@ -25,7 +42,7 @@ function Compare-Frames([DqixModelFrame]$A,[DqixModelFrame]$B) {
     [pscustomobject]@{ Similarity=[Math]::Round(1.0-($different/[double]$pixels),5); DifferingPixels=$different; MeanAbsChannelDiff=[Math]::Round($sum/(3.0*$pixels),4) }
 }
 try {
-    $startup = & "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $CheckpointPath -CacheDirectory (Join-Path $run 'startup-cache') -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken $token
+    $startup = & "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $checkpointCopy -CacheDirectory (Join-Path $run 'startup-cache') -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken $token
     $library = $startup.Library
     if (-not [DqixViewerStartup]::PrivateWorkspaceFolder($cacheRoot)) { throw "Cannot establish private workspace cache permissions: $cacheRoot" }
     $cacheCreated = $true
