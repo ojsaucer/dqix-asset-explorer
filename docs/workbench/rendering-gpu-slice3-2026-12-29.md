@@ -300,3 +300,34 @@ checks. The five checks on this PC were **71%, 52%, 68%, 63%, and 48%**. Every r
 25%, so the harness refused to start a sample. No post-instrumentation FPS pair was run or
 reported. The previously accepted pre-change baseline (55.40 FPS GPU vs 59.42 FPS software)
 still does not prove current relative performance.
+
+## 8. Quiet-window batch and backend guidance
+
+The harness now polls five CPU readings about one second apart, waits 30 seconds between
+failed windows, and times out after 15 minutes. It starts the batch on the first reading below
+25%. The first accepted window here was 91%, 91%, **20%** (wait 5.4 s). GPU then software ran
+back to back, three six-second windows each, in one continuous `777_i` animation session at
+1920x1080 (client 1904x1041; model surface 1336x350). `FramePresented` callback work includes
+the renderer plus its surrounding preview/UI work; `RendererWork` is the renderer's own GPU
+pipeline or software raster timing.
+
+| Backend | Per-run FPS | FPS median (min-max; spread) | Frame median ms (min-max; spread) | Renderer work mean ms per run | Callback work mean ms per run | CPU before / during / after per run |
+| --- | --- | --- | --- | --- | --- | --- |
+| GPU | 38.27 / 43.48 / 47.43 | 43.48 (38.27-47.43; 9.16) | 20.199 / 20.325 / 17.342 (17.342-20.325; 2.983) | 4.702 / 3.276 / 2.324 (median 3.276) | 11.088 / 6.927 / 4.506 (median 6.927) | 20/73/26%, 54/56/41%, 36/37.1/42% |
+| Software | 41.10 / 28.88 / 42.75 | 41.10 (28.88-42.75; 13.87) | 18.098 / 21.802 / 18.736 (18.098-21.802; 3.704) | 0.869 / 1.368 / 1.028 (median 1.028) | 7.990 / 12.683 / 8.387 (median 8.387) | 57/77.8/73%, 80/89.5/82%, 77/74/90% |
+
+This batch is **not a clean FPS comparison**. Although it began at 20% CPU, load was already
+73% during the first GPU sample and every later sample began above 25%; the final runs reached
+90%. The medians describe these observed samples only. They do not establish that GPU matches
+or beats software. They do show renderer-only work separately: GPU 2.324-4.702 ms versus
+software 0.869-1.368 ms per frame, while callback work varied substantially with system load.
+
+Measured recommendation: use the GPU backend for maps and large complex static previews, and
+software for animation playback, while leaving the shipping default and environment flag
+unchanged. The map benchmark's large cases were 201-205 FPS GPU versus 13-15 FPS software
+(small map 323 versus 102); the large complex 877x195 static preview was 350.41 versus 82.51
+FPS. The static rule is scoped to large complex previews because the simple static model was
+281.32 software versus 259.86 GPU, and the equipment model was 1234.45 versus 360.28. For
+animation, the previously accepted 1920x1080 baseline measured 55.40 GPU versus 59.42 software,
+and this CPU-contended batch cannot overturn that direction. GPU playback therefore remains
+unproven as equal and should not be preferred for animation based on current evidence.
