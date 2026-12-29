@@ -7454,6 +7454,10 @@ public sealed class DqixGpuViewport : IDisposable
     sealed class BuildPart
     {
         public DqixModelPart Part;
+        public List<Point3D> SourcePositions;
+        public List<Vector3D> SourceNormals;
+        public List<System.Windows.Point> SourceUV;
+        public List<int> SourceIndices;
         public DqixModelTexture Texture;
         public bool Flat, Missing, AnyAlpha, PartialAlpha, ZeroAlpha, Evidence;
         public float R, G, B;
@@ -7480,8 +7484,22 @@ public sealed class DqixGpuViewport : IDisposable
     {
         triangles = 0;
         if (mesh == null || mesh.Parts == null || mesh.Parts.Count == 0 || target == null) return false;
+        LastContextCreateMilliseconds = 0.0;
+        LastShaderCompileLinkMilliseconds = 0.0;
+        LastSceneBuildMilliseconds = 0.0;
+        LastSceneUpdateMilliseconds = 0.0;
+        LastTextureUploadMilliseconds = 0.0;
+        LastGeometryUploadMilliseconds = 0.0;
+        LastFrameSetupMilliseconds = 0.0;
+        LastDrawMilliseconds = 0.0;
+        LastReadbackMilliseconds = 0.0;
+        LastReadbackCopyMilliseconds = 0.0;
+        LastGpuPixelCopyMilliseconds = 0.0;
         fallbackReason = "";
         if (!EnsureBackend()) return false;
+        bool staticPartsOnly = forceSceneUpdate;
+        if (staticPartsOnly && (scene == null || !ReferenceEquals(sceneMesh, mesh) || StaticSceneMatches(mesh, resolve)))
+            forceSceneUpdate = false;
         // Meshes with BTA0/BMA0/BTP0 tracks: the preview has already evaluated this frame's
         // material/UV/pattern state (DqixModelSkin.ApplyMaterialAnimation) before calling the
         // renderer. The bridge updates only the changed material, UV and texture state in place
@@ -7494,7 +7512,9 @@ public sealed class DqixGpuViewport : IDisposable
         // rest shape look visible on GPU, so ApplyBlankRestFallbacks never ran. Build a
         // non-skinned rest scene from the same raw positions instead; active clips and the
         // first-clip fallback still use the skinned GPU scene.
-        bool restDraw = clipIndex < 0 && double.IsNaN(RestFallbackClipTime);
+        // Static map parts are non-skinned and frame 0 is the fixed evaluated state. They use
+        // the resident static scene path and must not hash every rest position on every redraw.
+        bool restDraw = !staticPartsOnly && clipIndex < 0 && double.IsNaN(RestFallbackClipTime);
         if (!EnsureScene(mesh, resolve, restDraw)) return false;
         if (materialAnimated)
         {
@@ -7774,6 +7794,10 @@ public sealed class DqixGpuViewport : IDisposable
             if (part == null || part.Positions == null || part.Indices == null || part.Indices.Count < 3) continue;
             var info = new BuildPart();
             info.Part = part;
+            info.SourcePositions = part.Positions;
+            info.SourceNormals = part.Normals;
+            info.SourceUV = part.UV;
+            info.SourceIndices = part.Indices;
             if (part.HasFlatColor)
             {
                 info.Flat = true;
@@ -8063,6 +8087,47 @@ public sealed class DqixGpuViewport : IDisposable
             m.PolygonAttr = part.NativePolygonAttr; m.TextureParameters = part.NativeTextureParameters;
             m.TextureMask = part.NativeTextureMask;
             m.PaletteName = part.NativePaletteName ?? ""; m.PaletteBase = part.NativePaletteBase;
+        }
+        return true;
+    }
+
+    bool StaticSceneMatches(DqixModelMesh mesh, Func<DqixModelPart, DqixModelTexture> resolve)
+    {
+        // Map previews evaluate frame zero and keep their geometry collections resident. A new
+        // geometry, UV or index collection means the source changed; scalar material/visibility
+        // and texture-key checks below catch the state that map phase selection can change.
+        // Avoid walking every vertex just to prove the unchanged static scene still matches.
+        if (scene == null || !ReferenceEquals(sceneMesh, mesh) || mesh == null || mesh.Parts == null
+            || mesh.Parts.Count != partSources.Count || scene.Parts.Count != partSources.Count || partInfos.Count != partSources.Count) return false;
+        for (int i = 0; i < partSources.Count; i++)
+        {
+            DqixModelPart part = mesh.Parts[i];
+            DqixModelPart uploaded = partSources[i];
+            BuildPart info = partInfos[i];
+            Dqix.Rendering.RenderPart rp = scene.Parts[i];
+            if (part == null || !ReferenceEquals(part, uploaded) || info == null || rp == null || rp.Vertices == null || rp.Indices == null
+                || part.Positions == null || part.Indices == null || !ReferenceEquals(part.Positions, info.SourcePositions)
+                || !ReferenceEquals(part.Normals, info.SourceNormals) || !ReferenceEquals(part.UV, info.SourceUV)
+                || !ReferenceEquals(part.Indices, info.SourceIndices) || part.Positions.Count != rp.Vertices.Length
+                || part.Indices.Count != rp.Indices.Length || rp.Material < 0 || rp.Material >= scene.Materials.Count
+                || info.Flat != part.HasFlatColor || (info.Flat && (info.R != part.FlatR / 255f || info.G != part.FlatG / 255f || info.B != part.FlatB / 255f))
+                || !String.Equals(info.TextureKey, TextureKeyForPart(part), StringComparison.Ordinal)
+                || rp.Visible != !part.HiddenByNodeVisibility || rp.DoubleSided != part.DoubleSided
+                || Math.Abs(rp.NativeOpacity - Math.Max(0, Math.Min(31, part.NativeAlpha)) / 31f) > 1e-6f) return false;
+            Dqix.Rendering.RenderMaterial material = scene.Materials[rp.Material];
+            Dqix.Rendering.RenderAlphaMode alphaMode;
+            int intrinsicMode, nativeAlpha;
+            bool applyNativeOpacity;
+            string disposition;
+            float r, g, b, a;
+            ClassifyPreview(info, part, out alphaMode, out intrinsicMode, out applyNativeOpacity, out nativeAlpha, out disposition, out r, out g, out b, out a);
+            if (material.Texture != info.TextureId || material.AlphaMode != alphaMode || material.DoubleSided != part.DoubleSided
+                || material.ApplyMaterial != part.ApplyMaterial || material.MaterialR != part.MaterialR || material.MaterialG != part.MaterialG || material.MaterialB != part.MaterialB
+                || material.ApplyAmbient != part.ApplyAmbient || material.AmbientR != part.AmbientR || material.AmbientG != part.AmbientG || material.AmbientB != part.AmbientB
+                || material.EmissionR != part.EmissionR || material.EmissionG != part.EmissionG || material.EmissionB != part.EmissionB
+                || material.SpecularR != part.SpecularR || material.SpecularG != part.SpecularG || material.SpecularB != part.SpecularB
+                || material.NativeAlpha != nativeAlpha || material.ApplyNativeOpacity != applyNativeOpacity
+                || material.Disposition != disposition || material.DiffuseColor != new System.Numerics.Vector4(r, g, b, a)) return false;
         }
         return true;
     }

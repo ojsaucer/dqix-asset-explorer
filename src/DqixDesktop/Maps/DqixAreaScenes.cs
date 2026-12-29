@@ -3033,6 +3033,9 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     public int SceneLoadCount { get; private set; }
     public int RenderCount { get; private set; }
     public double LastRenderFrameMilliseconds { get; private set; }
+    public double LastSceneEvaluationMilliseconds { get; private set; }
+    public double LastBitmapConversionMilliseconds { get; private set; }
+    public double LastUiDispatchMilliseconds { get; private set; }
     public string LastRenderBackendStatus { get { return renderBackendStatus; } }
     public string LastLoadSource { get; private set; }
     public DqixAreaScenes.PlacementInfo SelectedPlacement { get; private set; }
@@ -3846,6 +3849,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
             System.Diagnostics.Stopwatch renderClock = System.Diagnostics.Stopwatch.StartNew();
             Bitmap bitmap = null; string failure = null; int triangles = 0, parts = 0, untextured = 0;
             double gpuContextMs = 0.0, gpuShaderMs = 0.0;
+            double sceneEvaluationMs = 0.0, bitmapConversionMs = 0.0;
             string frameBackendStatus = "";
             try
             {
@@ -3853,7 +3857,9 @@ public sealed class DqixMapViewPanel : Forms.UserControl
                 DqixModelFrame frame = new DqixModelFrame(width, height, 28, 32, 42);
                 lock (source)
                 {
+                    System.Diagnostics.Stopwatch evaluationWatch = System.Diagnostics.Stopwatch.StartNew();
                     List<DqixModelPart> evaluated = source.Evaluate(phase, 0);
+                    evaluationWatch.Stop(); sceneEvaluationMs = evaluationWatch.Elapsed.TotalMilliseconds;
                     parts = evaluated.Count; untextured = source.UntexturedParts;
                     AddSelectionOverlay(raster, source, placement, missing, view);
                     bool gpuDrawn = false;
@@ -3889,13 +3895,16 @@ public sealed class DqixMapViewPanel : Forms.UserControl
                         triangles = DqixModelRasterizer.Render(frame, view, evaluated, delegate(DqixModelPart part) { return source.Texture(part); }, raster, token);
                     frameBackendStatus = (gpuDrawn ? "GPU drew; " : "software drew; ") + drawnReason;
                 }
+                System.Diagnostics.Stopwatch bitmapWatch = System.Diagnostics.Stopwatch.StartNew();
                 bitmap = ToBitmap(frame);
+                bitmapWatch.Stop(); bitmapConversionMs = bitmapWatch.Elapsed.TotalMilliseconds;
                 renderClock.Stop();
             }
             catch (OperationCanceledException) { }
             catch (Exception error) { failure = error.Message; }
             Bitmap drawn = bitmap; string renderFailure = failure; int tri = triangles, pc = parts, un = untextured;
             double frameElapsedMs = renderClock.Elapsed.TotalMilliseconds;
+            long postStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
             if (requestGpu) frameBackendStatus += "; context " + gpuContextMs.ToString("0.###", CultureInfo.InvariantCulture) + " ms; shader " + gpuShaderMs.ToString("0.###", CultureInfo.InvariantCulture) + " ms";
             Post(delegate
             {
@@ -3911,6 +3920,9 @@ public sealed class DqixMapViewPanel : Forms.UserControl
                 PartCount = pc; TriangleCount = tri; RenderCount++;
                 renderSummary = pc + " parts, " + tri + " triangles, " + un + " untextured.";
                 LastRenderFrameMilliseconds = frameElapsedMs;
+                LastSceneEvaluationMilliseconds = sceneEvaluationMs;
+                LastBitmapConversionMilliseconds = bitmapConversionMs;
+                LastUiDispatchMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - postStartTicks) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 System.Diagnostics.Trace.WriteLine("DQIX map preview renderer: " + renderBackendStatus);
                 UpdateStatus();
                 cts.Dispose();
