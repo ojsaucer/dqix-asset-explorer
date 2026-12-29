@@ -217,7 +217,24 @@ The preset records the named character and selected appearance/equipment IDs; it
 
 ### Character creation data boundary
 
-USA-targeted Overlay 9 code identifies the creation-state fields as gender, body, hair, hair colour, face, eyes and skin (`func_ov009_02188ee8`, USA `0x02188ee8`; `CharacterCreationUI.h` state fields). The handler stores face and hair through the lookup results of `func_ov009_02188b14`, at appearance model slots 2 and 3; its choice-table contents are not decoded. The USA character builder's `GetBodySize` indexes `data_020e6d98` and stores two dimensions for generated characters (`func_0201099c`, USA `0x0201099c`). That is evidence of a body-size lookup, but it is not a decoded mapping from those choices to a player archive model. `bin/charapreset.bin` is present in the USA data and has 30 script instructions; its opcode meanings and choice rows remain unresolved, so it does not close the model mapping.
+USA-targeted Overlay 9 code identifies gender, body, hair, hair colour, face, eyes and skin as creation-state fields. Its body choice table is at virtual address `0x0218AA70` in USA Overlay 9 (load address `0x021842A0`, ROM offset `0x0218AC98`, table ROM offset `0x02191468`). The table has ten rows, each two signed 16-bit fields: width and height. The USA ROM regression reads and checks the table bytes directly.
+
+| Gender selector | Choice index | Width (s16) | Height (s16) |
+| ---: | ---: | ---: | ---: |
+| 0 | 0 | 3340 | 4879 |
+| 0 | 1 | 6679 | 6938 |
+| 0 | 2 | 8734 | 9253 |
+| 0 | 3 | 8739 | 4890 |
+| 0 | 4 | 3855 | 4112 |
+| 1 | 0 | 4625 | 4883 |
+| 1 | 1 | 4883 | 5395 |
+| 1 | 2 | 7963 | 6429 |
+| 1 | 3 | 7193 | 8991 |
+| 1 | 4 | 8996 | 8481 |
+
+The Overlay 9 editor stores the gender selector in `cc+0xDA3` and the per-gender body choice in `cc+0xDA4+g`; the choice index ranges 0–4. When an existing character is loaded into the editor, the initializer reads its signed width/height at `character+0x488+0x18/+0x1A`, compares each of the five rows for that gender using `abs(rowWidth-width)+abs(rowHeight-height)`, and saves the closest row index. Face and hair selectors are stored at `cc+0xDA6+g` and `cc+0xDAC+g`; their model IDs are converted through the lookup function `func_ov009_02188b14` to appearance model slots 2 and 3. The source table for those face/hair maps was not separately decoded.
+
+This table proves the two gender selectors and five size choices per selector. It does not map either selector or size choice to `chara_pc` or `chara_pd`; those prefixes remain field/walking versus standing/equipment rig forms. The separate `GetBodySize` reference to `data_020e6d98` concerns generated-character dimensions and is not the Overlay 9 choice table above. `bin/charapreset.bin` is present in the USA data (13,072 bytes, SHA-256 `401b398049a27a14b20a20b12a8f466f2e030bfd0b0b4b6fdef8b4d975ae67ee`), but its 30 opcodes are not interpreted as a rig mapping.
 
 Static result: gender/body/face/hair are creation inputs, and a body-size lookup exists, but the USA choice-table rows and their mapping to the two model-set prefixes are unproven. `chara_pc` and `chara_pd` remain rig-use contexts; mapping either to one of the game's body or gender choices remains **Unknown**. No missing field is inferred from Erinn's preset gender value.
 
@@ -231,5 +248,9 @@ Static result: gender/body/face/hair are creation inputs, and a body-size lookup
 | [dqix-enhanced](https://github.com/sackchief/dqix-enhanced) | Checked its presets/equipment documentation and code tree. | It contains UI presets and cheats, not the original character part loader or bone mapping. |
 
 The USA load loop's numeric task order is `[0,19,20,21,22,23,25,27,28,29]`; the static draw locals name several of those objects, but the prior reconciliation records name/path conflicts. The USA `wpnpos.bin` is 832 bytes and has 12 weapon-kind entries with two placements each; the seven name-resolved slots are `head`, `waist`, `chest`, `arm1L`, `arm1R`, `leg1L`, and `leg1R`. This path is weapon placement only. It does not supply shield or helmet rows.
+
+### Emulator trace feasibility
+
+Read-only inventory found melonDS 1.1 at `C:\Users\johnn\Desktop\melonDS-1.1-windows-x86_64\melonDS.exe` and two DeSmuME DQIX state-slot files (`.ds1`, 2,564,798 bytes; `.ds2`, 2,636,828 bytes). No DeSmuME executable was found in the checked install locations. The upstream melonDS 1.1 source has no Lua scripting interface; its Qt frontend CLI accepts ROM, boot and fullscreen options, and the tree contains GDB-stub code but no integrated scripted memory-hook interface for this installed frontend. ROM/state compatibility was not tested. No emulator was launched because the available setup does not provide the required no-window scripted trace path.
 
 **Still unproven in original USA code:** for the shield, `func_ov017_0218eafc`/the corresponding load-to-draw path does not yet join `p_s009.nsbmd` (runtime object 29) to a named parent bone. The recompilation's `weaponL` offset is not that join; `func_ov017_021917f0` plus `wpnpos.bin` resolves weapon placements only. For headgear, the same Overlay 17 parent-bone join from headgear model/object 27 to `head` is missing. The Overlay 9 numeric `EquipmentMapping` at `0x0218AAC8` has seven key/destination pairs but no semantic slot names. The runtime evidence needed for promotion is a hash-bound base model and equipment load, the exact parent Object3D/model context, the named bone lookup and attachment call, and one repeated change of only that item recording the resolved matrix. No emulator run was started: the repository has an old trace, but no deterministic scripted save state and no no-interaction trace harness for this case. Such a capture would need a prepared save state, a scripted emulator compatible with the existing hooks, and scripted item-state changes; it must not depend on manual play or Jay's screen.

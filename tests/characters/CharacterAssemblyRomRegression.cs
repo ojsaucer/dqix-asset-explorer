@@ -68,6 +68,31 @@ public static class CharacterAssemblyRomRegression
         }
     }
 
+    static void VerifyBodySizeRows(byte[] rom)
+    {
+        const uint overlayTableAddress = 0x0218AA70;
+        Need(rom != null && rom.Length >= 0x60, "ROM is too short for the USA overlay table.");
+        uint overlayTableOffset = BitConverter.ToUInt32(rom, 0x50);
+        Need(overlayTableOffset <= rom.Length - 10 * 32, "USA overlay table does not contain overlay 9.");
+        int entry = checked((int)overlayTableOffset) + 9 * 32;
+        uint overlayId = BitConverter.ToUInt32(rom, entry);
+        uint overlayRam = BitConverter.ToUInt32(rom, entry + 4);
+        uint overlaySize = BitConverter.ToUInt32(rom, entry + 8);
+        uint overlayFile = BitConverter.ToUInt32(rom, entry + 16);
+        Need(overlayId == 9 && overlayRam == 0x021842A0 && overlaySize == 0x6AC0,
+            "USA overlay 9 identity or load range differs from the recorded build.");
+        Need(overlayTableAddress >= overlayRam && overlayTableAddress + 40 <= overlayRam + overlaySize,
+            "USA overlay 9 body-size table falls outside the overlay load range.");
+        long tableFile = (long)overlayFile + overlayTableAddress - overlayRam;
+        Need(tableFile >= 0 && tableFile <= rom.Length - 40, "USA overlay 9 body-size bytes fall outside the ROM.");
+        short[] values = new short[20];
+        for (int i = 0; i < values.Length; i++) values[i] = BitConverter.ToInt16(rom, checked((int)tableFile) + i * 2);
+        short[] expected = new short[] { 3340, 4879, 6679, 6938, 8734, 9253, 8739, 4890, 3855, 4112,
+            4625, 4883, 4883, 5395, 7963, 6429, 7193, 8991, 8996, 8481 };
+        for (int i = 0; i < expected.Length; i++)
+            Need(values[i] == expected[i], "USA overlay 9 body-size table row " + (i / 2) + " field " + (i % 2) + " differs.");
+    }
+
     static Dictionary<string, DqixGpcVerifier.Member> MemberMap(DqixGpcVerifier.Archive archive, string label)
     {
         Dictionary<string, DqixGpcVerifier.Member> map = new Dictionary<string, DqixGpcVerifier.Member>(StringComparer.OrdinalIgnoreCase);
@@ -170,6 +195,7 @@ public static class CharacterAssemblyRomRegression
     {
         Need(File.Exists(romPath), "USA ROM not found: " + romPath);
         Need(String.Equals(HashFile(romPath), RomSha, StringComparison.OrdinalIgnoreCase), "USA ROM SHA-256 differs from the required YDQE image.");
+        VerifyBodySizeRows(File.ReadAllBytes(romPath));
 
         byte[] pdBytes = ReadFat(romPath, 6450), pcBytes = ReadFat(romPath, 6449), mpBytes = ReadFat(romPath, 6448), accessoryBytes = ReadFat(romPath, 6477), presetBytes = ReadFat(romPath, 1493);
         Need(String.Equals(Hash(pdBytes), PdSha, StringComparison.OrdinalIgnoreCase), "chara_pd.gp2 SHA-256 mismatch.");
@@ -300,6 +326,6 @@ public static class CharacterAssemblyRomRegression
         return "PASS: ROM YDQE " + RomSha + "; decoded chara_pd=" + pdArchive.Members.Count +
             " chara_pc=" + pcArchive.Members.Count + " chara_mp=" + mpArchive.Members.Count +
             "; configurations=" + decodedSamples + " across rigForms=" + rigForms.Count +
-            "; decoded pd stand/stand_cm and pc stand/run/walk/attack/reaction/item/magic/ladder/treasure/start package names; verified USA attack1a BCFG/BCA0 viewer clip, Hero-role mp0200 motion-pack members and named Erinn preset row/parts across both rig archives; strength ring resolves c000 with no p_c000/d_c000 model.";
+            "; decoded USA overlay9 body-size table 5 rows per gender selector; decoded pd stand/stand_cm and pc stand/run/walk/attack/reaction/item/magic/ladder/treasure/start package names; verified USA attack1a BCFG/BCA0 viewer clip, Hero-role mp0200 motion-pack members and named Erinn preset row/parts across both rig archives; strength ring resolves c000 with no p_c000/d_c000 model.";
     }
 }
