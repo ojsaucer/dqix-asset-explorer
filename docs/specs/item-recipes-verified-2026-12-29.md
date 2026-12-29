@@ -18,6 +18,10 @@ Follow-up regression checks: `tests/tables/itemsrecipes/Invoke-DqixSemanticActio
 (22 checks, semantic `Actions0/1`) and `tests/tables/itemprices/Invoke-DqixItemPrices.ps1` (18 proof
 rows, sell/buy formula). The shop handler and method-2 scenario tag evidence is documented in §9
 with decoded hashes/addresses and scan counts; no ROM-derived data file was added.
+This follow-up (accepted base `2cfac21`) adds USA handler proofs for shop stock loading/buying,
+shop value 1, header meta tags 0x65/0x64/0x66, and alchemy chance/failure/recipe-book gate in
+§9–§10. The index gains additive `shop_stock` and `alchemy_behavior` objects and additive `counts`
+keys only; no existing key, field name or type changed.
 Machine-readable index: `data/items-recipes/item-recipes-index.json` (numeric IDs and verified
 fields only; item names, plurals, descriptions and book text stay in the ROM and are joined by ID at
 run time). The index is deterministic; the test verifies it byte-for-byte after normalising line
@@ -260,12 +264,12 @@ of 20 values. Identical layout to `docs/specs/alchemy-table.md`; re-asserted in 
 | 2, 3 | ingredient 1 id / count | Verified | non-empty id joins itemname; count ≥1; all 470 have ingredient 1; 4 rows have 1 ingredient total, 135 have 2, 331 have 3 |
 | 4, 5 | ingredient 2 id / count | Verified | 0 = unused (4 rows); empty slots always trailing |
 | 6, 7 | ingredient 3 id / count | Verified | 0 = unused (139 rows) |
-| 8 | unknown small value | Unknown | 0 on 448 rows; 1..7 on the 22 alchemiracle upgrade rows only; meaning not established |
-| 9 | success rate percent | Verified | 100 ×448, 10 ×17, 20 ×5 |
-| 10 | unknown | Unknown | 100 ×448, 40 ×12, 50 ×10 |
-| 11 | unknown | Unknown | 0 ×448, 300 ×22 |
-| 12 | unknown | Unknown | 0 ×448, 999 ×17, 700 ×5 |
-| 13 | unknown flag | Unknown | 0 ×131, 1 ×339 |
+| 8 | chance stat case | Verified | 0 ×448 = fixed 100%; 1..7 ×22 on alchemiracle upgrade rows, selecting the protagonist stat read by `func_ov006_02153f24` (1 strength, 2 agility, 3 resilience, 4 deftness, 5 charm, 6 magical mending, 7 magical might; 8 max HP, 9 max MP also handled); counts 4, 3, 4, 3, 2, 3, 3; cases 8/9 unused |
+| 9 | minimum chance percent (`minChance`) | Verified | 100 ×448, 10 ×17, 20 ×5; lower chance bound, not a fixed rate on the 22 upgrade rows |
+| 10 | maximum chance percent (`maxChance`) | Verified | 100 ×448, 40 ×12, 50 ×10; upper chance bound |
+| 11 | stat value at minimum chance (`statAtMin`) | Verified | 0 ×448, 300 ×22; at or below this stat the chance is field 9 |
+| 12 | stat value at maximum chance (`statAtMax`) | Verified | 0 ×448, 999 ×17, 700 ×5; at or above this stat the chance is field 10 |
+| 13 | unknown flag | Unknown | 0 ×131, 1 ×339; copied to struct `+0x10` bit20 but no verified alchemy handler reads it; needs consumer evidence |
 | 14 | result category | Verified | matches itemsort category on 470/470 rows (categories counts: weapons 185, body 70, head 51, tools/items 31, shields 30, accessories 30, gloves 25, footwear 25, legwear 23) |
 | 15 | result subtype | Verified (stored) | matches itemsort subtype on 469/470; mismatch #285 leather kilt id 16095: recipe subtype 16, itemsort subtype 17 |
 | 16 | alchemiracle follow-up recipe | Verified | set on 22 base rows; each points to the upgrade recipe; all 22 links reciprocal with field 17 |
@@ -273,11 +277,21 @@ of 20 values. Identical layout to `docs/specs/alchemy-table.md`; re-asserted in 
 | 18 | rank by type | Candidate | 470 distinct values in 1..471 (337 absent); value layout verified, display-order meaning Candidate |
 | 19 | rank by name | Verified | 470 distinct values in 1..471 (233 absent); sorting by field 19 gives the same result order as itemsort value 2 (alphabetical rank) on 470/470 |
 
-Alchemiracle pairs (22 upgrades, 44 link values): 10% success ×17, 20% ×5; categories of the 22
-upgrade rows: weapons 12, body 3, gloves 2, footwear 2, shields 1, head 1, legwear 1. Examples:
-#17 supernova sword → #18 hypernova sword (fallback 17, 10%); #34 split-pot poker → #35 red-hot
-poker (10%); #329 wonder helm → #330 heavenly helm (10%); #408 sentient sandals (20%).
-The 143 recipes not taught by any book are distinct from the 327 taught (below).
+Index compatibility: existing recipe keys are unchanged; `success` (field 9) means minimum success
+chance, and raw keys `unknown.v8`..`unknown.v13` stay in place though v8/v10/v11/v12 are now
+Verified as chance stat, maximum chance, statAtMin and statAtMax; only v13 remains Unknown.
+
+Alchemiracle pairs (22 base rows point via field 16 to 22 variant rows that point back via field
+17): base rows store chance stat 0 and 100/100 min/max; variant rows store min 10 (×17) or 20
+(×5), max 40 (×12) or 50 (×10), statAtMin 300 (×22), statAtMax 999 (×17) or 700 (×5), and chance
+stat 1..7. Variant rows have the same ingredient ids/counts as their base row and a distinct result;
+categories of the 22 upgrade rows: weapons 12, body 3, gloves 2, footwear 2, shields 1, head 1,
+legwear 1. Examples: #17 supernova sword → #18 hypernova sword (fallback 17, min 10%);
+#34 split-pot poker → #35 red-hot poker (min 10%); #329 wonder helm → #330 heavenly helm (min 10%);
+#408 sentient sandals (min 20%). None of the 44 pair rows is taught by any recipe book; the
+learning source for the 22 base rows is Unknown (see §10). The 143 recipes not taught by any book
+are distinct from the 327 taught (below). Chance formula, roll, failure result and recipe gate are
+proven in §10.
 
 ### 8. Recipe books — `data/data/scenario/htana{C,D,H,M,R,S,X}.gp2`, English members
 
@@ -308,13 +322,13 @@ Tagged table; header `[40 records, pool 3744, pool size 27, strings 2]`; pool ho
 | Value | Field | Class | Measurement |
 |---:|---|---|---|
 | 0 | shop number | Verified | 37 values: 0..30 and 32..37 (31 absent); record order is not sorted: [32, 0, 1, 36, 2, 3, ...]; every one of the 37 values appears in a `<SHOP=n>` talk tag in scenario GPC2 method-2 members (§ below); 31 absent from both tables |
-| 1 | unknown | Unknown | 1..5 with counts 11, 6, 11, 8, 1; meaning not established; needs consumer/schema evidence |
+| 1 | shop dialogue string-bank selector | Verified | 1..5 with counts 11, 6, 11, 8, 1; copied to RAM shop `+0x86e`, then LoadShop loads `data/bin/menu/str_s%02d.gp2` member `str_s%02d_<LG>.nat` with index `value1 - 1` (banks `str_s00`..`str_s04`) into the shop StringList at `+0xc`; see value-1 proof below |
 | 2–19 | 18 item slots | Verified | 0 = empty, trailing only; 559 non-empty slots, 107 empty; every non-empty id joins itemname and has a non-zero buy code; 330 distinct items sold; 0 unpriced, 0 sell-word-zero |
 | 20 | price rate | Verified | 100 ×35, 500 ×2; 500% shops are numbers 12 (12 items) and 34 (6 items); copied from record +0x28 to RAM shop +0x86c by `LoadShop_ov003_02174a80` and consumed by `GetShopItemPrice_ov003_02175898` |
-| 21 | shop kind | Corroborated | 0 weapons-only (8 shops, all category 0); 1 armour-only (10 shops, categories 1–6); 2 tools/accessories (10, categories 7–8); 3 mixed (6); 4 weapons+armour (2); 5 mixed incl. tools (1); partitions Verified by test, meaning from wiki/consumer branch not read |
+| 21 | shop kind | Unknown (partitions Corroborated) | copied from record `+0x2a` to RAM shop `+0x870`; empirical partitions: 0 weapons-only (8 shops, category 0), 1 armour-only (10, categories 1–6), 2 tools/accessories (10, categories 7–8), 3 mixed (6), 4 weapons+armour (2), 5 mixed incl. tools (1); no USA consumer read of state `+0x870` was found, so runtime semantics stay Unknown and need a consumer or runtime trace |
 | effective ask price = `floor(rate × buyPrice / 100)` | Verified | `GetShopItemPrice_ov003_02175898`: rate × buy then unsigned divide by 100; 100% = buy; 500% = 5 × buy; Dourbridge public list matches 12/12 rows (herb 8→40, magic water 500→2,500, bow tie 1,600→8,000); see handler proof below |
 | sell payout = raw `+0x06` × quantity, capped at 9,999,999 gold | Verified | `func_ov003_02175d78` reads raw `ldrh r3,[r5,#0x1a]`, multiplies quantity, caps `0x98967f` minus gold; never reads shop+0x86c; rate does not scale payouts |
-| header meta 0x65[0], 0x64[20], 0x66[37] | Unknown | meanings not established; needs table-format/schema evidence |
+| header meta 0x65[0], 0x64[20], 0x66[37] | Verified | script opcodes: 0x65 = timestamp string offset 0 `2009/03/11 20:20:41`; 0x64 = date string offset 20 `090311`; 0x66 = int record capacity 37; see meta-tag proof below |
 
 **USA shop handler decode (read-only BLZ + ARM disassembly).** Stored `arm9.bin` SHA-256
 `c7e619bd6a3a59cc89d3f3a785ffb05aa78b67119cd8396868584fbcb0e2acae` decodes to 1,000,984 B
@@ -358,6 +372,70 @@ shop list prints 2,600). Thonky's Stornway Armour Shop table lists 17 of 18 ROM 
 Wayfarer's clothes) and is a partial list, not a price counterexample. Public Stornway post-game
 lists give shop 37's 12 items and shop 35's 18 items at ROM 100% prices; public guides give shop
 33's 18 items and shop 19's 12 items at ROM 100% prices.
+
+**Shop stock build and record → item-slot join (Verified).**
+
+- `func_020725d8` linearly searches the 0x2c-stride shop-record array (capacity from tag 0x66 = 37)
+  for the first signed short equal to the shop number returned by `func_0206f7f4(GetFacilityTags_0206f504(), 0)`.
+  `LoadShop_ov003_02174a80` copies record `+0x04..+0x27` (18 signed shorts) to RAM `+0x848[0..17]`,
+  maps slots `<= 0` to `-1`, zeroes `+0x836[0..17]`, and counts non-empty slots into `+0x835`.
+  It sets `+0x834 = 0x63` (99), copies value 1 (`+0x02`) to `+0x86e`, rate (`+0x28`) to `+0x86c`,
+  and kind (`+0x2a`) to `+0x870`.
+- `021767ec` draws 6 rows per page from `+0x848[page*6 + row]` and `+0x835`; `021786bc` computes
+  page count `(count + 5) / 6`; `02178548` selects a slot from `+0x848`. No handler writes `+0x848`
+  again after LoadShop; `+0x836` is zeroed but never read or written elsewhere. Buy confirm
+  `func_ov003_02178910` lines 589–659 reads chosen quantity `state+0x103c` (1..99), checks the 99
+  bag/stack cap and gold, charges via `02175924` and adds the item via `02175cb0`; nothing decrements
+  a slot count. Sell uses the bag path `0217599c` and is independent of stock.
+- Therefore each non-empty slot is an **unlimited** item for sale; there is no per-slot quantity
+  field, stock is not depleted by purchases, and the purchase amount cap is 99 per transaction.
+  The **559 slots** are 559 non-empty shop-item entries (666 = 37 shops × 18 slots, 107 trailing
+  empty slots). They cover 330 distinct items: 208 items are sold by exactly one shop, 122 by 2+
+  shops, and no item repeats inside one shop. Multiplicity (shops selling the item → number of items):
+
+| Shops selling item | 1 | 2 | 3 | 4 | 8 | 9 | 10 | 11 | 13 | 14 | 15 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Items | 208 | 89 | 22 | 3 | 1 | 1 | 1 | 1 | 1 | 1 | 2 |
+
+  Widest distribution: items 22000 and 22019 in 15 shops; 22004 in 14; 22018 in 13; 22007 in 11;
+  22015 in 10; 22257 in 9; 22010 in 8. Two pairs have identical full stock lists: shops **1 and 36**
+  (18 items each) and shops **26 and 29** (12 items each); no other pair is identical.
+- **Story/chapter and time-of-day variants:** no handler mutates a shop record or the copied slot
+  list. Story or time changes select a different `<SHOP=n>` tag/shop number whose record is fixed.
+  Shop 1's tags live in `C01C0/C01D0/C01E0` cell 021; shop 36's tags live in `C01C0/G0..Q0` cell 022
+  (`C01C0/022_en` says "Only in the evenings"), and `C01Q0` adds post-game shops 35 (cell 023) and
+  37 (cell 136). Shops 26 (`M12K0..Q0` cell 020) and 29 (`M13L0..Q0` cell 009) have equal lists in
+  different towns. So stock cannot change by chapter within one shop number; story/time variants are
+  separate records (which may hold equal or different lists). Which story flags activate each
+  package/cell was not traced; that trigger schedule is Unknown.
+
+**Value 1 proof (Verified).** `LoadShop` formats two strings with `value1 - 1`: overlay-3 bytes at
+`0x02180b10` = `data/bin/menu/str_s%02d.gp2` and at `0x02180b2c` = `str_s%02d_<LG>.nat`, then calls
+StringList `LoadFromFileEXT` into the shop's StringList at `+0xc`. `func_ov003_021760cc` reads that
+same StringList (`arg0->unknown_c_`) for shop dialogue. Files `str_s00.gp2`..`str_s04.gp2` exist
+(5 banks, values 1..5 map to `s00`..`s04`). **Proved: value 1 selects the shop dialogue string bank.**
+
+**Header meta tags proof (Verified).** `shopdata1.bin` header is `[40 instructions, pool offset
+3744, pool size 27, strings 2]`; pool bytes are `"2009/03/11 20:20:41\0"` and `"090311\0"`. The
+instruction list starts with opcodes 0x65, 0x64, 0x66 (tag descriptor bytes pack two type bits per
+param: type 0 = string pool offset, type 1 = int):
+
+- **0x65** = one string param offset 0 → `2009/03/11 20:20:41`; handler `func_02072364` returns 1
+  and ignores the arg (metadata table name at `02072620` includes `Timestamp`); **Proved: build
+  timestamp metadata, no runtime effect.**
+- **0x64** = one string param offset 20 → `090311`; handler `func_0207235c` returns 1 and ignores
+  the arg (`02072618` includes `Date`); **Proved: date metadata, no runtime effect.**
+- **0x66** = one int param 37; handler `func_0207236c` calls `func_020724f4(table, allocator, 37)`,
+  allocates 37 records × 0x2c bytes and initializes each first short to `-1`; subsequent script
+  parser `func_02072560` fills them from the 37 tag-0x67 records (22 int params each; defaults
+  rate 100 / kind 0 if omitted, slot `-1` for absent/`<=0`), and `func_020725d8` searches those 37.
+  **Proved: shop record capacity/count = 37.**
+
+**Residual shop one-liners.** Shop record value 1: **Proved** (dialogue string-bank selector,
+`str_s%02d.gp2` index `value1-1`). Header meta 0x65: **Proved** (timestamp metadata). Header meta
+0x64: **Proved** (date metadata). Header meta 0x66: **Proved** (record capacity 37). Shop kind
+`+0x2a`: **Unknown** — copied to RAM `+0x870` but no consumer read was found; empirical category
+partitions are Verified only as correlations; needs a consumer branch or runtime trace.
 
 **Method-2 scenario talk files and shop-number location bindings.**
 `scripts/Export-DqixScriptStrings.ps1` decoded the scenario/event talk sources (1,570 sources =
@@ -418,8 +496,68 @@ lists match all items and prices). C02 contains Gleeba and Mirage Mahal records;
 Gleeba public shop lists. Shop 33's secret-shop dialogue (M08H0/K0/Q0, "mysterious shop") matches
 public Dourbridge Secret Shop lists. Shop 34's `S07L0/216_en` dialogue says item shop and its record
 stores 500. `H08` has one maplist9 record (Lonely Coast, Interior). Shop 31 is not a USA shop.
-Residual shop Unknowns (not location bindings): value 1, kind semantics (Corroborated only) and header
-meta tags 0x65/0x64/0x66; each needs consumer/schema evidence to promote.
+Residual shop Unknowns (not location bindings): only shop kind semantics (copied to RAM `+0x870`,
+no consumer found; partitions are Corroborated data only) and the untraced story/time trigger
+schedule for package/cell tags. Value 1 and meta tags 0x65/0x64/0x66 are now Verified (§9 proofs).
+
+---
+
+## 10. Alchemy behaviour — USA handler proof
+
+**Chance formula.** `func_ov006_02153f24` returns 100 when recipe field 8 is 0. Otherwise it reads
+the protagonist stat selected by field 8 and computes
+`var1 = (int)(((float)stat - statAtMin) * ((maxChance - minChance) / (statAtMax - statAtMin))) + minChance`
+using fields 9–12, then clamps to 0..100 and finally clamps `<= minChance` to `minChance` and
+`>= maxChance` to `maxChance`. Stat cases read protagonist `unknown_150_` (the `PartyMemberData`
+stats seen in `func_02083e28`): 1 strength, 2 agility, 3 resilience, 4 deftness, 5 charm,
+6 magical mending, 7 magical might, 8 max HP, 9 max MP. **No rank, skill, vocation, recipe count,
+alchemy level or random value is read by this chance function**; rank fields 18/19 are not used.
+The formula is asserted in the regression for recipe #2 (fixed 100) and samples of #18
+(10/25/40 at stat 300/650/999) and #307 (20/35/50 at stat 300/500/700).
+
+**Alchemiracle flow and roll.** The alchemy state machine `func_ov006_0215cc70` selects a recipe by
+ingredients (`15fd60` → `02071da4`, batch count `+0x387`) and, in state 5, checks base row field 16
+(`variantRecipeId`) > 0. If present it computes the chance of the **variant** recipe (overwriting
+the initial 100 from the base row), rolls `NextRandomMax(GetBTRandom(), 10000) / 100 < chance`
+(integer 0..99 vs chance percent), and sets success bit `0x40`. `func_ov006_0215a384` then loads
+the **variant result** on success or the **base result** on failure into `state+0x17c`. If field 16
+is 0 (normal recipe), state 5 skips the roll and goes through state 0x96 → 0x65 → 0x66 to craft the
+base result directly. Success/failure therefore only exists for the 22 base alchemiracle rows
+(448 non-variant menu rows are fixed 100% with no roll); variant rows have `baseRecipeId > 0` and
+are hidden from the recipe menu by the sort helpers (`0207214c`/`0207218c`).
+
+**Failure consumption and state.** `func_ov006_0215759c` adds `batchCount` result items
+(`AddItem_0207d300`) and removes each ingredient (`RemoveItemFromBagsOrHeldItems`) for the recipe
+counts 1/2/3, `batchCount` times; it takes **no success flag**, and is called from both the normal
+craft state 0x66 and the variant confirm state 0xc. Therefore a variant failure consumes the
+ingredients and yields the base result; success yields the variant result; both consume the same
+ingredients. Cancel returns before `0215759c` and consumes nothing.
+
+**Recipe state updates.** `func_ov006_02153cbc` sets `isMade=1, isKnown=1` on `arg1` and, if `arg2 > 0`,
+sets `isKnown=1` on `arg2`; state is stored per recipe in GameState as `recipeId<<2 | isMade<<1 |
+isKnown` (`GetAlchemyRecipeStates_020ac2d4`/`SetAlchemyRecipeStates_020ac104`). On variant success:
+arg1 = variant recipe (made+known), arg2 = base recipe (known); on variant failure: arg1 = base
+recipe (made+known), arg2 = -1; on normal craft: arg1 = recipe (made+known), arg2 = -1.
+
+**Recipe book gate.** Unknown recipes are shown with placeholder string id 0x25 in the menu
+(`func_ov006_0215f7e8` lines 166–186 via `02153c6c` state lookup), but confirm `func_ov006_0215dee8`
+lines 243–248 returns immediately when `isKnown` is false, so an unknown recipe cannot be brewed.
+Bookshelf interaction `func_ov017_021ac3b0` loads the book text script (`021acc8c`); for a recipe
+book (`unknown_14_ == 1`), when global flag `0x777` is set and once-flag `0x114c + bookId` is clear,
+it sets `isKnown=1` for each of its `unknown_16_` recipe ids (`unknown_c_` array) and then sets the
+once flag. Global flag `0x777` is set unconditionally when the alchemy menu initializes
+(`func_ov006_02157a60`, called from `func_ov017_021b1564`/menu init), so books teach only after the
+alchemy menu has been opened once. Separately, main trigger action `0x0a1` (161) in
+`func_02061c04` lines 802–813 marks a recipe `isKnown=1`; that is an alternate event/quest path.
+All 58 shelf placements teach 327 distinct recipes, and **none of the 44 alchemiracle/fallback
+rows is taught by any book**.
+
+**Remaining alchemy Unknowns.** (1) Recipe field 13 (`+0x10` bit20) has no verified consumer.
+(2) The learning source of the 22 base alchemiracle rows is not proven: no recipe book teaches
+them and the trigger scripts were not exhaustively traced; needs script/initial-state evidence.
+(3) Which of the 143 untaught recipes are learned by trigger action 0x0a1, events, or start state
+is not exhaustively mapped. (4) The random generator seed/state behind `GetBTRandom` is not
+specified here; the roll expression and 0..9999 bound are proved, not a deterministic sequence.
 
 ---
 
@@ -434,9 +572,9 @@ meta tags 0x65/0x64/0x66; each needs consumer/schema evidence to promote.
 | `itemdt_def` | header fields; purpose; the differing +0x0C u16 and tail differences; bytes after the 245×245-byte record/stats regions (100-byte tail) |
 | `itemsort_en` | meta records' values and pool strings' meaning; bag-order meaning (Corroborated) and special 9998/9999 policy; v4 subtype labels |
 | `itemexpl_en` | head high 20 bits; text markup tag semantics |
-| `recipe_en` | fields 8, 10, 11, 12, 13; rank-by-type display order meaning (values verified); why fields 8/10/11/12 co-vary with the 22 alchemiracle rows |
+| `recipe_en` | fields 13 (struct `+0x10` bit20, no consumer found) and rank-by-type display order meaning (values verified); learning source of the 22 base alchemiracle rows and the 143 untaught recipes not exhaustively mapped. Fields 8–12 are Verified (§7/§10). |
 | `htana` books | map id meanings and shelf/case numbering (Candidate); plain-book text variations; book flag RAM address (not checked) |
-| `shopdata1.bin` | value 1; header meta tags 0x65/0x64/0x66 meanings; shop kind semantics (Corroborated only). Rate arithmetic, sell payout and shop-number-to-area tags are now Verified (§9). |
+| `shopdata1.bin` | shop kind semantics (copied to `+0x870`, no consumer found; category partitions Corroborated only) and story/time package trigger schedule (not traced). Value 1 and meta tags 0x65/0x64/0x66 are Verified with stock/rate/payout/tag bindings (§9). |
 | side tables (existing specs) | `itemdrop2`: value and extra bit, 7,520 B tail; `itemplace2`: value and extra bit, 11,586 B tail; `itembtlprm`: all 44 bytes of all 1,423 records; `item_tmn`: value, constant 0x0E, packed word, name-tail ordering |
 
 ---
@@ -506,12 +644,13 @@ gigasteel lance, #70 spiked steel whip, #456 densinium ×3); lava lump 22093 is 
 |---|---:|---:|---|
 | Identified items | 1,178 | 1,178 itemname records | 944 / 944 equipment rows + 234 / 234 tools; combined 1,423 / 1,423 slots identified by id (1,178 named + 245 unnamed) |
 | Verified item fields | 13 | 28 documented item/equipment field definitions | 12 Corroborated, 2 Unknown, 1 Conflicting legacy sell rule (see ledger below) |
-| Verified recipes | 470 | 470 recipe rows | result, ingredient ids/counts, success, category Verified on 470/470; subtype 469/470; book link 327/470; unknown field columns 0/5 Verified (5 Unknown) |
-| Verified shop links | 559 | 559 non-empty shop item slots | 330 / 330 distinct sold items priced; 37 / 37 shop records; 37 / 37 shop-number-to-area bindings Verified via `<SHOP=n>` tags in scenario method-2 talks + maplist9 (0 Unknown); rate arithmetic Verified (`floor(rate × buy / 100)`, two 500% shops); sell payout = raw `+0x06` Verified |
+| Verified recipes | 470 | 470 recipe rows | result, ingredient ids/counts, category Verified on 470/470; subtype 469/470; book link 327/470; fields 8/10/11/12 chance inputs Verified, field 13 Unknown (4 Unknown items remain: field 13, rank-by-type display-order meaning, untaught learning map, RNG sequence; see §10) |
+| Verified alchemy behaviour | 22 / 22 | 22 alchemiracle base+variant pairs | chance formula, stat cases 1..9 mapping, 0..99 vs chance roll, failure consumes ingredients and yields base result, success yields variant result; 44 / 44 pair rows untaught by books; 22 / 22 variant rows share base ingredients and have distinct results |
+| Verified shop links | 559 | 559 non-empty shop item slots | 330 / 330 distinct sold items priced; 208 in one shop / 122 in 2+; 0 duplicate within a shop; identical lists 1=36, 26=29; 37 / 37 shop records; 37 / 37 shop-number-to-area bindings; rate arithmetic Verified (`floor(rate × buy / 100)`, two 500% shops); sell payout = raw `+0x06`; stock unlimited with no slot quantity; value 1 string bank, meta 0x65/0x64/0x66 Verified; kind semantics Unknown |
 | Verified recipe-book links | 345 | 345 book→recipe placements | 327 / 327 distinct taught recipes exist in `recipe_en`; 54 / 54 recipe book numbers resolved, 4 doubled shelves; 143 / 470 recipes untaught |
 | Semantic action regression | 22 | 22 ROM assertions | `Invoke-DqixSemanticActionsRegression.ps1` passes (copper sword 252/252, lightning conductor 252/375, herb 255/255, wing 398/398, 234 tools); no field name/type change |
 | Item price regression | 18 | 18 proof rows | `Invoke-DqixItemPrices.ps1` passes (1,178 records, 849 priced, 329 code 0); proof table corrected |
-| Regression checks | 128 | 128 ROM assertions | plus 1 committed-index equality check in verify mode (129); `-WriteIndex` regenerates index; semantic and itemprice checks are separate above |
+| Regression checks | 143 | 143 ROM assertions | plus 1 committed-index equality check in verify mode (144); `-WriteIndex` regenerates index; semantic and itemprice checks are separate above |
 
 ### Item/equipment field ledger (28 definitions)
 
@@ -571,14 +710,22 @@ Totals: **Verified 13/28, Corroborated 12/28, Unknown 2/28, Conflicting 1/28.**
    rendering are out of scope).
 5. **Duplication / missing shared readers.** Open: four test itemname/GPC readers and the semantic
    reader repeat logic; no shared library exists under `tests/`.
-6. **Native consumer and shop rate — Resolved (this follow-up).** The USA ARM9 `GetItemBuyPrice` and
-   overlay-3 `LoadShop`/`GetShopItemPrice`/buy-charge/sell-payout functions were BLZ-decoded and
-   disassembled (§9). They prove buy code/literal pricing, `floor(rate × buy / 100)` ask with rate
-   100/500, and raw `+0x06` sell payout unscaled by rate. The old "500% arithmetic Candidate" and
-   "shop location bindings Corroborated only" are superseded: 37/37 bindings Verified by method-2
-   scenario talk `<SHOP=n>` tags + maplist9; residual shop Unknowns are value 1, kind semantics
-   (Corroborated only) and meta tags 0x65/0x64/0x66 (need consumer/schema evidence). USA has two
-   500% shops vs EU wiki one (public count conflict; USA bytes win).
+6. **Native consumer, shop rate and residual shop fields — Resolved (this follow-up).** The USA
+   ARM9 `GetItemBuyPrice` and overlay-3 `LoadShop`/`GetShopItemPrice`/buy-charge/sell-payout
+   functions were BLZ-decoded and disassembled (§9). They prove buy code/literal pricing,
+   `floor(rate × buy / 100)` ask with rate 100/500, raw `+0x06` sell payout unscaled by rate,
+   unlimited stock copied from 18 record slots (no quantity/decrement), value 1 selecting the
+   `str_s%02d.gp2` dialogue bank, and meta tags 0x65 timestamp / 0x64 date / 0x66 record capacity.
+   Shop kind `+0x2a` remains Unknown (copied to RAM `+0x870`, no consumer read found; category
+   partitions are Corroborated only). USA has two 500% shops vs EU wiki one (public count conflict;
+   USA bytes win).
+8. **Alchemy behaviour — Resolved (this follow-up).** USA overlay-6/17 and ARM9 handlers prove the
+   interpolation chance formula and stat mapping, 0..99 random roll against variant chance, failure
+   consuming ingredients and yielding the base item, success yielding the variant item, and the
+   `isKnown` recipe-book gate with bookshelf flag 0x777; see §10. Remaining Unknowns are field 13,
+   the learning source of the 22 base alchemiracle rows, the full untaught-recipe learning map, and
+   the RNG sequence behind `GetBTRandom`. Index changes are additive only (`shop_stock`,
+   `alchemy_behavior`, four new `counts` keys); no existing field must change for the Items UI.
 7. **`src/Dqix.Core` absent at b244752**; the audit could only cover `src/DqixDesktop` and
    `src/DqixLauncher` plus `tests/` and `data/`.
 
@@ -586,14 +733,15 @@ Totals: **Verified 13/28, Corroborated 12/28, Unknown 2/28, Conflicting 1/28.**
 
 ## Integration, next actions, blockers
 
-- Deliverables on `work/agent4-items-2026-12-29`: accepted commit `deda5ad` plus this follow-up
-  (spec fixes, semantic action fix and regression, corrected item-price test, shop handler and
-  method-2 scenario evidence). No exe build, no full gate, no ROM writes, no ROM-derived assets
+- Deliverables on `work/agent4-items-2026-12-29`: accepted commit `2cfac21` plus this follow-up
+  (shop stock/join/value1/meta proofs, alchemy chance/failure/recipe-gate proofs, additive index
+  objects, extended regression). No exe build, no full gate, no ROM writes, no ROM-derived assets
   committed; push to `gitlab-dqix` only, no merge.
 - Remaining next actions (not defects in this piece): add recipe/alchemy/shop/book views if the UI
   owner wants them; classify the 245 unnamed combined item ids and the extra 245×32 block; resolve
-  residual `shopdata1.bin` value 1 / kind semantics / header meta tags if a consumer or schema is
-  found; pair `itemdrop2`/`itemplace2`/`itembtlprm` with items for drops/placement.
+  shop kind semantics (needs USA consumer read of `+0x870` or runtime trace), recipe field 13,
+  learning source of the 22 base alchemiracle rows, and the story/time package trigger schedule;
+  pair `itemdrop2`/`itemplace2`/`itembtlprm` with items for drops/placement.
 - Blockers: none. `src/Dqix.Core` is absent at this base; the two empty-member scenario packages
   (`D06G0.gp2`, `X04P0.gp2`) cannot be decoded by the reader and contain no members, but all 37
   shops have compliant tag evidence in other scenario packages.

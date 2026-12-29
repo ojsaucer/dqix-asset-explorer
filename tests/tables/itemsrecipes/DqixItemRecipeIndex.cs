@@ -242,6 +242,14 @@ public static class DqixItemRecipeIndex
         return recs;
     }
 
+    static int TagType(byte[] data, TagRec rec, int index)
+    {
+        int bit = index * 2;
+        int at = rec.Offset + 3 + (bit / 8);
+        Bounds(data, at, 1);
+        return (data[at] >> (bit % 8)) & 3;
+    }
+
     // ---- item names ---------------------------------------------------------------------------
     static Dictionary<int, string> ReadItemNames(byte[] data, out Dictionary<int, string> rawNames, out List<int> order)
     {
@@ -692,6 +700,35 @@ public static class DqixItemRecipeIndex
         }
         Check(f16 == 22 && f17 == 22 && badLinks == 0, "recipe fields 16/17: 22 alchemiracle links each way, all 44 reciprocal");
         Check(recipeByNumber[17].Alchem == 18 && recipeByNumber[18].Fallback == 17 && recipeByNumber[18].Success == 10 && recipeByNumber[329].Alchem == 330 && recipeByNumber[330].Fallback == 329, "alchemiracle pairs: 17->18 (hypernova sword, 10%), 329->330 (heavenly helm)");
+        int baseRows = 0, variantRows = 0, badBase = 0, badVariant = 0, sameVariantIngredients = 0, distinctVariantResults = 0;
+        Dictionary<int, int> variantStat = new Dictionary<int, int>();
+        foreach (DqixIrRecipe rr in recipes)
+        {
+            if (rr.Alchem != -1)
+            {
+                baseRows++;
+                if (rr.V8 != 0 || rr.Success != 100 || rr.V10 != 100 || rr.V11 != 0 || rr.V12 != 0) badBase++;
+                DqixIrRecipe tv;
+                if (recipeByNumber.TryGetValue(rr.Alchem, out tv))
+                {
+                    bool sameIng = true;
+                    for (int j = 0; j < 3; j++) if (rr.Ing[j] != tv.Ing[j] || rr.Count[j] != tv.Count[j]) sameIng = false;
+                    if (sameIng) sameVariantIngredients++;
+                    if (rr.Result != tv.Result) distinctVariantResults++;
+                }
+            }
+            if (rr.Fallback != -1)
+            {
+                variantRows++; Inc(variantStat, rr.V8);
+                bool ok = rr.V8 >= 1 && rr.V8 <= 7 && (rr.Success == 10 || rr.Success == 20) && (rr.V10 == 40 || rr.V10 == 50) && rr.V11 == 300 && (rr.V12 == 999 || rr.V12 == 700);
+                if (!ok) badVariant++;
+            }
+        }
+        Check(baseRows == 22 && variantRows == 22 && badBase == 0 && badVariant == 0, "alchemy chance inputs: 22 base rows fixed 100% and 22 variant rows with chanceStat 1..7, minChance 10/20, maxChance 40/50, statAtMin 300, statAtMax 999/700");
+        Check(Get(variantStat, 1) == 4 && Get(variantStat, 2) == 3 && Get(variantStat, 3) == 4 && Get(variantStat, 4) == 3 && Get(variantStat, 5) == 2 && Get(variantStat, 6) == 3 && Get(variantStat, 7) == 3 && variantStat.Count == 7, "alchemy variant chanceStat distribution: stat 1..7 counts 4,3,4,3,2,3,3 (all 7 stat cases used)");
+        Check(sameVariantIngredients == 22 && distinctVariantResults == 22, "all 22 alchemiracle variant rows share their base row ingredients/counts and have a distinct result item");
+        DqixIrRecipe sample18 = recipeByNumber[18], sample307 = recipeByNumber[307];
+        Check(ChanceFor(r2, 0) == 100 && ChanceFor(sample18, 300) == 10 && ChanceFor(sample18, 650) == 25 && ChanceFor(sample18, 999) == 40 && ChanceFor(sample307, 300) == 20 && ChanceFor(sample307, 500) == 35 && ChanceFor(sample307, 700) == 50, "alchemy chance formula samples: normal recipe 2 fixed 100; recipe 18 10/25/40 at stat 300/650/999; recipe 307 20/35/50 at stat 300/500/700");
         // ranks 18/19 and rank19 order == itemsort alphabetical order of results
         HashSet<int> rt = new HashSet<int>(), rn = new HashSet<int>();
         List<DqixIrRecipe> byRankName = new List<DqixIrRecipe>(recipes);
@@ -762,6 +799,10 @@ public static class DqixItemRecipeIndex
         Check(taught.Count == 327 && placements == 345, "recipe books teach 327 distinct recipes in 345 placements");
         int notTaught = 0; foreach (DqixIrRecipe rr in recipes) if (!taught.Contains(rr.Number)) notTaught++;
         Check(notTaught == 143 && taught.Count + notTaught == 470, "143 of 470 recipes are not taught by any recipe book");
+        int pairRows = 0, pairTaught = 0;
+        foreach (DqixIrRecipe rr in recipes)
+            if (rr.Alchem != -1 || rr.Fallback != -1) { pairRows++; if (taught.Contains(rr.Number)) pairTaught++; }
+        Check(pairRows == 44 && pairTaught == 0, "recipe-book data: none of the 44 alchemiracle/fallback recipe rows is in any book's taught list");
 
         // ---- shops --------------------------------------------------------------------------
         byte[] shopData = ReadAt(fullRom, 203433472L, 3776);
@@ -769,6 +810,7 @@ public static class DqixItemRecipeIndex
         Check(shopData.Length == 3776 && U32(shopData, 0) == 40 && U32(shopData, 4) == 3744, "shopdata1.bin: 3,776 B, header 40 records, pool at 3,744");
         int tag65 = 0, tag64 = 0, tag66s = 0, shopTag67 = 0;
         long meta65 = -1, meta64 = -1, meta66 = -1;
+        bool shop67Types = true;
         List<DqixIrShop> shops = new List<DqixIrShop>();
         foreach (TagRec r in shopRecs)
         {
@@ -779,6 +821,7 @@ public static class DqixItemRecipeIndex
             {
                 shopTag67++;
                 if (r.Values.Length != 22) throw new InvalidDataException("shop record with " + r.Values.Length + " values");
+                for (int tj = 0; tj < 22; tj++) if (TagType(shopData, r, tj) != 1) shop67Types = false;
                 DqixIrShop sh = new DqixIrShop();
                 sh.Order = shopTag67 - 1; sh.Number = (int)r.Values[0]; sh.Value1 = (int)r.Values[1];
                 sh.Rate = (int)r.Values[20]; sh.Kind = (int)r.Values[21];
@@ -799,6 +842,13 @@ public static class DqixItemRecipeIndex
             else throw new InvalidDataException("unexpected shop tag 0x" + r.Tag.ToString("X2", Inv));
         }
         Check(tag65 == 1 && tag64 == 1 && tag66s == 1 && meta65 == 0 && meta64 == 20 && meta66 == 37 && shopTag67 == 37 && shops.Count == 37, "shopdata1.bin: meta tags 0x65[0], 0x64[20], 0x66[37] + 37 tag-0x67 shop records");
+        int shopPool = (int)U32(shopData, 4);
+        Check(U32(shopData, 8) == 27 && U32(shopData, 12) == 2, "shopdata1.bin header: string pool size 27, string count 2");
+        Check(shopRecs.Count > 3 && shopRecs[0].Tag == 0x65 && shopRecs[1].Tag == 0x64 && shopRecs[2].Tag == 0x66 && shopRecs[3].Tag == 0x67, "shopdata1.bin instruction order: 0x65 timestamp, 0x64 date, 0x66 capacity, then 0x67 shop records");
+        Check(TagType(shopData, shopRecs[0], 0) == 0 && meta65 == 0 && CString(shopData, shopPool + (int)meta65) == "2009/03/11 20:20:41", "shopdata1.bin tag 0x65: one string param offset 0 = timestamp '2009/03/11 20:20:41'");
+        Check(TagType(shopData, shopRecs[1], 0) == 0 && meta64 == 20 && CString(shopData, shopPool + (int)meta64) == "090311", "shopdata1.bin tag 0x64: one string param offset 20 = date '090311'");
+        Check(TagType(shopData, shopRecs[2], 0) == 1 && meta66 == 37 && shopTag67 == 37, "shopdata1.bin tag 0x66: one int param 37 = shop record capacity, matching 37 tag-0x67 records");
+        Check(shop67Types, "shopdata1.bin: all 37 tag-0x67 records use 22 int parameters");
         HashSet<int> shopNumbers = new HashSet<int>(), sold = new HashSet<int>();
         Dictionary<int, int> rateCounts = new Dictionary<int, int>(), kindCounts = new Dictionary<int, int>(), v1Counts = new Dictionary<int, int>();
         int slots = 0, emptySlots = 0;
@@ -832,7 +882,39 @@ public static class DqixItemRecipeIndex
         Check(sh24 != null && sh24.Items.Contains(20512), "shop number 24 (record index 27) sells halberd 20512");
         Check(sh12 != null && sh12.Rate == 500 && sh12.Items.Count == 12 && sh34 != null && sh34.Rate == 500 && sh34.Items.Count == 6, "500% shops: number 12 (12 items) and number 34 (6 items)");
         Check(sold.IsSubsetOf(new HashSet<int>(itemsById.Keys)) && sold.Count == 330 && itemsById.Count == 1178, "330 sold items are a subset of the 1,178 identified items");
-        Note("shops: 559 item links; 330 distinct items; 37 shop records");
+        Dictionary<int, int> itemShopCount = new Dictionary<int, int>();
+        bool noDuplicateWithinShop = true;
+        foreach (DqixIrShop sh in shops)
+        {
+            HashSet<int> inShop = new HashSet<int>();
+            foreach (int id in sh.Items)
+            {
+                if (!inShop.Add(id)) noDuplicateWithinShop = false;
+                Inc(itemShopCount, id);
+            }
+        }
+        Dictionary<int, int> multHist = new Dictionary<int, int>();
+        int singleShop = 0, multiShop = 0, maxShopsForItem = 0;
+        foreach (KeyValuePair<int, int> kv in itemShopCount)
+        {
+            Inc(multHist, kv.Value);
+            if (kv.Value == 1) singleShop++; else multiShop++;
+            if (kv.Value > maxShopsForItem) maxShopsForItem = kv.Value;
+        }
+        Check(itemShopCount.Count == 330 && noDuplicateWithinShop && singleShop == 208 && multiShop == 122 && maxShopsForItem == 15, "shop stock multiplicity: 330 sold items; 208 in one shop only, 122 in 2+ shops; no item repeats within a shop; max 15 shops");
+        Check(Get(multHist, 1) == 208 && Get(multHist, 2) == 89 && Get(multHist, 3) == 22 && Get(multHist, 4) == 3 && Get(multHist, 8) == 1 && Get(multHist, 9) == 1 && Get(multHist, 10) == 1 && Get(multHist, 11) == 1 && Get(multHist, 13) == 1 && Get(multHist, 14) == 1 && Get(multHist, 15) == 2 && multHist.Count == 11, "shop multiplicity histogram: 1->208, 2->89, 3->22, 4->3, 8/9/10/11/13/14->1 each, 15->2 (11 buckets)");
+        Check(Get(itemShopCount, 22000) == 15 && Get(itemShopCount, 22019) == 15 && Get(itemShopCount, 22004) == 14 && Get(itemShopCount, 22018) == 13 && Get(itemShopCount, 22007) == 11 && Get(itemShopCount, 22015) == 10 && Get(itemShopCount, 22257) == 9 && Get(itemShopCount, 22010) == 8, "most widely sold items: 22000 & 22019 in 15 shops; 22004 in 14; 22018 in 13; 22007 in 11; 22015 in 10; 22257 in 9; 22010 in 8");
+        DqixIrShop eq1 = null, eq36 = null, eq26 = null, eq29 = null;
+        foreach (DqixIrShop sh in shops)
+        {
+            if (sh.Number == 1) eq1 = sh; else if (sh.Number == 36) eq36 = sh; else if (sh.Number == 26) eq26 = sh; else if (sh.Number == 29) eq29 = sh;
+        }
+        int identicalPairs = 0;
+        for (int a = 0; a < shops.Count; a++)
+            for (int b = a + 1; b < shops.Count; b++)
+                if (SameList(shops[a].Items, shops[b].Items)) identicalPairs++;
+        Check(eq1 != null && eq36 != null && eq26 != null && eq29 != null && SameList(eq1.Items, eq36.Items) && eq1.Items.Count == 18 && SameList(eq26.Items, eq29.Items) && eq26.Items.Count == 12 && identicalPairs == 2, "only identical full stock lists: shops 1 & 36 (18 items) and shops 26 & 29 (12 items)");
+        Note("shops: 559 item links; 330 distinct items; 37 shop records; stock 208 single-shop / 122 multi-shop; identical lists 1=36, 26=29");
 
         // ---- build index and verify/write ---------------------------------------------------
         StringBuilder sb = new StringBuilder();
@@ -864,6 +946,10 @@ public static class DqixItemRecipeIndex
         JsonKey(sb, "sell_word_zero"); Num(sb, 140); sb.Append(',');
         JsonKey(sb, "priced"); Num(sb, 849); sb.Append(',');
         JsonKey(sb, "literal_buy_rows"); Num(sb, 4); sb.Append(',');
+        JsonKey(sb, "shop_items_single_shop"); Num(sb, 208); sb.Append(',');
+        JsonKey(sb, "shop_items_multi_shop"); Num(sb, 122); sb.Append(',');
+        JsonKey(sb, "shop_identical_stock_groups"); Num(sb, 2); sb.Append(',');
+        JsonKey(sb, "alchemy_alchemiracle_pairs"); Num(sb, 22); sb.Append(',');
         JsonKey(sb, "assertions_passed"); Num(sb, checks);
         sb.Append("},\n");
         sb.Append("  \"categories\":[");
@@ -929,6 +1015,55 @@ public static class DqixItemRecipeIndex
             sb.Append("]}"); sb.Append(i + 1 < shops.Count ? ",\n" : "\n");
         }
         sb.Append("  ],\n");
+        sb.Append("  \"shop_stock\":{");
+        JsonKey(sb, "record_source"); JsonStr(sb, "shopdata1.bin"); sb.Append(',');
+        JsonKey(sb, "shops"); Num(sb, 37); sb.Append(',');
+        JsonKey(sb, "slots_per_shop"); Num(sb, 18); sb.Append(',');
+        JsonKey(sb, "slots_nonempty"); Num(sb, 559); sb.Append(',');
+        JsonKey(sb, "slots_empty"); Num(sb, 107); sb.Append(',');
+        JsonKey(sb, "distinct_items"); Num(sb, 330); sb.Append(',');
+        JsonKey(sb, "items_one_shop"); Num(sb, 208); sb.Append(',');
+        JsonKey(sb, "items_multiple_shops"); Num(sb, 122); sb.Append(',');
+        JsonKey(sb, "multiplicity"); sb.Append("{\"1\":208,\"2\":89,\"3\":22,\"4\":3,\"8\":1,\"9\":1,\"10\":1,\"11\":1,\"13\":1,\"14\":1,\"15\":2}"); sb.Append(',');
+        JsonKey(sb, "max_shops_per_item"); Num(sb, 15); sb.Append(',');
+        JsonKey(sb, "top_items"); sb.Append("[{\"item\":22000,\"shops\":15},{\"item\":22019,\"shops\":15},{\"item\":22004,\"shops\":14},{\"item\":22018,\"shops\":13},{\"item\":22007,\"shops\":11},{\"item\":22015,\"shops\":10},{\"item\":22257,\"shops\":9},{\"item\":22010,\"shops\":8}]"); sb.Append(',');
+        JsonKey(sb, "duplicate_within_shop"); sb.Append("false"); sb.Append(',');
+        JsonKey(sb, "slot_quantity_field"); sb.Append("false"); sb.Append(',');
+        JsonKey(sb, "stock_unlimited"); sb.Append("true"); sb.Append(',');
+        JsonKey(sb, "purchase_stack_cap"); Num(sb, 99); sb.Append(',');
+        JsonKey(sb, "slot_list_mutated"); sb.Append("false"); sb.Append(',');
+        JsonKey(sb, "story_or_time_variants_use_separate_shop_numbers"); sb.Append("true"); sb.Append(',');
+        JsonKey(sb, "identical_stock_groups"); sb.Append("[[1,36],[26,29]]"); sb.Append(',');
+        JsonKey(sb, "value1_bank"); sb.Append("{\"base\":1,\"format\":\"str_s%02d.gp2\",\"banks\":5,\"meaning\":\"shop dialogue string bank selector (value1-1)\"}"); sb.Append(',');
+        JsonKey(sb, "kind_semantics"); JsonStr(sb, "unknown"); sb.Append('}'); sb.Append(",\n");
+        sb.Append("  \"alchemy_behavior\":{");
+        JsonKey(sb, "default_chance"); Num(sb, 100); sb.Append(',');
+        JsonKey(sb, "chance_formula"); JsonStr(sb, "clamp01(int((stat - stat_at_min) * ((max_chance - min_chance) / (stat_at_max - stat_at_min))) + min_chance); then clamp to [min_chance,max_chance]"); sb.Append(',');
+        JsonKey(sb, "chance_stat_field"); JsonStr(sb, "recipe value8 (0 = fixed 100; 1..9 = protagonist stat case)"); sb.Append(',');
+        JsonKey(sb, "chance_stat_cases"); sb.Append("{\"1\":\"strength\",\"2\":\"agility\",\"3\":\"resilience\",\"4\":\"deftness\",\"5\":\"charm\",\"6\":\"magical_mending\",\"7\":\"magical_might\",\"8\":\"max_hp\",\"9\":\"max_mp\"}"); sb.Append(',');
+        JsonKey(sb, "chance_uses_rank_by_type"); sb.Append("false"); sb.Append(',');
+        JsonKey(sb, "chance_uses_rank_by_name"); sb.Append("false"); sb.Append(',');
+        JsonKey(sb, "chance_roll"); JsonStr(sb, "floor(NextRandomMax(GetBTRandom(),10000)/100) < chance"); sb.Append(',');
+        JsonKey(sb, "alchemiracle_pairs"); Num(sb, 22); sb.Append(',');
+        JsonKey(sb, "base_rows"); Num(sb, 22); sb.Append(',');
+        JsonKey(sb, "variant_rows"); Num(sb, 22); sb.Append(',');
+        JsonKey(sb, "base_rows_fixed_chance"); Num(sb, 100); sb.Append(',');
+        JsonKey(sb, "variant_min_chance"); sb.Append("{\"10\":17,\"20\":5}"); sb.Append(',');
+        JsonKey(sb, "variant_max_chance"); sb.Append("{\"40\":12,\"50\":10}"); sb.Append(',');
+        JsonKey(sb, "variant_stat_at_min"); sb.Append("{\"300\":22}"); sb.Append(',');
+        JsonKey(sb, "variant_stat_at_max"); sb.Append("{\"999\":17,\"700\":5}"); sb.Append(',');
+        JsonKey(sb, "variant_chance_stat_counts"); sb.Append("{\"1\":4,\"2\":3,\"3\":4,\"4\":3,\"5\":2,\"6\":3,\"7\":3}"); sb.Append(',');
+        JsonKey(sb, "variant_same_ingredients_as_base"); sb.Append("true"); sb.Append(',');
+        JsonKey(sb, "variant_distinct_result"); sb.Append("true"); sb.Append(',');
+        JsonKey(sb, "normal_recipe_rolls_random"); sb.Append("false"); sb.Append(',');
+        JsonKey(sb, "variant_recipe_rolls_random"); sb.Append("true"); sb.Append(',');
+        JsonKey(sb, "failure_only_for_variant_recipes"); sb.Append("true"); sb.Append(',');
+        JsonKey(sb, "variant_result_on_success"); JsonStr(sb, "variant_result"); sb.Append(',');
+        JsonKey(sb, "variant_result_on_failure"); JsonStr(sb, "base_result"); sb.Append(',');
+        JsonKey(sb, "failure_consumes_ingredients"); sb.Append("true"); sb.Append(',');
+        JsonKey(sb, "failure_consumes_evidence"); JsonStr(sb, "func_ov006_0215759c called on confirm for success and failure; no success flag parameter"); sb.Append(',');
+        JsonKey(sb, "cancel_consumes_ingredients"); sb.Append("false"); sb.Append(',');
+        JsonKey(sb, "recipe_gate"); sb.Append("{\"known_bit\":\"GameState alchemy entry bit0 isKnown\",\"made_bit\":\"bit1 isMade\",\"placeholder_text_id\":37,\"confirm_unknown_blocked\":true,\"bookshelf_sets_known\":true,\"bookshelf_requires_global_flag\":\"0x777\",\"bookshelf_once_flag\":\"0x114c + book id\",\"trigger_action_sets_known\":\"0x0a1\",\"success_marks_variant_made_known_and_base_known\":true,\"failure_marks_base_made_known\":true,\"pair_rows_taught_by_books\":0,\"base_alchemiracle_row_learning_source\":\"unknown\"}"); sb.Append('}'); sb.Append(",\n");
         sb.Append("  \"validation\":{\"attacks\":{\"20004\":7,\"20005\":13,\"20000\":63,\"20007\":45,\"20008\":62},\"steel_recipe\":{\"number\":2,\"result\":20007,\"ingredients\":[[20006,1],[22071,1],[22093,1]],\"success\":100,\"book\":7,\"used_in_recipe\":3},\"counts\":{\"recipe_2_taught_by_book_7\":true,\"result_20007_used_only_in_recipe_3\":true,\"iron_ore_recipes\":29,\"lava_lump_recipes\":13}}\n");
         sb.Append("}\n");
         string indexText = sb.ToString();
@@ -969,6 +1104,22 @@ public static class DqixItemRecipeIndex
     {
         int k; if (!rowByName.TryGetValue(name, out k)) throw new InvalidDataException("no stats row for " + name);
         return (int)(rows[k * 8 + 6] & 0x3FF);
+    }
+    static int ChanceFor(DqixIrRecipe rr, int stat)
+    {
+        if (rr.V8 == 0) return 100;
+        int min = rr.Success, max = rr.V10, statAtMin = rr.V11, statAtMax = rr.V12;
+        int value = (int)((float)(stat - statAtMin) * ((float)(max - min) / (float)(statAtMax - statAtMin))) + min;
+        if (value > 100) value = 100; else if (value < 0) value = 0;
+        if (value <= min) value = min;
+        if (max <= value) value = max;
+        return value;
+    }
+    static bool SameList(List<int> a, List<int> b)
+    {
+        if (a == null || b == null || a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++) if (a[i] != b[i]) return false;
+        return true;
     }
     static void Inc(Dictionary<int, int> map, int key) { int seen; map.TryGetValue(key, out seen); map[key] = seen + 1; }
     static int Get(Dictionary<int, int> map, int key) { int v; map.TryGetValue(key, out v); return v; }
