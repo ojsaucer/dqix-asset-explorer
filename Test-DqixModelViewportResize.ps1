@@ -664,6 +664,8 @@ try {
     $controls=$browser.Controls.Find('ModelControls',$true)[0]
     $controls.AutoScrollPosition=[Drawing.Point]::new(0,0); Pump
     $layoutPanel=$controls.Controls[0]
+    $stageSplit=$browser.Controls.Find('ModelStageSplit',$true)[0]
+    $compactStageHeight=$stageSplit.Panel1.ClientSize.Height
     $filtersPanel=$browser.Controls.Find('ModelFilters',$true)[0]
     $toolsPanel=$browser.Controls.Find('ModelTools',$true)[0]
     Write-Host ("Layout measurement 900x567: controls client {0}x{1}, layout {2}x{3}, filters {4}, tools {5}, scrollvisible {6}" -f $controls.ClientSize.Width,$controls.ClientSize.Height,$layoutPanel.Width,$layoutPanel.Height,$filtersPanel.Height,$toolsPanel.Height,$controls.VerticalScroll.Visible)
@@ -682,6 +684,11 @@ try {
         }
     }
     Assert 'Every 3D preview button is inside the visible controls panel and readable' $toolsReadable
+    $form.ClientSize=[Drawing.Size]::new(1920,1080); Pump
+    $largeControls=$browser.Controls.Find('ModelControls',$true)[0]
+    $largeStageSplit=$browser.Controls.Find('ModelStageSplit',$true)[0]
+    Assert 'Preview controls fit without a vertical scrollbar at 1920x1080' (-not $largeControls.VerticalScroll.Visible)
+    Assert 'The preview stage gains height at 1920x1080' ($largeStageSplit.Panel1.ClientSize.Height -gt $compactStageHeight)
     # Jay 2026-12-24: a separate Export preview button must not be on the Models viewer; every
     # model export uses the one top toolbar Export control. The GIF handler stays in the panel hidden.
     $visibleExports=@($tools.Controls | Where-Object { $_ -is [Windows.Forms.Button] -and $_.Visible -and $_.Text -match '(?i)export|extract' })

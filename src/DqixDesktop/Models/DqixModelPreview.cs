@@ -2207,11 +2207,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
             int minimum = stageSplit.Panel1MinSize + stageSplit.SplitterWidth + stageSplit.Panel2MinSize;
             if (stageSplit.Height <= minimum) return;
             int maximum = stageSplit.Height - stageSplit.Panel2MinSize - stageSplit.SplitterWidth;
-            // Keep the controls free of a vertical scrollbar at the default window size: the stage
-            // gives up height (down to Panel1MinSize) before the controls start to scroll.
+            // Give the preview more height on large windows, but reserve the measured controls
+            // layout height at compact sizes so ModelControls does not need a vertical scrollbar.
+            // This keeps the deterministic startup selection independent from splitter sizing.
             int controlsNeeded = Math.Max(1, layout.Height);
             int fitMaximum = Math.Max(stageSplit.Panel1MinSize, stageSplit.Height - stageSplit.SplitterWidth - controlsNeeded);
-            int preferred = Math.Max(stageSplit.Panel1MinSize, Math.Min(maximum, (int)(stageSplit.Height * 0.41)));
+            int preferred = Math.Max(stageSplit.Panel1MinSize, Math.Min(maximum, (int)(stageSplit.Height * 0.64)));
             try
             {
                 int distance = stageSplit.SplitterDistance;
