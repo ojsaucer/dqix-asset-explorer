@@ -26,7 +26,7 @@ Published 2026-12-29 from the active-branch audit at `6b423dc` (release `ba18be7
 | `docs/specs/item-prices.md` | Agent 4 | Shared spec; item price rule and proofs. |
 | `docs/specs/item-recipes-verified-2026-12-29.md` | Agent 4 | Shared spec; verified item, recipe, shop and alchemy tables. |
 | `docs/specs/items-table.md` | Agent 4 | Shared spec; item table layout. |
-| `docs/workbench/README.md` | Unassigned | No ruling assigns an owner; listed in Remaining. |
+| `docs/workbench/README.md` | Agent 4 | Jay ruling. Shared workbench index; Agent 3 sends note-link changes to Agent 4. |
 | `docs/workbench/agent4-items-merge-note-2026-12-29.md` | Agent 4 | Report written by Agent 4. |
 | `docs/workbench/apicula-dependency-audit-2026-12-29.md` | Agent 1 | Report written by Agent 1. |
 | `docs/workbench/apicula-independence-2026-12-29.md` | Agent 1 | Report written by Agent 1. |
