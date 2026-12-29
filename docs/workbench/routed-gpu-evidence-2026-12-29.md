@@ -69,3 +69,19 @@ GPU context creation and shader compile/link are substeps of the cold GPU render
 These are measured samples, not a claim that GPU is faster: GPU cold was 4.061 s slower and
 warm was 166.154 ms slower on this F02 map at the actual client size. No playback FPS sample
 was taken in this turn.
+
+## Full gate attempt
+
+The full gate was started with `DQIX_COMPILE_CACHE` unset. It declared 156 suites; before
+the run was stopped, 72 suites had ended: 64 passed, 2 failed, and 6 skipped. The gate-managed
+desktop build completed with zero errors. This was an incomplete gate run and is not a pass.
+
+The same error occurred twice, so the run was stopped under the requested stop rule:
+
+- `Test-DqixResourceIncremental.ps1`: `Invoke-DqixIncrementalResourcePreparation : Exception calling "Apply" with "5" argument(s): "Unable to remove the file to be replaced."`
+- `Test-DqixStageWiringTwoD.ps1`: `Exception calling "RunManifest" with "7" argument(s): "Unable to remove the file to be replaced."`
+
+Another full gate was observed running concurrently in a separate Agent 3 worktree. That may
+have contributed to file contention, but causation is not proven. The gate with
+`DQIX_COMPILE_CACHE` set was not started because the same failure reason had already occurred
+twice.
