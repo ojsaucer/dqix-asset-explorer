@@ -4342,6 +4342,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         Fit();
 
+        // Present() runs before CurrentResult is assigned by the selection path, so Fit()
+        // cannot refine the camera against the result being presented. Pass it directly.
+        FitVisibleRasterContent(result);
+
         RenderSoftwareFrame(result);
 
     }
