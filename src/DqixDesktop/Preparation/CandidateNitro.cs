@@ -283,22 +283,41 @@ namespace Dqix.Preparation
             foreach (CandidateStage.TwoFile record in records)
             {
                 token.ThrowIfCancellationRequested();
-                if (!String.Equals(Path.GetExtension(record.Decoded), ".nsbmd", StringComparison.OrdinalIgnoreCase)) continue;
-                foreach (DqixTextureEvidence.StaticMaterialBinding binding in
-                    DqixTextureEvidence.ReadStaticMaterialBindings(record.Decoded))
+                string extension = Path.GetExtension(record.Decoded);
+                if (String.Equals(extension, ".nsbmd", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (!String.IsNullOrEmpty(binding.Reason)) continue;
-                    string texture = DqixTextureEvidence.ReadTrimmedName(binding.TextureNameBytes);
-                    string palette = DqixTextureEvidence.ReadTrimmedName(binding.PaletteNameBytes);
-                    if (String.IsNullOrEmpty(texture)) continue;
-                    references.Add(new Reference {
-                        SourcePath = record.Decoded,
-                        Texture = texture,
-                        Palette = palette,
-                        Binding = "MDL0:" + CandidateStage.Text(binding.BlockOffset) + ":model:" +
-                            CandidateStage.Text(binding.ModelIndex) + ":material:" + CandidateStage.Text(binding.MaterialIndex),
-                        Kind = "native-static-common-material-index"
-                    });
+                    foreach (DqixTextureEvidence.StaticMaterialBinding binding in
+                        DqixTextureEvidence.ReadStaticMaterialBindings(record.Decoded))
+                    {
+                        if (!String.IsNullOrEmpty(binding.Reason)) continue;
+                        string texture = DqixTextureEvidence.ReadTrimmedName(binding.TextureNameBytes);
+                        string palette = DqixTextureEvidence.ReadTrimmedName(binding.PaletteNameBytes);
+                        if (String.IsNullOrEmpty(texture)) continue;
+                        references.Add(new Reference {
+                            SourcePath = record.Decoded,
+                            Texture = texture,
+                            Palette = palette,
+                            Binding = "MDL0:" + CandidateStage.Text(binding.BlockOffset) + ":model:" +
+                                CandidateStage.Text(binding.ModelIndex) + ":material:" + CandidateStage.Text(binding.MaterialIndex),
+                            Kind = "native-static-common-material-index"
+                        });
+                    }
+                }
+                else if (String.Equals(extension, ".nsbtp", StringComparison.OrdinalIgnoreCase))
+                {
+                    foreach (DqixNativeNitroPatternReader.PatternReference pattern in
+                        DqixNativeNitroPatternReader.Read(File.ReadAllBytes(record.Decoded)))
+                    {
+                        if (String.IsNullOrEmpty(pattern.Texture)) continue;
+                        references.Add(new Reference {
+                            SourcePath = record.Decoded,
+                            Texture = pattern.Texture,
+                            Palette = pattern.Palette,
+                            Binding = "BTP0:" + pattern.Pattern + ":material:" + pattern.Material +
+                                ":frame:" + CandidateStage.Text(pattern.Frame),
+                            Kind = "native-pattern-frame"
+                        });
+                    }
                 }
             }
             return references;

@@ -61,7 +61,8 @@ namespace Dqix.Working
         'DqixTextureEvidence.cs',
         'DqixPreparationFiles.cs',
         'src\DqixDesktop\Preparation\CandidateStage.cs',
-        'src\DqixDesktop\Preparation\CandidateNitro.cs'
+        'src\DqixDesktop\Preparation\CandidateNitro.cs',
+        'src\DqixDesktop\Preparation\DqixNativeNitroPatternReader.cs'
     ) | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path $PSScriptRoot ('..\' + $_)) -PathType Leaf) { Join-Path $PSScriptRoot ('..\' + $_) } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { $( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'src\DqixDesktop') -Recurse -File -Filter $_ -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'data') -File -Filter $_ -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $PSScriptRoot ('..\src\DqixDesktop\' + $_) } ) }) }
     Add-Type -Path (@($shim) + $sources) -ReferencedAssemblies @('System.Drawing', 'System.Core', 'System.Web.Extensions') -ErrorAction Stop
 
@@ -217,6 +218,7 @@ namespace Dqix.Working
     $declared = @(
         'DqixGraphics.cs', 'DqixTextureEvidence.cs', 'dqix-sprite-layout-evidence.json',
         'src/DqixDesktop/Preparation/CandidateStage.cs', 'src/DqixDesktop/Preparation/CandidateNitro.cs',
+        'src/DqixDesktop/Preparation/DqixNativeNitroPatternReader.cs',
         'DqixPreparationStages.ps1', 'Get-DqixTextureCandidates.ps1', 'DqixGraphicsAdmission.ps1',
         'apicula-latest-windows/apicula.exe'
     )

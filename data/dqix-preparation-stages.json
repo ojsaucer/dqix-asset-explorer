@@ -169,6 +169,7 @@
       "Bodies": [
         "src/DqixDesktop/Preparation/CandidateStage.cs",
         "src/DqixDesktop/Preparation/CandidateNitro.cs",
+        "src/DqixDesktop/Preparation/DqixNativeNitroPatternReader.cs",
         "src/DqixDesktop/Preparation/StageResources.cs"
       ],
       "Scripts": [
