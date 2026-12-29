@@ -20,6 +20,7 @@ Published 2026-12-29 from the active-branch audit at `6b423dc` (release `ba18be7
 | `artifacts/apicula-independence-2026-12-29/*.json` | Agent 1 | Agent 1 evidence: `candidate-contexts-200.json`, `candidate-paired-summary.json`, `candidate-stage-contexts-all.json`, `candidate-stage-paired-summary.json`. |
 | `data/apicula-dependency-audit-2026-12-29.json` | Agent 4 | Agent 1 dependency-audit evidence JSON; canonical `data/**/*.json` owner is Agent 4, so Agent 1 sends changes to Agent 4. |
 | `data/character-assembly-index.json` | Agent 4 | Shared with Agent 3 and release. Agent 4 owns canonical data; Agent 3 reads it and drops its copy. |
+| `data/dqix-file-owners.json` | Agent 4 | Jay ruling. Gate data; Agent 4 owns the harnesses and the data files. |
 | `data/dqix-preparation-stages.json` | Agent 1 | Preparation-stage metadata; Agent 1 native decode/preparation ownership. |
 | `data/items-recipes/item-recipes-index.json` | Agent 4 | Jay ruling. Canonical item index; Agent 3 reads it per `docs/workbench/item-index-contract-2026-12-29.md` and drops its copy. |
 | `dashboard/*.json` | Agent 4 | Canonical dashboard JSON; includes `dashboard/agent-3.json`. Agent 3 sends dashboard edits to Agent 4. |

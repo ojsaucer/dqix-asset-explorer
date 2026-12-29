@@ -14,7 +14,7 @@ Ownership map: `docs/workbench/ownership-map.md` (after this turn, `docs/workben
 | A2 `e7916e7f` | none | — | A2's base is `ba18be7` (release head); 0 commits behind release. | Release has 0 commits after A2's base. | No overlap; merge as-is after the renderer owner check. |
 | A3 `4754f51d` | `.gitignore` | Agent 3 | Adds `!/dashboard/` and `!/dashboard/**` near the data rules. | Adds `DqixRenderBench` allow rules and `!/dashboard/` plus `!/dashboard/*.json` near the tools rules. | Combine under Agent 3 ownership and master's release-side dashboard rules: keep `DqixRenderBench` rules and the release dashboard `*.json` rule; remove the duplicate dashboard include. `merge-tree` is clean but leaves duplicate rules at lines 51-53 and 93-95; manual cleanup is required. |
 | A3 `4754f51d` | `data/character-assembly-index.json` | Agent 4 | Adds the index with blob `a140e07a3cba8d0f6f1dcc4d88032c1cc8f3a2f4` (commit `55a5f93` matches release encoding). | Adds the same file with blob `a140e07a3cba8d0f6f1dcc4d88032c1cc8f3a2f4`. | Keep release; both blobs are identical. No conflict. Agent 3 reads the release/A4 copy and does not own a different copy. |
-| A3 `4754f51d` | `data/dqix-file-owners.json` | Not in map — unclear | Adds `"Publish-DqixAvaloniaPortable.ps1": "A3"`. | Adds `"Measure-DqixRenderingBaseline.ps1": "A2"`. | Combine both entries; auto-merge is clean. Ownership is unclear because the file is not in `ownership-map.md`. Settle by master ruling and adding a map row. |
+| A3 `4754f51d` | `data/dqix-file-owners.json` | Agent 4 | Adds `"Publish-DqixAvaloniaPortable.ps1": "A3"`. | Adds `"Measure-DqixRenderingBaseline.ps1": "A2"`. | Combine both entries; auto-merge is clean. Jay ruling 2026-12-29: Agent 4 owns this gate data file and applies the combination. |
 | A3 `4754f51d` | `src/DqixDesktop/Models/DqixModelPreview.cs` | Agent 2 | Adds camera fit to opaque/visible pixels, clip alpha fallback retry, preview-space splitter and startup tab selection (154 insertions, 14 deletions; commits `6b9e560`, `ae64667`, `f08ed69`, `3ea6c35`, `01fe7e7`). | GPU slices 2-3: `DqixGpuViewport` bridge, GPU pose texture upload, fallbacks and scene routing (751 insertions, 33 deletions; commits `de52540`, `3306eda`, `198a55a`). | Combine under Agent 2: keep A2's GPU route/fallback and A3's camera fit and clip-alpha path in one render flow. A3's edits go through Agent 2. Textual `merge-tree` is clean; exact combined behavior is unclear from the diff — settle by compiling and running focused model preview/clip checks. |
 | A3 `4754f51d` | `src/DqixDesktop/Models/DqixModelRaster.cs` | Agent 2 | Filters hidden parts and degenerate triangles from `DqixModelCameraBounds.FitPoints` (23 insertions, 9 deletions; commit `e240d74`). | GPU slice 2 changes material UV/colour animation and adds skin matrix helpers in `DqixModelRaster.cs` (284 insertions, 189 deletions; commit `de52540`). | Combine under Agent 2: keep release material/skin code and add A3's visible/degenerate-triangle camera bounds change. A3's edit is in Agent 2's file. Textual `merge-tree` is clean; interaction is unclear from the diff — settle by focused raster/camera checks. |
 | A3 `4754f51d` | `tests/registry.json` | Agent 4 | Adds `Test-DqixClipPartAlphaFallback.ps1` to the registry. | Adds the 3 monster profile tests and removes the BOM. | Combine: keep release monster tests and A3's clip-alpha test entry. Auto-merge is clean; owner Agent 4 applies the combination. |
@@ -43,14 +43,16 @@ Release overlap merge-tree results: release+A1, release+A2, release+A3 and relea
 
 Jay's order: A3, then A2, then A1, then items.
 
-My recommendation: **A2, then A3, then A1, then items**. I disagree only with the first two steps; I agree A1 is third and items is last.
+Ruling (Jay, 2026-12-29): the merge order stays **A3, then A2, then A1, then items**. Agent 3's gate runs against `ba18be7` now; a different first step would discard that gate. The A2-first case below is kept as the fallback if the Agent 3 merge fails.
+
+Recorded A2-first fallback (not the current order): **A2, then A3, then A1, then items**. I disagree only with the first two steps; I agree A1 is third and items is last.
 
 1. **A2 first.** A2 is based on current release head (`ba18be7`, 0 behind) and owns the renderer, `DqixModelPreview.cs` and `DqixModelRaster.cs`; this lands the GPU route and rasterizer before another agent edits those files.
 2. **A3 second.** A3's edits to `DqixModelPreview.cs` and `DqixModelRaster.cs` belong to Agent 2, so merge A3 after A2 and resolve those two files with Agent 2; also resolve `.gitignore`, character index, file-owners and registry here. A3's older item index is temporary until the items merge replaces it with A4's canonical copy.
 3. **A1 third.** A1 has one release overlap (`tests/registry.json`) owned by Agent 4; combine its 2 test entries with release's 3 monster tests. A1's native decode/preparation changes do not touch renderer or UI files.
 4. **Items last.** A4 owns the canonical item index; merging last lets A4 resolve the A3 add/add conflict by keeping A4's index and the +0x06 sell data. A4 also combines its 3 release-overlap semantic/test files with release generator 1.4 work.
 
-Reason for the swap: if A3 merges before A2, A3's renderer edits become the base that A2 must later reconcile, and the owner of `DqixModelPreview.cs`/`DqixModelRaster.cs` (Agent 2) would resolve a merge in the wrong direction. Merging A2 first keeps the owner's GPU flow on top and makes A3's edits a reviewable handoff.
+Reason for the A2-first fallback: if A3 merges before A2, A3's renderer edits become the base that A2 must later reconcile, and the owner of `DqixModelPreview.cs`/`DqixModelRaster.cs` (Agent 2) would resolve a merge in the wrong direction. Merging A2 first keeps the owner's GPU flow on top and makes A3's edits a reviewable handoff.
 
 ## 4. Hand checks at each merge
 
@@ -63,9 +65,9 @@ Reason for the swap: if A3 merges before A2, A3's renderer edits become the base
 **A3 merge**
 - `.gitignore`: remove duplicate dashboard rules; keep `DqixRenderBench` entries and master's release-side dashboard rules; keep Agent 3 as owner.
 - `data/character-assembly-index.json`: keep release blob; confirm no diff.
-- `DqixModelPreview.cs`: Agent 2 combines GPU route/fallback with A3 camera fit and clip-alpha path; run focused preview/clip checks.
+- `DqixModelPreview.cs`: Agent 2 remains owner; A3's camera-fit and clip-alpha edits go to Agent 2, who applies them in its own branch. Agent 2 is still busy: note this and do not send anything now. Run focused preview/clip checks when Agent 2 applies the edits.
 - `DqixModelRaster.cs`: Agent 2 combines release material/skin changes with A3 `FitPoints` hidden/degenerate triangle filter; run raster/camera checks.
-- `data/dqix-file-owners.json`: combine both new entries and get the missing owner ruling before merge.
+- `data/dqix-file-owners.json`: Agent 4 combines both entries (Jay ruling 2026-12-29); auto-merge is clean.
 - `tests/registry.json`: combine release monster tests and A3 `Test-DqixClipPartAlphaFallback.ps1`; parse JSON.
 - `data/items-recipes/item-recipes-index.json`: record A3's older copy as temporary; final resolution must keep A4's canonical index per contract.
 
@@ -83,5 +85,4 @@ Reason for the swap: if A3 merges before A2, A3's renderer edits become the base
 
 ## 5. Unclear items
 
-- `data/dqix-file-owners.json`: owner is not in `ownership-map.md`. What would settle it: master rules an owner and adds the row.
 - `DqixModelPreview.cs` combined behavior and `DqixModelRaster.cs` combined behavior after resolving A2/A3/release edits: exact runtime effect is unclear from the diff. What would settle it: compile and run focused model preview, clip-alpha, raster and camera checks.
