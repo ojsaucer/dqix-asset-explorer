@@ -341,6 +341,18 @@ try{
             Assert 'Real cache fit centres the model at the requested size on the canonical background' ([Math]::Abs($tcx-51) -le 1 -and [Math]::Abs($tcy-47) -le 1 -and [Math]::Abs($wcx-51) -le 1 -and [Math]::Abs($wcy-47) -le 1 -and $tallOut.GetPixel(0,0).ToArgb() -eq [Drawing.Color]::FromArgb(255,28,32,42).ToArgb() -and $wideOut.GetPixel(0,0).ToArgb() -eq [Drawing.Color]::FromArgb(255,28,32,42).ToArgb())
         } finally { $tallOut.Dispose();$wideOut.Dispose() }
     } finally { $tallMaster.Dispose();$wideMaster.Dispose() }
+    $lineMaster=New-FitMaster 127 23 2 213
+    $dotMaster=New-FitMaster 125 151 1 1
+    try{
+        $lineOut=[Drawing.Bitmap]$fitDisplay.Invoke($null,@($lineMaster,102,94))
+        $dotOut=[Drawing.Bitmap]$fitDisplay.Invoke($null,@($dotMaster,102,94))
+        try{
+            $lm=Measure-Fit $lineOut
+            $dm=Measure-Fit $dotOut
+            Assert 'Real cache fit keeps a two-pixel master line visible with its exact colour and span' ($lineOut.Width -eq 102 -and $lineOut.Height -eq 94 -and $lm.Count -gt 0 -and $lm.Blend -eq 0 -and $lm.W -ge 1 -and $lm.W -le 3 -and $lm.H -ge 75 -and $lm.H -le 83)
+            Assert 'Real cache fit keeps a one-pixel master visible with its exact colour' ($dotOut.Width -eq 102 -and $dotOut.Height -eq 94 -and $dm.Count -ge 1 -and $dm.Count -le 4 -and $dm.Blend -eq 0)
+        } finally { $lineOut.Dispose();$dotOut.Dispose() }
+    } finally { $lineMaster.Dispose();$dotMaster.Dispose() }
 
     # --- Cancellation: queued, shared in-flight, and no failure sentinel ---
     [SchedProbeGenerator]::Reset()

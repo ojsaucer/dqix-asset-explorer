@@ -29,9 +29,10 @@ public sealed class DqixThumbnailLookup
 }
 
 // Cache-local bitmap copy and display helpers. Display images use the limiting-axis uniform
-// nearest fit and are derived from one canonical 256x256 master; they are never written back
-// to disk. Every method returns a fresh Bitmap that the caller owns; the cache keeps its own
-// private copies.
+// nearest fit, with coverage-preserving recovery when nearest would blank a non-blank master,
+// and are derived from one canonical 256x256 master; they are never written back to disk.
+// Every method returns a fresh Bitmap that the caller owns; the cache keeps its own private
+// copies.
 internal static class DqixThumbnailBitmapTools
 {
     public const int BackgroundR = 28, BackgroundG = 32, BackgroundB = 42;
@@ -85,6 +86,10 @@ internal static class DqixThumbnailBitmapTools
     // axis, clamp so the occupied box fits both axes, centre the scaled master canvas on the
     // exact requested canvas over the canonical background, and copy with nearest-neighbour
     // pixels. This keeps release framing and avoids the edge halo of area averaging or bicubic.
+    // Nearest sampling can skip a thin line or a single lit pixel when downscaling, so a blank
+    // nearest result over a non-blank master is re-sampled with footprint coverage: each display
+    // pixel takes the nearest non-background master pixel inside its footprint. Non-blank
+    // nearest displays stay byte-identical, so accepted framing rows do not move.
     public static Bitmap FitDisplay(Bitmap source, int width, int height)
     {
         if (source == null) throw new ArgumentNullException("source");
@@ -92,13 +97,13 @@ internal static class DqixThumbnailBitmapTools
         if (source.Width == width && source.Height == height) return CloneArgb(source);
         int sourceWidth = source.Width, sourceHeight = source.Height;
         int minX = sourceWidth, minY = sourceHeight, maxX = -1, maxY = -1;
+        int[] pixels = new int[sourceWidth * sourceHeight];
         BitmapData bits = source.LockBits(new Rectangle(0, 0, sourceWidth, sourceHeight), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         try
         {
-            int[] pixels = new int[sourceWidth * sourceHeight];
             for (int y = 0; y < sourceHeight; y++)
                 Marshal.Copy(IntPtr.Add(bits.Scan0, y * bits.Stride), pixels, y * sourceWidth, sourceWidth);
-            int background = Color.FromArgb(255, BackgroundR, BackgroundG, BackgroundB).ToArgb() & 0x00FFFFFF;
+            int background = (BackgroundR << 16) | (BackgroundG << 8) | BackgroundB;
             for (int y = 0; y < sourceHeight; y++)
             {
                 int row = y * sourceWidth;
@@ -115,6 +120,7 @@ internal static class DqixThumbnailBitmapTools
         finally { source.UnlockBits(bits); }
 
         Bitmap target = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        int drawWidth = 0, drawHeight = 0, drawX = 0, drawY = 0;
         using (Graphics graphics = Graphics.FromImage(target))
         {
             graphics.Clear(Color.FromArgb(255, BackgroundR, BackgroundG, BackgroundB));
@@ -122,10 +128,10 @@ internal static class DqixThumbnailBitmapTools
             int boxWidth = maxX - minX + 1, boxHeight = maxY - minY + 1;
             double scale = boxWidth > boxHeight ? width / (double)sourceWidth : height / (double)sourceHeight;
             scale = Math.Min(scale, Math.Min(width / (double)boxWidth, height / (double)boxHeight));
-            int drawWidth = Math.Max(1, (int)Math.Round(sourceWidth * scale));
-            int drawHeight = Math.Max(1, (int)Math.Round(sourceHeight * scale));
-            int drawX = (int)Math.Round((width - drawWidth) / 2.0);
-            int drawY = (int)Math.Round((height - drawHeight) / 2.0);
+            drawWidth = Math.Max(1, (int)Math.Round(sourceWidth * scale));
+            drawHeight = Math.Max(1, (int)Math.Round(sourceHeight * scale));
+            drawX = (int)Math.Round((width - drawWidth) / 2.0);
+            drawY = (int)Math.Round((height - drawHeight) / 2.0);
             graphics.CompositingMode = CompositingMode.SourceCopy;
             graphics.CompositingQuality = CompositingQuality.HighSpeed;
             graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
@@ -133,7 +139,111 @@ internal static class DqixThumbnailBitmapTools
             graphics.SmoothingMode = SmoothingMode.None;
             graphics.DrawImage(source, new Rectangle(drawX, drawY, drawWidth, drawHeight), 0, 0, sourceWidth, sourceHeight, GraphicsUnit.Pixel);
         }
+        if (maxX >= minX && maxY >= minY && !HasVisiblePixel(target))
+            CoverBlankDisplay(pixels, sourceWidth, sourceHeight, target, drawWidth, drawHeight, drawX, drawY);
         return target;
+    }
+
+    static bool HasVisiblePixel(Bitmap image)
+    {
+        int width = image.Width, height = image.Height;
+        BitmapData bits = image.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            int rowBytes = width * 4;
+            byte[] line = new byte[rowBytes];
+            for (int y = 0; y < height; y++)
+            {
+                Marshal.Copy(IntPtr.Add(bits.Scan0, y * bits.Stride), line, 0, rowBytes);
+                for (int x = 0; x < line.Length; x += 4)
+                    if (line[x] != (byte)BackgroundB || line[x + 1] != (byte)BackgroundG || line[x + 2] != (byte)BackgroundR)
+                        return true;
+            }
+            return false;
+        }
+        finally { image.UnlockBits(bits); }
+    }
+
+    // Coverage-preserving re-sample of the same fitted draw rectangle. Each target pixel takes
+    // one exact source pixel (the non-background source pixel nearest its footprint centre), so
+    // one- and two-pixel master features survive instead of dropping to background.
+    static void CoverBlankDisplay(int[] sourcePixels, int sourceWidth, int sourceHeight, Bitmap target,
+        int drawWidth, int drawHeight, int drawX, int drawY)
+    {
+        int width = target.Width, height = target.Height;
+        int background = (BackgroundR << 16) | (BackgroundG << 8) | BackgroundB;
+        BitmapData bits = target.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+        try
+        {
+            int[] output = new int[width * height];
+            for (int y = 0; y < height; y++)
+                Marshal.Copy(IntPtr.Add(bits.Scan0, y * bits.Stride), output, y * width, width);
+            bool wrote = false;
+            for (int y = 0; y < drawHeight; y++)
+            {
+                int targetY = drawY + y;
+                if (targetY < 0 || targetY >= height) continue;
+                double fy0 = y * (double)sourceHeight / drawHeight;
+                double fy1 = (y + 1) * (double)sourceHeight / drawHeight;
+                int sy0 = Math.Max(0, (int)Math.Floor(fy0));
+                int sy1 = Math.Min(sourceHeight - 1, (int)Math.Ceiling(fy1) - 1);
+                if (sy1 < sy0) sy1 = sy0;
+                double cy = (fy0 + fy1) / 2.0;
+                for (int x = 0; x < drawWidth; x++)
+                {
+                    int targetX = drawX + x;
+                    if (targetX < 0 || targetX >= width) continue;
+                    double fx0 = x * (double)sourceWidth / drawWidth;
+                    double fx1 = (x + 1) * (double)sourceWidth / drawWidth;
+                    int sx0 = Math.Max(0, (int)Math.Floor(fx0));
+                    int sx1 = Math.Min(sourceWidth - 1, (int)Math.Ceiling(fx1) - 1);
+                    if (sx1 < sx0) sx1 = sx0;
+                    double cx = (fx0 + fx1) / 2.0;
+                    double best = double.MaxValue;
+                    int chosen = 0;
+                    for (int sy = sy0; sy <= sy1; sy++)
+                    {
+                        int row = sy * sourceWidth;
+                        for (int sx = sx0; sx <= sx1; sx++)
+                        {
+                            int color = sourcePixels[row + sx];
+                            if ((color & 0x00FFFFFF) == background) continue;
+                            double dx = sx + 0.5 - cx, dy = sy + 0.5 - cy;
+                            double distance = dx * dx + dy * dy;
+                            if (distance < best) { best = distance; chosen = color; }
+                        }
+                    }
+                    if (best < double.MaxValue)
+                    {
+                        output[targetY * width + targetX] = chosen;
+                        wrote = true;
+                    }
+                }
+            }
+            // The fitted rectangle can extend a few pixels past a non-square canvas; a master
+            // whose only pixels are in that clipped band still gets one visible display pixel.
+            if (!wrote)
+            {
+                for (int sy = 0; sy < sourceHeight && !wrote; sy++)
+                {
+                    for (int sx = 0; sx < sourceWidth; sx++)
+                    {
+                        int color = sourcePixels[sy * sourceWidth + sx];
+                        if ((color & 0x00FFFFFF) == background) continue;
+                        int targetX = drawX + (int)Math.Floor((sx + 0.5) * drawWidth / sourceWidth);
+                        int targetY = drawY + (int)Math.Floor((sy + 0.5) * drawHeight / sourceHeight);
+                        if (targetX < 0) targetX = 0; else if (targetX >= width) targetX = width - 1;
+                        if (targetY < 0) targetY = 0; else if (targetY >= height) targetY = height - 1;
+                        output[targetY * width + targetX] = color;
+                        wrote = true;
+                        break;
+                    }
+                }
+            }
+            for (int y = 0; y < height; y++)
+                Marshal.Copy(output, y * width, IntPtr.Add(bits.Scan0, y * bits.Stride), width);
+        }
+        finally { target.UnlockBits(bits); }
     }
 }
 
