@@ -6,6 +6,7 @@ map is `docs/README.md`.
 
 ## Current notes
 
+- [native-pixel-diff-cause-2026-12-29.md](native-pixel-diff-cause-2026-12-29.md) — cause analysis for the full candidate-stage filename/pixel mismatch and one instrumented `GenerateMaster` thumbnail boundary.
 - [coverage-ledger-summary.md](coverage-ledger-summary.md) — **authoritative coverage record**
   (schema 2, 2026-12-18): one row per inventory occurrence in `coverage-ledger.csv`,
   machine-readable `coverage-ledger-summary.json`, named timings in `coverage-timings.csv`,

@@ -1,0 +1,562 @@
+﻿{
+    "schemaVersion":  1,
+    "kind":  "dqix-native-pixel-diff-cause-evidence",
+    "evidenceRoot":  "J:\\dqix-native-pixel-diff-cause-2026-12-29",
+    "candidateStage":  {
+                           "nativePngs":  21136,
+                           "apiculaPngs":  21127,
+                           "equalNumericNames":  21127,
+                           "sameCandidateIdentityAtName":  7204,
+                           "differentCandidateIdentityAtName":  13923,
+                           "pixelDifferentPairsFromPriorRun":  13901,
+                           "differentIdentityPairsPixelEqual":  22,
+                           "nativeOnlySemanticIdentityCount":  9,
+                           "apiculaOnlySemanticIdentityCount":  0,
+                           "causeGroups":  {
+                                               "quotedPaletteReference":  1,
+                                               "unsupportedRenderOpcode":  8
+                                           },
+                           "missingCandidates":  [
+                                                     {
+                                                         "png":  "i0008542.png",
+                                                         "source":  "data\\pack_lv5\\enemy.gp2 \u003e z038c.mon \u003e z038c.cchr \u003e decoded.cchr \u003e z038c.nsbmd",
+                                                         "texture":  "z038c_00",
+                                                         "palette":  "z038c_00_pl",
+                                                         "originalId":  "TEXTURE_EXPORT:a074484",
+                                                         "apiculaReview":  [
+                                                                               "Context inspection failed: Nitro metadata errors; see logs\\context02266_part1.txt"
+                                                                           ],
+                                                         "cause":  "Apicula info rejects model render script: unknown render command opcode 0x48."
+                                                     },
+                                                     {
+                                                         "png":  "i0007205.png",
+                                                         "source":  "data\\pack_lv5\\chara_pd.gp2 \u003e d_m701.nsbmd",
+                                                         "texture":  "d_m701_00",
+                                                         "palette":  "d_m700_00$82$cc$",
+                                                         "originalId":  "TEXTURE_EXPORT:a039158",
+                                                         "apiculaReview":  [
+                                                                               "Missing or ambiguous referenced palette \u0027\"d_m700_00$82$cc$\"\u0027.",
+                                                                               "Texture \u0027d_m701_00\u0027 has no unambiguous material/pattern palette reference in its source context."
+                                                                           ],
+                                                         "cause":  "Apicula info palette string retains surrounding quotes; exact palette lookup fails."
+                                                     },
+                                                     {
+                                                         "png":  "i0008536.png",
+                                                         "source":  "data\\pack_lv5\\enemy.gp2 \u003e z038a_f.mon \u003e z038a_f.cchr \u003e decoded.cchr \u003e z038a_f.nsbmd",
+                                                         "texture":  "z038a_f_00",
+                                                         "palette":  "z038a_f_00_pl",
+                                                         "originalId":  "TEXTURE_EXPORT:a074437",
+                                                         "apiculaReview":  [
+                                                                               "Context inspection failed: Nitro metadata errors; see logs\\context02263_part1.txt"
+                                                                           ],
+                                                         "cause":  "Apicula info rejects model render script: unknown render command opcode 0x48."
+                                                     },
+                                                     {
+                                                         "png":  "i0008545.png",
+                                                         "source":  "data\\pack_lv5\\enemy.gp2 \u003e z038c_f.mon \u003e z038c_f.cchr \u003e decoded.cchr \u003e z038c_f.nsbmd",
+                                                         "texture":  "z038c_f_01",
+                                                         "palette":  "z038b_01_pl",
+                                                         "originalId":  "TEXTURE_EXPORT:a074507",
+                                                         "apiculaReview":  [
+                                                                               "Context inspection failed: Nitro metadata errors; see logs\\context02267_part1.txt"
+                                                                           ],
+                                                         "cause":  "Apicula info rejects model render script: unknown render command opcode 0x48."
+                                                     },
+                                                     {
+                                                         "png":  "i0008543.png",
+                                                         "source":  "data\\pack_lv5\\enemy.gp2 \u003e z038c.mon \u003e z038c.cchr \u003e decoded.cchr \u003e z038c.nsbmd",
+                                                         "texture":  "z038c_01",
+                                                         "palette":  "z038b_01_pl",
+                                                         "originalId":  "TEXTURE_EXPORT:a074484",
+                                                         "apiculaReview":  [
+                                                                               "Context inspection failed: Nitro metadata errors; see logs\\context02266_part1.txt"
+                                                                           ],
+                                                         "cause":  "Apicula info rejects model render script: unknown render command opcode 0x48."
+                                                     },
+                                                     {
+                                                         "png":  "i0008537.png",
+                                                         "source":  "data\\pack_lv5\\enemy.gp2 \u003e z038a_f.mon \u003e z038a_f.cchr \u003e decoded.cchr \u003e z038a_f.nsbmd",
+                                                         "texture":  "z038a_f_01",
+                                                         "palette":  "z038b_01_pl",
+                                                         "originalId":  "TEXTURE_EXPORT:a074437",
+                                                         "apiculaReview":  [
+                                                                               "Context inspection failed: Nitro metadata errors; see logs\\context02263_part1.txt"
+                                                                           ],
+                                                         "cause":  "Apicula info rejects model render script: unknown render command opcode 0x48."
+                                                     },
+                                                     {
+                                                         "png":  "i0008534.png",
+                                                         "source":  "data\\pack_lv5\\enemy.gp2 \u003e z038a.mon \u003e z038a.cchr \u003e decoded.cchr \u003e z038a.nsbmd",
+                                                         "texture":  "z038a_00",
+                                                         "palette":  "z038a_00_pl",
+                                                         "originalId":  "TEXTURE_EXPORT:a074414",
+                                                         "apiculaReview":  [
+                                                                               "Context inspection failed: Nitro metadata errors; see logs\\context02262_part1.txt"
+                                                                           ],
+                                                         "cause":  "Apicula info rejects model render script: unknown render command opcode 0x48."
+                                                     },
+                                                     {
+                                                         "png":  "i0008535.png",
+                                                         "source":  "data\\pack_lv5\\enemy.gp2 \u003e z038a.mon \u003e z038a.cchr \u003e decoded.cchr \u003e z038a.nsbmd",
+                                                         "texture":  "z038a_01",
+                                                         "palette":  "z038b_01_pl",
+                                                         "originalId":  "TEXTURE_EXPORT:a074414",
+                                                         "apiculaReview":  [
+                                                                               "Context inspection failed: Nitro metadata errors; see logs\\context02262_part1.txt"
+                                                                           ],
+                                                         "cause":  "Apicula info rejects model render script: unknown render command opcode 0x48."
+                                                     },
+                                                     {
+                                                         "png":  "i0008544.png",
+                                                         "source":  "data\\pack_lv5\\enemy.gp2 \u003e z038c_f.mon \u003e z038c_f.cchr \u003e decoded.cchr \u003e z038c_f.nsbmd",
+                                                         "texture":  "z038c_f_00",
+                                                         "palette":  "z038c_f_00_pl",
+                                                         "originalId":  "TEXTURE_EXPORT:a074507",
+                                                         "apiculaReview":  [
+                                                                               "Context inspection failed: Nitro metadata errors; see logs\\context02267_part1.txt"
+                                                                           ],
+                                                         "cause":  "Apicula info rejects model render script: unknown render command opcode 0x48."
+                                                     }
+                                                 ],
+                           "indexDivergence":  "i0007205.png",
+                           "trailingNativeNumericNames":  [
+                                                              "i0021128.png",
+                                                              "i0021129.png",
+                                                              "i0021130.png",
+                                                              "i0021131.png",
+                                                              "i0021132.png",
+                                                              "i0021133.png",
+                                                              "i0021134.png",
+                                                              "i0021135.png",
+                                                              "i0021136.png"
+                                                          ],
+                           "relevantLogs":  [
+                                                "context02262_part1.txt",
+                                                "context02263_part1.txt",
+                                                "context02266_part1.txt",
+                                                "context02267_part1.txt"
+                                            ],
+                           "interpretation":  "The candidate stage writes decoded source textures/sprites/tiles; it does not rasterize model parts. Same numeric PNG names are sequence IDs, not stable resource identities."
+                       },
+    "thumbnail":  {
+                      "model":  "em0010.nsbmd",
+                      "sourceSha256":  "a3c39687eaba3b02a8116995570091d9126f29e4a44860800dd593416132c0ea",
+                      "differentPixels":  10572,
+                      "outputDirectory":  "J:\\dqix-native-pixel-diff-cause-2026-12-29\\thumbnail-em0010-boundary-7",
+                      "nativeImage":  "native.png",
+                      "apiculaImage":  "apicula.png",
+                      "nativePartCount":  11,
+                      "apiculaPartCount":  11,
+                      "nativeSourceColorCount":  0,
+                      "apiculaSourceColorCount":  0,
+                      "renderOptions":  {
+                                            "yaw":  0.5,
+                                            "pitch":  0.15,
+                                            "fieldOfView":  45,
+                                            "sampling":  "Nearest",
+                                            "twoSided":  false,
+                                            "honorDoubleSided":  true,
+                                            "drawTextured":  true,
+                                            "lighting":  false,
+                                            "supersample":  1,
+                                            "background":  [
+                                                               28,
+                                                               32,
+                                                               42
+                                                           ]
+                                        },
+                      "camera":  {
+                                     "nativeCenter":  [
+                                                          -1.4512750321730796,
+                                                          7.0391187106443125,
+                                                          3.1265517856522975
+                                                      ],
+                                     "apiculaCenter":  [
+                                                           -1.4512749327433061,
+                                                           7.0391189308339239,
+                                                           3.1265517764355608
+                                                       ],
+                                     "nativeRadius":  15.224908991665879,
+                                     "apiculaRadius":  15.22490940553366
+                                 },
+                      "parts":  [
+                                    {
+                                        "partIndex":  0,
+                                        "material":  "Material380",
+                                        "nativeTextureName":  "merami_2",
+                                        "apiculaTextureName":  "bWVyYW1pXzIAAAAAAAAAAA==",
+                                        "nativeTextureRGBA":  "8de46aa80910e8fc834abfe9a4d1cb34b92f50acc0a1d220a7b1adb94db0edda",
+                                        "apiculaTextureRGBA":  "8de46aa80910e8fc834abfe9a4d1cb34b92f50acc0a1d220a7b1adb94db0edda",
+                                        "texturePixelsEqual":  true,
+                                        "triangles":  [
+                                                          8,
+                                                          8
+                                                      ],
+                                        "indicesEqual":  true,
+                                        "nativeUVCount":  220,
+                                        "apiculaUVCount":  220,
+                                        "uvChangedComponents":  36,
+                                        "oneMinusYMatches":  36,
+                                        "firstUvDifference":  {
+                                                                  "item":  16,
+                                                                  "component":  "Y",
+                                                                  "left":  0.029411764705882353,
+                                                                  "right":  0.97058823529411764,
+                                                                  "delta":  0.94117647058823528
+                                                              },
+                                        "positionMaxAbsoluteDelta":  5.468750003956302E-07,
+                                        "nativeAlpha":  0,
+                                        "apiculaAlpha":  0,
+                                        "nativeDoubleSided":  false,
+                                        "apiculaDoubleSided":  false,
+                                        "nativeHidden":  false,
+                                        "apiculaHidden":  false,
+                                        "nativeFlatColor":  null,
+                                        "apiculaFlatColor":  null
+                                    },
+                                    {
+                                        "partIndex":  1,
+                                        "material":  "Scene_Material",
+                                        "nativeTextureName":  "",
+                                        "apiculaTextureName":  "",
+                                        "nativeTextureRGBA":  null,
+                                        "apiculaTextureRGBA":  null,
+                                        "texturePixelsEqual":  false,
+                                        "triangles":  [
+                                                          12,
+                                                          12
+                                                      ],
+                                        "indicesEqual":  true,
+                                        "nativeUVCount":  0,
+                                        "apiculaUVCount":  220,
+                                        "uvChangedComponents":  0,
+                                        "oneMinusYMatches":  0,
+                                        "firstUvDifference":  null,
+                                        "positionMaxAbsoluteDelta":  5.468750003956302E-07,
+                                        "nativeAlpha":  0,
+                                        "apiculaAlpha":  0,
+                                        "nativeDoubleSided":  false,
+                                        "apiculaDoubleSided":  false,
+                                        "nativeHidden":  true,
+                                        "apiculaHidden":  true,
+                                        "nativeFlatColor":  [
+                                                                255,
+                                                                255,
+                                                                255
+                                                            ],
+                                        "apiculaFlatColor":  [
+                                                                 255,
+                                                                 255,
+                                                                 255
+                                                             ]
+                                    },
+                                    {
+                                        "partIndex":  2,
+                                        "material":  "Material25_copy",
+                                        "nativeTextureName":  "merami_h_a1_4",
+                                        "apiculaTextureName":  "bWVyYW1pX2hfYTFfNAAAAA==",
+                                        "nativeTextureRGBA":  "03de316f8d6a09391f9e4c2e60488ffa9e82ce494f50317000c208fb51e549b8",
+                                        "apiculaTextureRGBA":  "03de316f8d6a09391f9e4c2e60488ffa9e82ce494f50317000c208fb51e549b8",
+                                        "texturePixelsEqual":  true,
+                                        "triangles":  [
+                                                          4,
+                                                          4
+                                                      ],
+                                        "indicesEqual":  true,
+                                        "nativeUVCount":  220,
+                                        "apiculaUVCount":  220,
+                                        "uvChangedComponents":  36,
+                                        "oneMinusYMatches":  36,
+                                        "firstUvDifference":  {
+                                                                  "item":  16,
+                                                                  "component":  "Y",
+                                                                  "left":  0.029411764705882353,
+                                                                  "right":  0.97058823529411764,
+                                                                  "delta":  0.94117647058823528
+                                                              },
+                                        "positionMaxAbsoluteDelta":  5.468750003956302E-07,
+                                        "nativeAlpha":  0,
+                                        "apiculaAlpha":  0,
+                                        "nativeDoubleSided":  false,
+                                        "apiculaDoubleSided":  false,
+                                        "nativeHidden":  false,
+                                        "apiculaHidden":  false,
+                                        "nativeFlatColor":  null,
+                                        "apiculaFlatColor":  null
+                                    },
+                                    {
+                                        "partIndex":  3,
+                                        "material":  "Material26_copy",
+                                        "nativeTextureName":  "merami_h_a1_1",
+                                        "apiculaTextureName":  "bWVyYW1pX2hfYTFfMQAAAA==",
+                                        "nativeTextureRGBA":  "1e6429464620adaad91e86843bac9c6dbc9886c72e0241074f7ceecf1e1a4ade",
+                                        "apiculaTextureRGBA":  "1e6429464620adaad91e86843bac9c6dbc9886c72e0241074f7ceecf1e1a4ade",
+                                        "texturePixelsEqual":  true,
+                                        "triangles":  [
+                                                          4,
+                                                          4
+                                                      ],
+                                        "indicesEqual":  true,
+                                        "nativeUVCount":  220,
+                                        "apiculaUVCount":  220,
+                                        "uvChangedComponents":  36,
+                                        "oneMinusYMatches":  36,
+                                        "firstUvDifference":  {
+                                                                  "item":  16,
+                                                                  "component":  "Y",
+                                                                  "left":  0.029411764705882353,
+                                                                  "right":  0.97058823529411764,
+                                                                  "delta":  0.94117647058823528
+                                                              },
+                                        "positionMaxAbsoluteDelta":  5.468750003956302E-07,
+                                        "nativeAlpha":  0,
+                                        "apiculaAlpha":  0,
+                                        "nativeDoubleSided":  false,
+                                        "apiculaDoubleSided":  false,
+                                        "nativeHidden":  false,
+                                        "apiculaHidden":  false,
+                                        "nativeFlatColor":  null,
+                                        "apiculaFlatColor":  null
+                                    },
+                                    {
+                                        "partIndex":  4,
+                                        "material":  "Material27_copy",
+                                        "nativeTextureName":  "merami_h_a1_2",
+                                        "apiculaTextureName":  "bWVyYW1pX2hfYTFfMgAAAA==",
+                                        "nativeTextureRGBA":  "4a4c71dddca37977f0f26e9ad153656ef9dd59374e0f4b12c1d08dd890dde413",
+                                        "apiculaTextureRGBA":  "4a4c71dddca37977f0f26e9ad153656ef9dd59374e0f4b12c1d08dd890dde413",
+                                        "texturePixelsEqual":  true,
+                                        "triangles":  [
+                                                          4,
+                                                          4
+                                                      ],
+                                        "indicesEqual":  true,
+                                        "nativeUVCount":  220,
+                                        "apiculaUVCount":  220,
+                                        "uvChangedComponents":  36,
+                                        "oneMinusYMatches":  36,
+                                        "firstUvDifference":  {
+                                                                  "item":  16,
+                                                                  "component":  "Y",
+                                                                  "left":  0.029411764705882353,
+                                                                  "right":  0.97058823529411764,
+                                                                  "delta":  0.94117647058823528
+                                                              },
+                                        "positionMaxAbsoluteDelta":  5.468750003956302E-07,
+                                        "nativeAlpha":  0,
+                                        "apiculaAlpha":  0,
+                                        "nativeDoubleSided":  false,
+                                        "apiculaDoubleSided":  false,
+                                        "nativeHidden":  false,
+                                        "apiculaHidden":  false,
+                                        "nativeFlatColor":  null,
+                                        "apiculaFlatColor":  null
+                                    },
+                                    {
+                                        "partIndex":  5,
+                                        "material":  "Material25",
+                                        "nativeTextureName":  "merami_h_a2_1",
+                                        "apiculaTextureName":  "bWVyYW1pX2hfYTJfMQAAAA==",
+                                        "nativeTextureRGBA":  "cf73bdcc14556bfa47e84b5a970caa0b7e07066d297c8664a21dec1939da3e09",
+                                        "apiculaTextureRGBA":  "cf73bdcc14556bfa47e84b5a970caa0b7e07066d297c8664a21dec1939da3e09",
+                                        "texturePixelsEqual":  true,
+                                        "triangles":  [
+                                                          16,
+                                                          16
+                                                      ],
+                                        "indicesEqual":  true,
+                                        "nativeUVCount":  220,
+                                        "apiculaUVCount":  220,
+                                        "uvChangedComponents":  36,
+                                        "oneMinusYMatches":  36,
+                                        "firstUvDifference":  {
+                                                                  "item":  16,
+                                                                  "component":  "Y",
+                                                                  "left":  0.055555555555555552,
+                                                                  "right":  0.94444444444444442,
+                                                                  "delta":  0.88888888888888884
+                                                              },
+                                        "positionMaxAbsoluteDelta":  5.468750003956302E-07,
+                                        "nativeAlpha":  0,
+                                        "apiculaAlpha":  0,
+                                        "nativeDoubleSided":  false,
+                                        "apiculaDoubleSided":  false,
+                                        "nativeHidden":  false,
+                                        "apiculaHidden":  false,
+                                        "nativeFlatColor":  null,
+                                        "apiculaFlatColor":  null
+                                    },
+                                    {
+                                        "partIndex":  6,
+                                        "material":  "Material26",
+                                        "nativeTextureName":  "merami_h_a2_3",
+                                        "apiculaTextureName":  "bWVyYW1pX2hfYTJfMwAAAA==",
+                                        "nativeTextureRGBA":  "be01ac968e9dff8e919744125428e3b8601dad752adf9edd7063245c551fb92a",
+                                        "apiculaTextureRGBA":  "be01ac968e9dff8e919744125428e3b8601dad752adf9edd7063245c551fb92a",
+                                        "texturePixelsEqual":  true,
+                                        "triangles":  [
+                                                          16,
+                                                          16
+                                                      ],
+                                        "indicesEqual":  true,
+                                        "nativeUVCount":  220,
+                                        "apiculaUVCount":  220,
+                                        "uvChangedComponents":  36,
+                                        "oneMinusYMatches":  36,
+                                        "firstUvDifference":  {
+                                                                  "item":  16,
+                                                                  "component":  "Y",
+                                                                  "left":  0.055555555555555552,
+                                                                  "right":  0.94444444444444442,
+                                                                  "delta":  0.88888888888888884
+                                                              },
+                                        "positionMaxAbsoluteDelta":  5.468750003956302E-07,
+                                        "nativeAlpha":  0,
+                                        "apiculaAlpha":  0,
+                                        "nativeDoubleSided":  false,
+                                        "apiculaDoubleSided":  false,
+                                        "nativeHidden":  false,
+                                        "apiculaHidden":  false,
+                                        "nativeFlatColor":  null,
+                                        "apiculaFlatColor":  null
+                                    },
+                                    {
+                                        "partIndex":  7,
+                                        "material":  "Material27",
+                                        "nativeTextureName":  "merami_h_a2_3",
+                                        "apiculaTextureName":  "bWVyYW1pX2hfYTJfMwAAAA==",
+                                        "nativeTextureRGBA":  "be01ac968e9dff8e919744125428e3b8601dad752adf9edd7063245c551fb92a",
+                                        "apiculaTextureRGBA":  "be01ac968e9dff8e919744125428e3b8601dad752adf9edd7063245c551fb92a",
+                                        "texturePixelsEqual":  true,
+                                        "triangles":  [
+                                                          16,
+                                                          16
+                                                      ],
+                                        "indicesEqual":  true,
+                                        "nativeUVCount":  220,
+                                        "apiculaUVCount":  220,
+                                        "uvChangedComponents":  36,
+                                        "oneMinusYMatches":  36,
+                                        "firstUvDifference":  {
+                                                                  "item":  16,
+                                                                  "component":  "Y",
+                                                                  "left":  0.055555555555555552,
+                                                                  "right":  0.94444444444444442,
+                                                                  "delta":  0.88888888888888884
+                                                              },
+                                        "positionMaxAbsoluteDelta":  5.468750003956302E-07,
+                                        "nativeAlpha":  0,
+                                        "apiculaAlpha":  0,
+                                        "nativeDoubleSided":  false,
+                                        "apiculaDoubleSided":  false,
+                                        "nativeHidden":  false,
+                                        "apiculaHidden":  false,
+                                        "nativeFlatColor":  null,
+                                        "apiculaFlatColor":  null
+                                    },
+                                    {
+                                        "partIndex":  8,
+                                        "material":  "Material373",
+                                        "nativeTextureName":  "merami_1",
+                                        "apiculaTextureName":  "bWVyYW1pXzEAAAAAAAAAAA==",
+                                        "nativeTextureRGBA":  "bccada20c45f9e7d4777d873adab2f90ac96bbe7d72365812dd6723d653934e1",
+                                        "apiculaTextureRGBA":  "bccada20c45f9e7d4777d873adab2f90ac96bbe7d72365812dd6723d653934e1",
+                                        "texturePixelsEqual":  true,
+                                        "triangles":  [
+                                                          8,
+                                                          8
+                                                      ],
+                                        "indicesEqual":  true,
+                                        "nativeUVCount":  220,
+                                        "apiculaUVCount":  220,
+                                        "uvChangedComponents":  36,
+                                        "oneMinusYMatches":  36,
+                                        "firstUvDifference":  {
+                                                                  "item":  16,
+                                                                  "component":  "Y",
+                                                                  "left":  0.029411764705882353,
+                                                                  "right":  0.97058823529411764,
+                                                                  "delta":  0.94117647058823528
+                                                              },
+                                        "positionMaxAbsoluteDelta":  5.468750003956302E-07,
+                                        "nativeAlpha":  0,
+                                        "apiculaAlpha":  0,
+                                        "nativeDoubleSided":  true,
+                                        "apiculaDoubleSided":  true,
+                                        "nativeHidden":  false,
+                                        "apiculaHidden":  false,
+                                        "nativeFlatColor":  null,
+                                        "apiculaFlatColor":  null
+                                    },
+                                    {
+                                        "partIndex":  9,
+                                        "material":  "Material374",
+                                        "nativeTextureName":  "merami_1",
+                                        "apiculaTextureName":  "bWVyYW1pXzEAAAAAAAAAAA==",
+                                        "nativeTextureRGBA":  "bccada20c45f9e7d4777d873adab2f90ac96bbe7d72365812dd6723d653934e1",
+                                        "apiculaTextureRGBA":  "bccada20c45f9e7d4777d873adab2f90ac96bbe7d72365812dd6723d653934e1",
+                                        "texturePixelsEqual":  true,
+                                        "triangles":  [
+                                                          8,
+                                                          8
+                                                      ],
+                                        "indicesEqual":  true,
+                                        "nativeUVCount":  220,
+                                        "apiculaUVCount":  220,
+                                        "uvChangedComponents":  36,
+                                        "oneMinusYMatches":  36,
+                                        "firstUvDifference":  {
+                                                                  "item":  16,
+                                                                  "component":  "Y",
+                                                                  "left":  0.029411764705882353,
+                                                                  "right":  0.97058823529411764,
+                                                                  "delta":  0.94117647058823528
+                                                              },
+                                        "positionMaxAbsoluteDelta":  5.468750003956302E-07,
+                                        "nativeAlpha":  0,
+                                        "apiculaAlpha":  0,
+                                        "nativeDoubleSided":  true,
+                                        "apiculaDoubleSided":  true,
+                                        "nativeHidden":  false,
+                                        "apiculaHidden":  false,
+                                        "nativeFlatColor":  null,
+                                        "apiculaFlatColor":  null
+                                    },
+                                    {
+                                        "partIndex":  10,
+                                        "material":  "Material375",
+                                        "nativeTextureName":  "merami_1",
+                                        "apiculaTextureName":  "bWVyYW1pXzEAAAAAAAAAAA==",
+                                        "nativeTextureRGBA":  "bccada20c45f9e7d4777d873adab2f90ac96bbe7d72365812dd6723d653934e1",
+                                        "apiculaTextureRGBA":  "bccada20c45f9e7d4777d873adab2f90ac96bbe7d72365812dd6723d653934e1",
+                                        "texturePixelsEqual":  true,
+                                        "triangles":  [
+                                                          8,
+                                                          8
+                                                      ],
+                                        "indicesEqual":  true,
+                                        "nativeUVCount":  220,
+                                        "apiculaUVCount":  220,
+                                        "uvChangedComponents":  36,
+                                        "oneMinusYMatches":  36,
+                                        "firstUvDifference":  {
+                                                                  "item":  16,
+                                                                  "component":  "Y",
+                                                                  "left":  0.029411764705882353,
+                                                                  "right":  0.97058823529411764,
+                                                                  "delta":  0.94117647058823528
+                                                              },
+                                        "positionMaxAbsoluteDelta":  5.468750003956302E-07,
+                                        "nativeAlpha":  0,
+                                        "apiculaAlpha":  0,
+                                        "nativeDoubleSided":  true,
+                                        "apiculaDoubleSided":  true,
+                                        "nativeHidden":  false,
+                                        "apiculaHidden":  false,
+                                        "nativeFlatColor":  null,
+                                        "apiculaFlatColor":  null
+                                    }
+                                ],
+                      "boundary":  "NativeInterpretation.mesh and in-memory DqixModelTexture values immediately before shared pose adapter/rasterizer versus DqixModelGeometry.Read mesh and FileTextures from Apicula DAE immediately before same converter pose adapter/rasterizer."
+                  }
+}
