@@ -3644,6 +3644,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
                         if (changed != null) changed();
 
                         PrepareAnimation();
+                        // The initial fit in PresentSoftware runs before CurrentResult is set and
+                        // therefore permits the blank-frame alpha fallback. Refit after the
+                        // default clip pose is selected so only pixels that the active clip really
+                        // draws determine the initial camera.
+                        if (!legacyWpf) FitVisibleRasterContent(result);
 
                         UpdatePatternFrameIndicator(true);
 
@@ -4342,10 +4347,6 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         Fit();
 
-        // Present() runs before CurrentResult is assigned by the selection path, so Fit()
-        // cannot refine the camera against the result being presented. Pass it directly.
-        FitVisibleRasterContent(result);
-
         RenderSoftwareFrame(result);
 
     }
@@ -4486,6 +4487,24 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             int visibleWidth = maxX - minX + 1, visibleHeight = maxY - minY + 1;
             if (visibleWidth <= 0 || visibleHeight <= 0) return;
+            var currentCamera = BuildCamera();
+            Vector3D forward = currentCamera.Center - currentCamera.Position;
+            if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, -1); else forward.Normalize();
+            Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
+            if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
+            Vector3D up = Vector3D.CrossProduct(right, forward);
+            if (up.LengthSquared > 1e-18) up.Normalize();
+            double aspect = rendered.Width / (double)rendered.Height;
+            double tanHalf = Math.Tan(currentCamera.FieldOfView * Math.PI / 360.0);
+            double ndcX = ((minX + maxX + 1.0) / rendered.Width) - 1.0;
+            double ndcY = 1.0 - ((minY + maxY + 1.0) / rendered.Height);
+            double shiftX = ndcX * aspect * tanHalf * distance;
+            double shiftY = ndcY * tanHalf * distance;
+            center = new Point3D(
+                center.X + right.X * shiftX + up.X * shiftY,
+                center.Y + right.Y * shiftX + up.Y * shiftY,
+                center.Z + right.Z * shiftX + up.Z * shiftY);
+            homeCenter = center;
             double scale = Math.Min(
                 rendered.Width * 0.84 / visibleWidth,
                 rendered.Height * 0.84 / visibleHeight);

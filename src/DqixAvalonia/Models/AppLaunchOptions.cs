@@ -9,6 +9,7 @@ public sealed class AppLaunchOptions
     public string? InitialSelectionId { get; private set; }
     public string? InitialModelContextName { get; private set; }
     public string? InitialSearch { get; private set; }
+    public string? InitialTab { get; private set; }
     public string? DiagnosticsPath { get; private set; }
     public int? WindowWidth { get; private set; }
     public int? WindowHeight { get; private set; }
@@ -69,6 +70,9 @@ public sealed class AppLaunchOptions
                     break;
                 case "--search":
                     options.InitialSearch = NextValue();
+                    break;
+                case "--tab":
+                    options.InitialTab = NextValue();
                     break;
                 case "--diag":
                     options.DiagnosticsPath = NextValue();

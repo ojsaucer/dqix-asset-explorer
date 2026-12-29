@@ -87,6 +87,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private string _previewBadge = "";
     private string _previewNote = "";
     private bool _isSettingsView;
+    private bool _initialTabApplied;
     private bool _hasWorkspace;
     private string _workspaceName = "";
     private string _workspaceChipDetail = "No workspace";
@@ -1601,6 +1602,14 @@ public sealed class MainWindowViewModel : ObservableObject
         };
 
         var activeKind = _activeTab?.Kind ?? TabKind.Preview;
+        if (!_initialTabApplied && !string.IsNullOrWhiteSpace(_options.InitialTab))
+        {
+            _initialTabApplied = true;
+            if (Enum.TryParse<TabKind>(_options.InitialTab, true, out var requestedTab) && kinds.Contains(requestedTab))
+            {
+                activeKind = requestedTab;
+            }
+        }
         if (!kinds.Contains(activeKind))
         {
             activeKind = TabKind.Preview;
