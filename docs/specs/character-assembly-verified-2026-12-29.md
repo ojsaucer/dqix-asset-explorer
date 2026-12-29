@@ -1,6 +1,6 @@
 # Character assembly, equipment and animation evidence
 
-Status: Phase 0–2 research on the USA YDQE ROM. This document separates verified
+Status: Phase 0â€“2 research on the USA YDQE ROM. This document separates verified
 relationships from candidate joins; a member name or companion label does not by
 itself establish an in-game character identity or animation meaning.
 
@@ -18,7 +18,7 @@ The ROM was opened read-only. ROM-derived assets and images are not committed.
 | Body/skeleton | `chara_pd` traced body `d_b090` has 21 native nodes; `chara_pc` `p_b090` has 14. Joint order differs. | Verified two incompatible rig forms. Sex/build/body shape mapping is unknown. |
 | Head/face/hair | Stage 1 uses `d_f004`/`p_f004`, `d_h030c`/`p_h030c`, and the paired hair textures. Runtime batch and native bounds support the role; bone `head` placement is inferred. | Face/hair asset roles corroborated; exact per-appearance selection and texture palette selection are not a complete customization map. |
 | Hair/hat visibility | Stage 1 preview hides hair when optional `d_m304`/`p_m304` hat is selected. | Preview behavior exists. No controlled USA item-to-slot trace proves this specific hat binding; candidate. |
-| Weapon placement | `wpnpos.bin` parser has 12 kinds × 2 placements; sword and chara_pd hand path have native/decomp evidence. | Sword object/resource association verified. Several placements remain inferred by bone slot. |
+| Weapon placement | `wpnpos.bin` parser has 12 kinds Ã— 2 placements; sword and chara_pd hand path have native/decomp evidence. | Sword object/resource association verified. Several placements remain inferred by bone slot. |
 | Shield placement | Controlled USA trace maps Rusty Shield to `p_s009.nsbmd`, runtime object 29. | Resource/object verified. `weaponL` (pd) and `arm1L` (pc) bone attachment remain candidates; shield is absent from `wpnpos.bin`. |
 | Equipment item semantics | `DqixSemanticEquipmentItems` reads item/graphic/stat tables and creates semantic-index item relationships. | Connected to semantic index generation; it does not prove a rendered appearance or attachment for each item. |
 | Player preview assembly | `DqixPlayerStage0Panel`, `DqixPlayerStage0Catalog`, and `DqixPlayerStage1Catalog` compose controlled base, legwear/arms, head, weapon and shield resources; Stage 2 builds named clip lists and rejects track-count mismatches. | A diagnostic Player Preview is wired from `DqixTextureViewer`; it is not a general item-driven equipment assembly pipeline. Semantic-index equipment relationships are not consumed by the preview. |
@@ -29,14 +29,14 @@ The ROM was opened read-only. ROM-derived assets and images are not committed.
 
 ```text
 USA ROM YDQE
-  ├─ chara_pd.gp2 ─ native menu/standing body + optional face/hair/gear + md BCFG/BCA
-  ├─ chara_pc.gp2 ─ native field body + optional face/hair/gear + nested motion packs
-  ├─ chara_mp.gp2 ─ shared field/battle motion packs (NARC members)
-  ├─ wpnpos.bin ─ weapon kind and two placement records (not a shield table)
-  └─ item tables ─ item ID/stat/graphic key; runtime join still needed per slot
+  â”œâ”€ chara_pd.gp2 â”€ native menu/standing body + optional face/hair/gear + md BCFG/BCA
+  â”œâ”€ chara_pc.gp2 â”€ native field body + optional face/hair/gear + nested motion packs
+  â”œâ”€ chara_mp.gp2 â”€ shared field/battle motion packs (NARC members)
+  â”œâ”€ wpnpos.bin â”€ weapon kind and two placement records (not a shield table)
+  â””â”€ item tables â”€ item ID/stat/graphic key; runtime join still needed per slot
 
 Native model -> native node/skeleton -> compatible animation -> pose sample
-       └-> item/resource selection -> runtime object -> attachment point -> rendered configuration
+       â””-> item/resource selection -> runtime object -> attachment point -> rendered configuration
 ```
 
 The viewer preview currently joins members by its explicit catalog and exact
@@ -114,7 +114,7 @@ claim that every item in a category behaves identically.
 Interpretation boundary: the trace proves resource paths and numeric task/object
 indices. It does not prove that an index has the semantic name used by one draw
 local: the existing USA reconciliation documents conflicts for the sword,
-shield, and helm indices. For those classes, “attached” means a controlled
+shield, and helm indices. For those classes, â€œattachedâ€ means a controlled
 resource load/draw at the recorded object index, not a verified bone name. No
 class has a verified bone attachment in this audit. For other classes, the
 table proves the observed resource/object outcome for the named sample; it does
@@ -166,8 +166,8 @@ player rig forms.
 
 `tests/characters/Invoke-CharacterAssemblyRomRegression.ps1` reads the exact
 YDQE ROM read-only, verifies archive hashes, decodes the two character GPC2
-archives and nested motion-pack NARCs, and checks eleven explicit resource
-configurations. The set includes both rig forms, head/face/hair, weapon, shield,
+archives and nested motion-pack NARCs, and checks 12 explicit resource
+configurations, not 12 identified characters. The set includes both rig forms, head/face/hair, weapon, shield,
 helmet, torso, legwear and texture-only glove/footwear samples plus the traced
 cold-start party batch. It separately validates Strength ring's `c000` key and
 absence of player-rig model/texture members. The cold-start batch is not
