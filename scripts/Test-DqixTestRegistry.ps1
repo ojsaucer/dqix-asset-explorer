@@ -94,9 +94,14 @@ if($null -ne $registry.PSObject.Properties['Drivers']){
         Assert ($null -eq $driver.PSObject.Properties['Gate'] -or $driver.Gate -eq $false) "Driver $($driver.Name) claims gate coverage."
     }
 }
-# The gate and the registry must describe the same suite set.
+# The gate and the registry must describe the same suite set. The gate derives its expected
+# list and count from tests/registry.json through ci/Get-DqixGateSuites.ps1.
 $gateText=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Test-DqixPublicReadiness.ps1'))
-$gateSuites=@([regex]::Matches($gateText,"File='(?<name>(?:tests/[A-Za-z0-9_.-]+/)?Test-Dqix[^']+\.ps1)'")|ForEach-Object{$_.Groups['name'].Value})
+Assert ($gateText -match 'Get-DqixGateSuitePlan') 'Gate script does not derive its suite list from tests/registry.json.'
+Assert ($gateText -notmatch 'ExpectedSuiteCount\s*=\s*\d+') 'Gate script still hand-pins ExpectedSuiteCount.'
+. (Join-Path $repoRoot 'ci\Get-DqixGateSuites.ps1')
+$gatePlan=Get-DqixGateSuitePlan -RepoRoot $repoRoot
+$gateSuites=@($gatePlan.Suites | ForEach-Object{[string]$_.File})
 Assert ($gateSuites.Count -ge 20) "Gate suite list could not be parsed ($($gateSuites.Count) entries)."
 $gateSet=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
 foreach($suite in $gateSuites){ Assert ($gateSet.Add($suite)) "Gate runs $suite twice." }

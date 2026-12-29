@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Runs the suites listed in Test-DqixPublicReadiness.ps1, one child process per suite, and logs
+Runs the gate suites derived from tests/registry.json by ci/Get-DqixGateSuites.ps1, one child process per suite, and logs
 each suite's real process exit code. Each child shares this console (-NoNewWindow), because a new
 console window takes the activation that the focus tests need, and reads an empty standard input.
 
@@ -34,27 +34,22 @@ $Extra = @($Extra -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ 
 
 $gate = Join-Path $Root 'scripts\Test-DqixPublicReadiness.ps1'
 if (-not (Test-Path -LiteralPath $gate -PathType Leaf)) { throw "Gate script not found: $gate" }
-$text = Get-Content -LiteralPath $gate -Raw
-$found = [regex]::Matches($text, "@\{File='([^']+)';Args=@\(([^)]*)\)\}")
-if ($found.Count -eq 0 -and $Only.Count -eq 0 -and $Extra.Count -eq 0) { throw 'No suites found in the gate list.' }
-
+$helper = Join-Path $Root 'ci\Get-DqixGateSuites.ps1'
+if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) { throw "Gate suite helper not found: $helper" }
+. $helper
+. (Join-Path $Root 'ci\Invoke-DqixExclusive.ps1')
+$gateLock = Enter-DqixExclusive -Name 'gate' -Operation 'Run-DqixFullGate'
+$gatePlan = Get-DqixGateSuitePlan -RepoRoot $Root
 $suites = New-Object System.Collections.ArrayList
-foreach ($m in $found) {
-    $argText = $m.Groups[2].Value.Trim()
-    $argList = @()
-    if ($argText) { $argList = @($argText -split ',' | ForEach-Object { $_.Trim().Trim("'") } | Where-Object { $_ }) }
-    $file = $m.Groups[1].Value
-    # Same lookup as Test-DqixPublicReadiness.ps1: an explicit tests/ or scripts/ path as written,
-    # then a flat name at the repository root (held root scripts), then under scripts\.
-    $path = if ($file -match '^(tests|scripts)/') { Join-Path $Root $file }
-        elseif (Test-Path -LiteralPath (Join-Path $Root $file) -PathType Leaf) { Join-Path $Root $file }
-        else { Join-Path $Root ('scripts\' + $file) }
+foreach ($planSuite in @($gatePlan.Suites)) {
     [void]$suites.Add([pscustomobject]@{
-        File = $file
-        Args = $argList
-        Path = $path
+        File = [string]$planSuite.File
+        Args = @($planSuite.Args)
+        Path = [string]$planSuite.Path
     })
 }
+if ($suites.Count -eq 0 -and $Only.Count -eq 0 -and $Extra.Count -eq 0) { throw 'No suites found in the gate registry.' }
+
 if ($Only.Count -gt 0) {
     $pick = New-Object System.Collections.ArrayList
     foreach ($name in $Only) {
@@ -240,6 +235,7 @@ foreach ($suite in $suites) {
 } finally {
     if ($null -eq $previousTestOutputRoot) { Remove-Item Env:DQIX_TEST_OUTPUT_ROOT -ErrorAction SilentlyContinue } else { $env:DQIX_TEST_OUTPUT_ROOT = $previousTestOutputRoot }
     [void](Remove-DqixGateTestOutput $testOutputRoot $gateOutputBase)
+    Exit-DqixExclusive -Lease $gateLock
 }
 if ($fail -gt 0) { exit 1 }
 exit 0

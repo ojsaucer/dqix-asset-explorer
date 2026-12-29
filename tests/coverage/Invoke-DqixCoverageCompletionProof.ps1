@@ -38,6 +38,9 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Run this proof script with Windows PowerShell -STA.' }
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+. (Join-Path $RepoRoot 'ci\Invoke-DqixExclusive.ps1')
+$coverageLock = Enter-DqixExclusive -Name 'coverage' -Operation 'coverage completion proof'
+try {
 $Workbench = Join-Path $RepoRoot 'docs\workbench'
 if ([string]::IsNullOrWhiteSpace($LedgerPath)) { $LedgerPath = Join-Path $Workbench 'coverage-ledger.csv' }
 if ([string]::IsNullOrWhiteSpace($ManifestPath)) { $ManifestPath = Join-Path $Workbench 'export-coverage-completion-manifest-2026-12-23.tsv' }
@@ -576,3 +579,7 @@ else { Write-Host ('audit kept at ' + $auditRoot) }
 if ($failedRows.Count -gt 0) { throw ('coverage completion proof has ' + $failedRows.Count + ' failed row(s): ' + (($failedRows | Select-Object -First 10) -join ' ; ')) }
 if ($verifyFailures.Count -gt 0) { throw ('coverage completion proof has ' + $verifyFailures.Count + ' verification failure(s)') }
 Write-Host ('PASS coverage completion proof: ' + $ManifestPath + ' ; ' + $ProofPath)
+
+} finally {
+    Exit-DqixExclusive -Lease $coverageLock
+}

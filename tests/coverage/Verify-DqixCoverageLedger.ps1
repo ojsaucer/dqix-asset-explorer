@@ -45,6 +45,9 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'ci\Invoke-DqixExclusive.ps1')
+$coverageLock = Enter-DqixExclusive -Name 'coverage' -Operation 'coverage ledger verification'
+try {
 $script:StartedAt = Get-Date
 
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) { $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
@@ -1194,3 +1197,7 @@ for ($pi = 0; $pi -lt $ProofNames.Count; $pi++) {
 }
 Write-Host ('PASS proof types ' + ($proofParts -join ' '))
 Write-Host ('PASS coverage ledger verify elapsed_ms=' + $elapsed)
+
+} finally {
+    Exit-DqixExclusive -Lease $coverageLock
+}
