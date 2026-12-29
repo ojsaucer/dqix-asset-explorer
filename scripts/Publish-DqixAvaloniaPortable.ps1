@@ -36,7 +36,9 @@ $appExe = Join-Path $appStage 'DQIXAssetExplorer.Avalonia.exe'
 if (-not (Test-Path -LiteralPath $appExe)) { throw "Avalonia publish did not create $appExe" }
 Move-Item -LiteralPath $appExe -Destination (Join-Path $appStage 'DQIXAssetExplorer.exe')
 $apiculaDirectory = Join-Path $appStage 'apicula-latest-windows'
-New-Item -ItemType Directory -Path $apiculaDirectory | Out-Null
+if (-not (Test-Path -LiteralPath $apiculaDirectory)) {
+    New-Item -ItemType Directory -Path $apiculaDirectory | Out-Null
+}
 foreach ($name in @('apicula.exe', 'LICENSE.txt', 'SOURCE.txt')) {
     $source = Join-Path $repo (Join-Path 'apicula-latest-windows' $name)
     if (-not (Test-Path -LiteralPath $source)) { throw "Required apicula payload file is missing: $source" }
