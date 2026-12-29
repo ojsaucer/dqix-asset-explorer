@@ -35,3 +35,17 @@ accepted floor is 0.90.
 | Map | `Z05M01` | 0.99491 | 1116 | 0.0599 |
 
 All ten samples used the GPU renderer successfully and exceeded the 0.90 floor.
+
+## Model routing checks
+
+The parity harness exercised the browser's `GpuRenderingRequested` method with a real decoded
+model result and `DQIX_RENDER_BACKEND=auto`:
+
+| Runtime case | Selected backend | Diagnostic reason | Result |
+| --- | --- | --- | --- |
+| `chara_sub/e001`, 596 triangles and 6 parts, no active playback | GPU | `GPU selected: large complex static preview (596 triangles, 6 parts)` | Passed |
+| Same model with active animation | Software | `software selected: animation playback is active` | Passed |
+
+The map UI routing checks remain as recorded by commit `e73c909`: automatic map preview uses
+GPU; `software` and `opengl` environment overrides choose their requested backend; a forced
+GPU initialization failure draws with software and records the failure reason.
