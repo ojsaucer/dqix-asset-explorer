@@ -281,6 +281,7 @@ public partial class MainWindow : Window
             {
                 Visible = true
             };
+            _modelBrowser.UseSelectedTextureOnly(false);
             _modelBrowser.ShowAnimationsPanel = true;
             _modelBrowser.ModelLoaded += OnModelBrowserStateChanged;
             _modelBrowser.SelectionChanged += OnModelBrowserStateChanged;
