@@ -3227,23 +3227,27 @@ public sealed class DqixModelResources
                     foreach (var binding in bindings) if (binding.Model >= 0 && nativeNames[binding.Model] == null) nativeNames[binding.Model] = binding.ModelName ?? "";
                     var meshes = new DqixModelMesh[daes.Length];
                     DqixNsbmdModel nativeScene = null;
-                    try { nativeScene = DqixNsbmd.ReadGeometry(native, context.NativePath); }
+                    try { nativeScene = DqixNsbmd.Read(native, context.NativePath); }
                     catch (Exception error) { if (error is OperationCanceledException) throw; }
-                    bool nativeHasHiddenDraws = false;
-                    if (nativeScene != null) foreach (DqixNsbmdDraw draw in nativeScene.RenderDraws) if (!draw.Visible) { nativeHasHiddenDraws = true; break; }
                     for (int index = 0; index < daes.Length; index++)
                     {
                         meshes[index] = DqixModelGeometry.Read(daes[index], token);
-                        if (nativeHasHiddenDraws && String.Equals(nativeScene.ModelName ?? "", meshes[index].ModelName ?? "", StringComparison.Ordinal))
+                        if (nativeScene != null && nativeScene.RenderDraws.Count > 0 &&
+                            String.Equals(nativeScene.ModelName ?? "", meshes[index].ModelName ?? "", StringComparison.Ordinal))
                         {
                             bool[] hidden = new bool[nativeScene.RenderDraws.Count];
                             int[] drawMaterials = new int[nativeScene.RenderDraws.Count];
+                            int[] drawShapes = new int[nativeScene.RenderDraws.Count];
+                            int[] drawNodes = new int[nativeScene.RenderDraws.Count];
                             for (int d = 0; d < nativeScene.RenderDraws.Count; d++)
                             {
-                                hidden[d] = !nativeScene.RenderDraws[d].Visible;
-                                drawMaterials[d] = nativeScene.RenderDraws[d].MaterialIndex;
+                                DqixNsbmdDraw draw = nativeScene.RenderDraws[d];
+                                hidden[d] = !draw.Visible;
+                                drawMaterials[d] = draw.MaterialIndex;
+                                drawShapes[d] = draw.ShapeIndex;
+                                drawNodes[d] = draw.NodeIndex;
                             }
-                            meshes[index] = DqixModelGeometry.Read(daes[index], token, hidden, drawMaterials);
+                            meshes[index] = DqixModelGeometry.Read(daes[index], token, hidden, drawMaterials, drawShapes, drawNodes);
                         }
                     }
                     // Node type evidence: count native render-script shapes attached to each node so the
@@ -3340,13 +3344,26 @@ public sealed class DqixModelResources
                                                     patternAddress.TransformResolved = address.TransformResolved;
                                                     try { DqixModelResources.ResolveTextureTransform(patternAddress, tex); } catch { patternAddress = null; }
                                                 }
-                                                using (var decoded = DqixTextureEvidence.Decode(tex, pal))
+                                                string fileName = "pattern-" + pat.Name + "-" + pt.Material + "-" + patKey.Frame + ".png";
+                                                string path = null;
+                                                // Cache hit: the verified cache destination already holds this exact frame PNG
+                                                // (receipt-verified above). Reuse it instead of decoding and PNG-encoding every
+                                                // pattern frame into pending on every load.
+                                                if (hit)
                                                 {
-                                                    string fileName = "pattern-" + pat.Name + "-" + pt.Material + "-" + patKey.Frame + ".png";
-                                                    string path = Path.Combine(pending, fileName);
-                                                    decoded.Save(path, System.Drawing.Imaging.ImageFormat.Png);
-                                                    patKey.Path = path;
-                                                    patKey.TextureSHA256 = DqixModelResources.Hash(path, token);
+                                                    string cachedPath = Path.Combine(destination, fileName);
+                                                    if (File.Exists(cachedPath)) path = cachedPath;
+                                                }
+                                                if (path == null)
+                                                {
+                                                    using (var decoded = DqixTextureEvidence.Decode(tex, pal))
+                                                    {
+                                                        path = Path.Combine(pending, fileName);
+                                                        decoded.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                                                    }
+                                                }
+                                                patKey.Path = path;
+                                                patKey.TextureSHA256 = DqixModelResources.Hash(path, token);
                                                     // Compute transformed UV from the part's source UV using the resolved transform.
                                                     if (patternAddress != null && patternAddress.TransformResolved)
                                                     {
@@ -3363,7 +3380,6 @@ public sealed class DqixModelResources
                                                             }
                                                         }
                                                     }
-                                                }
                                             }
                                         }
                                         catch { /* leave Path null; base texture retained */ }
@@ -3379,6 +3395,24 @@ public sealed class DqixModelResources
                             CheckAnimationAttachment(parsed.Clips.Count, expectedAnimationCount);
                     bool clipMismatch;
                     var mesh = Merge(meshes, nativeNames, out clipMismatch, token);
+                    if (nativeScene != null && daes.Length == 1 &&
+                        String.Equals(nativeScene.ModelName ?? "", mesh.ModelName ?? "", StringComparison.Ordinal))
+                    {
+                        mesh.NativeVersion = nativeScene.Version;
+                        mesh.NativeBounds = nativeScene.Bounds == null ? new float[0] : (float[])nativeScene.Bounds.Clone();
+                        mesh.NativeUpScale = nativeScene.UpScale;
+                        mesh.NativeVertexCount = nativeScene.VertexCount;
+                        mesh.NativePolygonCount = nativeScene.PolygonCount;
+                        mesh.NativeQuadCount = nativeScene.QuadCount;
+                        mesh.NativeHasEmbeddedTextures = nativeScene.HasEmbeddedTextures;
+                        mesh.NativeSiblingTexture = nativeScene.SiblingTexture ?? "";
+                        mesh.NativePaletteNames = nativeScene.PaletteNames.ToArray();
+                        mesh.NativePalettes = nativeScene.Palettes.Select(p => p == null ? new int[0] : (int[])p.Clone()).ToArray();
+                        mesh.NativeTexelBlock = nativeScene.TexelBlock;
+                        mesh.NativePaletteBound = nativeScene.PaletteBound;
+                        mesh.NativePaletteConflict = nativeScene.PaletteConflict;
+                        mesh.NativeProvenance = "DqixNsbmd.Read(" + (context.NativeSHA256 ?? "") + ")";
+                    }
                     int unavailableClips = Math.Max(0, expectedAnimationCount - mesh.Clips.Count);
                     var details = new StringBuilder().AppendLine(Limitations).AppendLine()
                         .Append("Context: ").AppendLine(context.Id).Append("Source: ").AppendLine(context.Source)
@@ -3458,6 +3492,54 @@ public sealed class DqixModelResources
                             (b.Address.ConverterMaterialName != part.MaterialName || b.Address.ConverterModelName != part.ModelName);
                         // Phase 3: keep the native addressing on the part so material (BTA0) UV SRT can be applied per frame.
                         if (b != null) { part.Address = b.Address; part.MaterialTextureName = b.TextureName; }
+                        if (nativeScene != null)
+                        {
+                            DqixNsbmdMaterial nm = nativeScene.Materials.FirstOrDefault(m => m.Index == part.MaterialIndex &&
+                                String.Equals(m.Name ?? "", part.MaterialName ?? "", StringComparison.Ordinal));
+                            if (nm == null) nm = nativeScene.Materials.FirstOrDefault(m => m.Index == part.MaterialIndex);
+                            if (nm != null)
+                            {
+                                part.NativeDiffuseAmbient = nm.DiffuseAmbient;
+                                part.NativeSpecularEmission = nm.SpecularEmission;
+                                part.NativePolygonAttr = nm.PolygonAttr;
+                                part.NativeTextureParameters = nm.TextureParameters;
+                                part.NativeTextureMask = nm.TextureMask;
+                                part.NativePaletteName = nm.PaletteName ?? "";
+                                part.NativePaletteBase = nm.PaletteBase;
+                            }
+                            if (b != null)
+                            {
+                                if (nm == null)
+                                {
+                                    part.NativeDiffuseAmbient = b.Address.DiffuseAmbient;
+                                    part.NativeSpecularEmission = b.Address.SpecularEmission;
+                                    part.NativePolygonAttr = b.Address.PolygonAttr;
+                                    part.NativeTextureParameters = b.Address.Parameters;
+                                    part.NativeTextureMask = b.Address.Mask;
+                                    part.NativePaletteName = b.PaletteName ?? "";
+                                }
+                                DqixNsbmdTexture nt = nativeScene.Textures.FirstOrDefault(t =>
+                                    String.Equals(t.Name ?? "", b.TextureName ?? "", StringComparison.Ordinal));
+                                if (nt == null && nm != null && nm.TextureIndex >= 0 && nm.TextureIndex < nativeScene.Textures.Count)
+                                    nt = nativeScene.Textures[nm.TextureIndex];
+                                if (nt != null)
+                                {
+                                    part.NativeTextureFormat = nt.Format;
+                                    part.NativeTextureRawParameters = nt.Parameters;
+                                    part.NativeTextureOriginalWidth = nt.OriginalWidth;
+                                    part.NativeTextureOriginalHeight = nt.OriginalHeight;
+                                    part.NativeTexturePaletteIndex = nt.PaletteIndex;
+                                    part.NativeTexturePaletteCount = nt.PaletteCount;
+                                    part.NativeTextureBank = !String.IsNullOrEmpty(nt.Bank) ? nt.Bank : (b.ExternalBank ?? "");
+                                    part.NativeTextureProvenance = !String.IsNullOrEmpty(nt.Provenance) ? nt.Provenance : (b.TextureOrigin ?? "");
+                                }
+                                else
+                                {
+                                    part.NativeTextureBank = b.ExternalBank ?? "";
+                                    part.NativeTextureProvenance = !String.IsNullOrEmpty(b.TextureOrigin) ? b.TextureOrigin : (b.Reason ?? "");
+                                }
+                            }
+                        }
                         if (identityMismatch) part.Reason = "Native model/material name and converter index identity differ.";
                         // A textureless material resolved to its native diffuse colour renders as a flat base colour.
                         // It carries no texture, no UV dependency and no sampling, so it is settled here. The reason

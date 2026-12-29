@@ -128,7 +128,8 @@ $csSourcePaths = @{
 $paths=@()
 foreach ($name in $helpers) { if ($csSourcePaths.ContainsKey($name)) { $paths += Join-Path (Split-Path -Parent $PSScriptRoot) $csSourcePaths[$name] } else { $paths += Join-Path (Split-Path -Parent $PSScriptRoot) $name } }
 foreach ($name in $extras) { $paths += Join-Path (Split-Path -Parent $PSScriptRoot) $name }
-$referenced=@('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','PresentationCore','PresentationFramework','WindowsFormsIntegration','WindowsBase','System.Xaml','Accessibility')
+$paths += @('src\DqixRendering\RenderContract.cs','src\DqixRendering\RenderSceneBinary.cs','src\DqixRendering.OpenGL\Gl.cs','src\DqixRendering.OpenGL\WglContext.cs','src\DqixRendering.OpenGL\OpenGLRenderBackend.cs') | ForEach-Object { Join-Path (Split-Path -Parent $PSScriptRoot) $_ }
+$referenced=@('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','PresentationCore','PresentationFramework','WindowsFormsIntegration','WindowsBase','System.Xaml','Accessibility','System.Numerics')
 # A gate run compiles the same helper sources in many fresh processes. Compile the set once to an
 # on-disk DLL and let later suites load that DLL instead of compiling again. Without
 # DQIX_COMPILE_CACHE, use the user LocalApplicationData Temp folder (suites redirect TEMP into

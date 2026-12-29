@@ -1,0 +1,206 @@
+# DQIX GPU rendering slice 3 (Agent 2, 2026-12-29)
+
+Status: implemented and measured on Windows; slice 3 worktree on branch
+`work/agent2-gpu-rendering-2026-12-29` (slice 2 accepted commit `de52540`; slice 3 checkpoint
+commit `3306eda`). Companion docs: `rendering-contract-2026-12-29.md`,
+`agent1-geometry-texture-contract-2026-12-29.md`,
+`rendering-gpu-slice2-2026-12-29.md`, `dashboard/performance.json` (slice 2 data),
+`dashboard/agent-2.json`.
+
+Evidence is in `C:/Users/johnn/AppData/Local/Temp/agent2-gpu-20261229/` and contains
+ROM-derived PNGs/scenes, so it is **not committed**: `slice3-probe4/` (focused baseline
+`complex-textured-model` 256x192 after the fix), `final-256-v2/` and
+`final-real-model-877x195-v2/` (slice 2 before numbers), `slice3-playback-*-run*.json`
+(1920x1080 playback), `fallback-viewport` check log. No gate, exe build or CI run was run.
+
+## 1. Blended-part parity (GPU backend only)
+
+Root causes found and fixed in the GPU backend / adapter:
+
+1. **Pose texture upload clobbered a part texture.** `UploadPose` switched back to texture unit
+   0 and then called `glTexImage2D`, replacing the last bound part texture with pose floats.
+   It now uploads while unit 1 (bone texture) is bound. This was the dominant colour/shape
+   error; software was never changed.
+2. **Material and alpha state were not mirrored.** The shader now applies BMA0 material tint,
+   ambient/emission/specular, native 5-bit opacity scaling and integer alpha rules in the same
+   order and integer math as `DqixModelRasterizer`; the adapter classifies alpha by the preview
+   rule (drawable `NativeAlpha==0` hidden, `NativeAlpha` 1..30 with evidence scales alpha and
+   blends, `HasAlpha` blends), not the export-only `DqixExportMaterialAlpha.Classify`.
+3. **Blend order was per part, not global.** Blended triangles from all parts are now sorted
+   globally far-to-near by average view-space Z with part/triangle tie-breaks (matching software
+   `AlphaDepthOrder`) and drawn in part runs; opaque parts stay depth-tested. Frame alpha is
+   forced opaque (255) like software.
+4. **Five native skin influences.** Slice 2 exported top four renormalised; slice 3 exports all
+   five (loader-normalised), and the backend accepts 4- or 5-influence arrays and skins all
+   five in the vertex shader.
+
+Same parity check (software final frame vs GPU frame, 120 model frames, 256x192,
+`complex-textured-model`), before vs after:
+
+| Metric | Slice 2 before | Slice 3 after |
+| --- | ---: | ---: |
+| Exact pixel fraction | 0.85118 | **0.90456** |
+| Differing pixels | 7,315 | **4,691** |
+| Mean absolute channel diff | 5.0149 | **0.9798** |
+| Software / GPU non-background pixels | 7,318 / ~7,192 | 7,318 / 7,192 |
+
+At 877x195 (model surface in the real window), the same check improves from slice 2
+0.95586 / 7,548 differing px / mean diff 0.9854 to slice 3 **0.9968 / 547 differing px /
+mean diff 0.0461** (same background fraction 0.9559 on both sides; focused run
+`slice3-probe877`).
+
+**What the residue is, plainly:** the remaining 4,691 pixels are not a layering or material
+error. The sphere centre pixel matches software RGB exactly. 126 silhouette pixels differ
+because GPU float32 skinning/rasterisation covers a slightly different edge than the software
+double-precision rasteriser, and 4,565 overlapping pixels differ by small amounts: mostly ±1-9
+per channel from fixed-function 8-bit blend rounding, plus 1-pixel nearest-texel boundary
+flips on the 578x578 texture from float32 UV interpolation (the pattern specks shift by at most
+one texel). The software path uses its own double-precision rasteriser, so GPU parity is a
+measured approximation, not a bit-exact copy claim.
+
+## 2. GPU blank-model fallbacks
+
+The OpenGL backend now mirrors the software `RenderChain`: normal → native opacity off (only
+when native opacity was used) → ignore alpha (when opted in) → two-sided repeats in the same
+order, each retry only when the frame stays background-only. The backend reports
+`HasVisibleGeometry`, `UsedIgnoreAlphaFallback`, `UsedNativeOpacityDisabledFallback`,
+`UsedTwoSidedFallback`, `UsedTurnedYawFallback`, `RenderAttempts`.
+
+The viewport (`DqixGpuViewport`) owns the two preview fallbacks:
+
+- **First-clip pose (collapsed rest):** the preview sets `restFallbackClipTime`; the GPU
+  viewport receives it and renders clip 0 at that time through GPU skeletal skinning instead
+  of the blank rest pose. The blank GPU frame is returned as a GPU frame (not a software
+  fallback), so `ApplyBlankRestFallbacks` continues on the GPU.
+- **Turned-yaw edge-on camera:** the preview's `ApplyBlankRestFallbacks` detects the edge-on
+  outline, sets yaw to the fallback yaw and re-enters the GPU path; the GPU renders the turned
+  view.
+- **Ignore-alpha / two-sided / native-opacity retries:** passed to the backend as
+  `RenderFrameOptions` flags; active clips suppress ignore-alpha exactly like `RenderCurrent`.
+
+Verified GPU fallback result (256x192, scene exported by the benchmark, fallback flags on):
+`known-problematic-edge-on-plane` was blank background only in slice 2 (0.89211, 5,303 px
+different); with the GPU turned-yaw fallback it returns a visible frame (5 attempts,
+`usedTurnedYawFallback=true`) with 6 differing pixels, exact fraction **0.99988**, mean diff
+0.0018.
+
+End-to-end viewport check (`check-fallback-viewport.ps1`, real host preview, same two
+models on software and on `DQIX_RENDER_BACKEND=opengl`):
+
+| Model | Software preview | GPU preview |
+| --- | --- | --- |
+| edge-on plane (`M09M00DD`) | rest blank -> `turnedFallbackYaw=0` (fallback yaw), visible, 2 triangles | **renders on GPU**: `turnedFallbackYaw=0`, visible, 2 triangles, GpuStatus `opengl: ...` |
+| collapsed rest (`ev145000000`) | rest blank -> `restFallbackClipTime=0.1166667`, visible, 8 triangles | **renders on GPU**: `restFallbackClipTime=0.1166667`, visible, 8 triangles, GpuStatus `opengl: ... (CPU material evaluation + incremental scene update; skeletal skinning on GPU)` |
+
+A first pass of this check exposed a real GPU-only gap: GPU rest rendering skinned the
+bind positions, so the collapsed rest shape looked visible and the preview never entered the
+first-clip fallback. The fix (in `DqixGpuViewport` only) builds the no-clip rest scene from
+raw `part.Positions` exactly like software and reuses the skinned scene for active clips and
+for the first-clip fallback time. The check was rerun after the fix: both fallback models now
+take the same preview fallback on GPU and render there with no software fallback;
+`DqixModelPreview` compile (0 errors) and bench build (0 errors) pass.
+
+Cases that still use the software fallback: only hard failures (OpenGL context/shader/scene
+creation or update exception, or a host without the OpenGL library). A blank GPU frame is no
+longer a software fallback; for a model that software also draws blank (for example no
+geometry) the GPU returns the blank frame. The benchmark probe's raw frame export does not
+apply the preview's first-clip pose fallback; that fallback lives in the viewport.
+
+## 3. Material/pattern animation on the GPU path
+
+CPU evaluation of BTA0/BMA0/BTP0 remains (`DqixModelSkin.ApplyMaterialAnimation`), but the
+per-frame re-export/re-upload was replaced with in-place scene updates through the new
+`IRenderSceneUpdateBackend.UpdateScene`:
+
+- Only changed materials, changed/added pattern textures and changed per-vertex UVs are sent.
+  Vertex/index buffers stay on the GPU and are only rewritten (dynamic draw) when UVs change;
+  unchanged textures stay uploaded. Managed scratch buffers are reused and GPU material
+  objects are updated in place (no per-frame material allocations).
+- Viewport `GpuStatus` reports `(CPU material evaluation + incremental scene update; skeletal
+  skinning on GPU)`.
+
+1920x1080 window result (`z077a_i1`, clip `777_i`, 6 s per run, 3 runs per backend, off-screen
+window forced to 1920x1080 with `SetWindowPos` + `SWP_NOSENDCHANGING` because Windows clamps
+normal windows to the 1280x720 desktop; window 1920x1080, client 1904x1041, model surface
+1336x350):
+
+| Case | Runs FPS | Median FPS (min-max, spread) | Frame median ms | Frame p95 ms | Frame p99 ms | Render work mean ms | CPU load during (min-max) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| OpenGL | 58.36 / 53.72 / 55.40 | **55.40** (53.72-58.36, 4.64) | 16.834 (16.757-16.854) | 28.385 (27.773-28.863) | 33.680 (30.066-36.528) | 5.447 (5.094-5.704) | 48.4% (37.3-55.2%) |
+| Software | 59.49 / 59.10 / 59.42 | **59.42** (59.10-59.49, 0.39) | 16.674 (16.665-16.693) | 25.598 (25.567-26.250) | 29.130 (29.120-31.243) | 2.782 (2.728-2.945) | 49.4% (44.6-55.7%) |
+
+CPU load before/after the GPU runs was 20/28%, 69/28%, 34/59% for runs 1/2/3; the
+reporting script records free physical memory before and after as well. Run 2 (53.72 FPS)
+ran at the highest during-load (55.2%); run 3 (55.40 FPS) at the lowest (37.3%); no run was
+discarded. Values are medians with min-max and spread; every run had
+`wraps=2`, `repeatedTimes=0`, 326-344 GPU frames and 347-351 software frames in about 5.9 s.
+
+Plain statement: **the GPU path is still under 60 FPS** - 3-run median **55.40 FPS**
+(53.72-58.36) at the 1920x1080 window / 1336x350 surface, versus software median 59.42 FPS
+(59.10-59.49). Incremental update keeps GPU render work at 5.45 ms mean, but frame p95 is
+28.4 ms (dropped frames), so the display-paced loop lands at 53.7-58.4 FPS. Both backends
+are under 60 on this 9-part texture-animated model at this surface; the software path was
+already fast (2.78 ms work) and the GPU path is 4.0 FPS behind it in this case.
+
+## 4. Clean 1920x1080 measurement protocol
+
+- Each case was run 3 times as separate invocations (fresh viewer, same model, clip, 6 s).
+- The playback script records window/client/surface sizes, CPU load before/during/after
+  (`Win32_Processor LoadPercentage` and a 1 s `Processor\% Processor Time` sample during the
+  run), and free physical memory before/after.
+- No run was discarded; any anomalous run is named in the table below with its reason.
+- Machine: reference PC `JAY`, Intel Core i7-9750H, 15.84 GB RAM, NVIDIA GeForce RTX 2060
+  (OpenGL 4.6.0 NVIDIA 591.59), Windows NT 10.0.26300, primary desktop 1280x720.
+
+## 5. Agent 1 contract fields (additive only)
+
+Names added to `src/DqixRendering/RenderContract.cs` (defaults mean "not provided"; old
+scenes and consumers still work; `.dqixscene` carries them in a trailing `DXS2` extension block
+parsed only when bytes remain):
+
+- `RenderScene`: `DeclaredBounds`, `UpScale`, `NativeVersion`, `NativeVertexCount`,
+  `NativePolygonCount`, `NativeQuadCount`, `HasEmbeddedTextures`, `SiblingTexture`,
+  `PaletteNames`, `Palettes`, `TexelBlock`, `PaletteBound`, `PaletteConflict`, `Provenance`.
+- `RenderPart`: `NativeDrawOrdinal`, `NativeShapeIndex`, `NativeNodeIndex`,
+  `NativeMaterialIndex`, `NativeDrawOrdinals`, `NativeShapeIndices`, `NativeNodeIndices`.
+- `RenderMaterial`: `DiffuseAmbient`, `SpecularEmission`, `PolygonAttr`, `TextureParameters`,
+  `TextureMask`, `PaletteName`, `PaletteBase`; plus evaluated material fields `ApplyMaterial`,
+  `MaterialR/G/B`, `ApplyAmbient`, `AmbientR/G/B`, `EmissionR/G/B`, `SpecularR/G/B`,
+  `NativeAlpha`, `ApplyNativeOpacity`, `IntrinsicAlphaMode`.
+- `RenderTexture`: `Format`, `Parameters`, `OriginalWidth`, `OriginalHeight`, `PaletteIndex`,
+  `PaletteCount`, `Bank`, `Provenance`.
+- `RenderFrameOptions` / `RenderFrameResult` fallback fields and
+  `IRenderSceneUpdateBackend.UpdateScene`.
+
+Both the benchmark adapter and the viewport `BuildScene` fill these fields. Contract doc:
+`rendering-contract-2026-12-29.md`; Agent 1 hand-off:
+`agent1-geometry-texture-contract-2026-12-29.md`.
+
+## Defects and limits
+
+- Three-run playback numbers in section 3 were measured before the rest-view-only
+  `DqixGpuViewport` fix (the initial rest scene draw). Active-clip rendering and `UpdateScene`
+  are unchanged by that fix. A post-fix GPU confirmation measured 58.51 FPS, 16.573 ms frame
+  median, 27.166 ms p95, and 48.1% CPU load (`slice3-playback-gpu-postfix.json`); the three-run
+  result remains under 60 FPS.
+- The `-Runs 3` convenience loop in `Measure-DqixPlayback.ps1` failed on run 2 because clip
+  selection disappeared after the first WinForms message loop. The reported three-run results
+  came from six separate fresh-viewer invocations (`*-run1.json` through `*-run3.json`), with
+  no discarded runs.
+- The GPU path still loses to software by about 4 FPS on this large-surface
+texture-animated model (GPU median 55.40 vs software 59.42 FPS at 1920x1080 window).
+- Parity residue is expected rasterisation/rounding difference, not bit-exactness (see
+  section 1). The benchmark probe's raw frame export does not apply the preview's first-clip
+  pose fallback; that path is covered by the end-to-end viewport check above.
+- EGL/Linux is still design-only and unexecuted; no gate, exe build or CI was run.
+- Slice 2's smaller-surface 877x195 playback baseline (software 41.68 vs OpenGL 43.16 FPS)
+  is not directly comparable to the 1920x1080 / 1336x350 surface measured here.
+
+## Reproduce
+
+```
+dotnet build tools\DqixRenderBench\DqixRenderBench.csproj -c Release
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File scripts\Measure-DqixRenderingBaseline.ps1 -Category complex-textured-model -SkipMaps -EvidenceDirectory <dir> -Width 256 -Height 192
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File scripts\Measure-DqixPlayback.ps1 -ModelPattern 'z077a_i1' -Seconds 6 -WindowWidth 1920 -WindowHeight 1080 -OutJson <sw.json>
+DQIX_RENDER_BACKEND=opengl powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File scripts\Measure-DqixPlayback.ps1 -ModelPattern 'z077a_i1' -Seconds 6 -WindowWidth 1920 -WindowHeight 1080 -OutJson <gl.json>
+```
