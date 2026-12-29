@@ -7,6 +7,7 @@ public sealed class AppLaunchOptions
     public string? PreferencesPath { get; private set; }
     public string? InitialCategory { get; private set; }
     public string? InitialSelectionId { get; private set; }
+    public string? InitialModelContextName { get; private set; }
     public string? InitialSearch { get; private set; }
     public string? DiagnosticsPath { get; private set; }
     public int? WindowWidth { get; private set; }
@@ -55,6 +56,16 @@ public sealed class AppLaunchOptions
                     break;
                 case "--select":
                     options.InitialSelectionId = NextValue();
+                    break;
+                case "--open":
+                    var target = NextValue();
+                    var separator = target?.IndexOf(':') ?? -1;
+                    if (separator > 0 && separator < target!.Length - 1
+                        && string.Equals(target[..separator], "models", StringComparison.OrdinalIgnoreCase))
+                    {
+                        options.InitialCategory = "models";
+                        options.InitialModelContextName = target[(separator + 1)..];
+                    }
                     break;
                 case "--search":
                     options.InitialSearch = NextValue();

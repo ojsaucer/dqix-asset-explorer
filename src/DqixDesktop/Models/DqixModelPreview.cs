@@ -2190,7 +2190,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         var controls = new Forms.Panel { Dock = Forms.DockStyle.Fill, Name = "ModelControls", AutoScroll = true };
         controls.Controls.Add(layout);
-        var stageSplit = new Forms.SplitContainer { Dock = Forms.DockStyle.Fill, Orientation = Forms.Orientation.Horizontal, Name = "ModelStageSplit", SplitterWidth = 6, Panel1MinSize = 120, Panel2MinSize = 120 };
+        var stageSplit = new Forms.SplitContainer { Dock = Forms.DockStyle.Fill, Orientation = Forms.Orientation.Horizontal, Name = "ModelStageSplit", SplitterWidth = 6, Panel1MinSize = 240, Panel2MinSize = 120 };
         stageSplit.Panel1.AutoScroll = false;
         stageSplit.Panel2.AutoScroll = false;
         stageSplit.Panel1.Controls.Add(stage);
@@ -2203,11 +2203,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
             int minimum = stageSplit.Panel1MinSize + stageSplit.SplitterWidth + stageSplit.Panel2MinSize;
             if (stageSplit.Height <= minimum) return;
             int maximum = stageSplit.Height - stageSplit.Panel2MinSize - stageSplit.SplitterWidth;
-            // Keep the controls free of a vertical scrollbar at the default window size: the stage
-            // gives up height (down to Panel1MinSize) before the controls start to scroll.
-            int controlsNeeded = Math.Max(1, layout.Height);
-            int fitMaximum = Math.Max(stageSplit.Panel1MinSize, stageSplit.Height - stageSplit.SplitterWidth - controlsNeeded);
-            int preferred = Math.Max(stageSplit.Panel1MinSize, Math.Min(maximum, (int)(stageSplit.Height * 0.41)));
+            // Give the preview most of the available height. The controls panel scrolls when needed,
+            // so a long details/provenance section cannot collapse the model stage to its minimum.
+            int preferred = Math.Max(stageSplit.Panel1MinSize, Math.Min(maximum, (int)(stageSplit.Height * 0.64)));
             try
             {
                 int distance = stageSplit.SplitterDistance;
@@ -2225,7 +2223,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 {
                     distance = preferred;
                 }
-                if (distance > fitMaximum) distance = fitMaximum;
+                if (distance > maximum) distance = maximum;
                 if (stageSplit.SplitterDistance != distance) stageSplit.SplitterDistance = distance;
                 stageSplitLastSet = stageSplit.SplitterDistance;
                 fittedLayoutHeight = layout.Height;

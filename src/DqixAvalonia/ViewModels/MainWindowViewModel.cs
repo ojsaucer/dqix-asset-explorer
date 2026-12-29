@@ -620,6 +620,7 @@ public sealed class MainWindowViewModel : ObservableObject
     }
 
     public string PreferencesPath => _preferencesService.FilePath;
+    public string? InitialModelContextName => _options.InitialModelContextName;
 
     // ----- Initialization and loading -----
     public async Task InitializeAsync()

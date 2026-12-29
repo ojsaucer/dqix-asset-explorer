@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private bool _hasSavedPreferences;
     private bool _selectionSyncScheduled;
     private bool _modelBrowserInitializationStarted;
+    private string? _pendingModelContextName;
     private StartupResult? _modelStartup;
     private DqixModelBrowser? _modelBrowser;
     private readonly ColumnDefinition _navColumn;
@@ -50,6 +51,7 @@ public partial class MainWindow : Window
     public MainWindow(MainWindowViewModel viewModel) : this()
     {
         _vm = viewModel;
+        _pendingModelContextName = viewModel.InitialModelContextName;
         DataContext = viewModel;
 
         if (_vm.InitialWindowWidth is { } width)
@@ -298,7 +300,51 @@ public partial class MainWindow : Window
 
     private void OnModelBrowserStateChanged()
     {
-        Dispatcher.UIThread.Post(UpdateModelBrowserSummary);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (TrySelectRequestedModelContext())
+            {
+                return;
+            }
+
+            UpdateModelBrowserSummary();
+        });
+    }
+
+    private bool TrySelectRequestedModelContext()
+    {
+        if (_pendingModelContextName is not { } requested || _modelBrowser is null)
+        {
+            return false;
+        }
+
+        if (!_modelBrowser.IndexReady)
+        {
+            if (!_modelBrowser.IndexFailed)
+            {
+                return false;
+            }
+
+            _pendingModelContextName = null;
+            ModelBrowserSummaryText.Text = "Requested model " + requested + " could not be selected because the model index failed: "
+                + (_modelBrowser.LastError ?? "unknown index error");
+            return true;
+        }
+
+        var matches = _modelBrowser.Index.Contexts
+            .Where(context => string.Equals(Path.GetFileNameWithoutExtension(context.NativePath), requested, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        _pendingModelContextName = null;
+        if (matches.Count != 1)
+        {
+            ModelBrowserSummaryText.Text = matches.Count == 0
+                ? "Requested model " + requested + " was not found in the verified model index."
+                : "Requested model " + requested + " matched " + matches.Count + " contexts; selection is ambiguous.";
+            return true;
+        }
+
+        _modelBrowser.SelectContext(matches[0].Id);
+        return false;
     }
 
     private void UpdateModelBrowserSummary()
