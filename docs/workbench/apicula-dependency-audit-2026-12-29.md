@@ -247,6 +247,27 @@ On the saved invalidly-grouped output sets, the 18 non-exact groups are **missin
 | M02 | 90 | `M02M04T1.nsbtx` — 23 | 128 | Broad-context ambiguous bindings plus unreferenced/extra exports. |
 
 This is a **scope/binding coverage discrepancy in the area-grouped harness**, not evidence of a pixel-fidelity defect in the equal named outputs. The ambiguous cases are not declared harmless: their exact per-root binding must be measured after the harness reproduces `CandidateNitro`’s root grouping. The regression script `scripts/Inspect-DqixAreaParity.ps1` now emits a structured result and a concise table from a JSON file; it is the supported inspection path, avoiding long inline PowerShell JSON expressions.
+
+### Named NSBTX bank emission follow-up
+
+The scoped-area harness is stopped. The bank probe below operates on five individual decoded NSBTX members; it does not group by area. Apicula was invoked once per bank with `convert <bank> --more-textures -o <output>`. Native emission is an opt-in API, `DqixNativeTextureBankExporter.Export(bankPath, outputDirectory, moreTextures)`, and returns no outputs when `moreTextures` is false. The existing default preparation path does not call it.
+
+Native output names come from the embedded texture-name bytes at the recorded texture dictionary entry index; no fallback text is synthesized. A paletted texture is emitted only if the same NSBTX bank contains exactly one palette whose embedded name is the exact texture name plus `_pl`. The test compares the resulting decoded pixels to Apicula's PNG, so palette selection is accepted only where the observed output matches. No unreferenced texture with an absent or ambiguous palette was emitted.
+
+| Bank member | Textures in bank | Apicula PNGs | Native PNGs | Matched names | Pixel-equal | Pixel-different | Missing / extra | Unproven bank entries |
+|---|---:|---:|---:|---:|---:|---:|---|---|
+| `C01M00T1.nsbtx` | 26 | 22 | 22 | 22 | 22 | 0 | 0 / 0 | indices 8 `t04gds02`, 9 `t04gds04`, 12 `t04grs01`, 19 `t04str02`: no same-bank `<name>_pl` palette |
+| `C02M00T1.nsbtx` | 78 | 78 | 78 | 78 | 78 | 0 | 0 / 0 | none |
+| `F07M02T1.nsbtx` | 62 | 61 | 61 | 61 | 61 | 0 | 0 / 0 | index 13 `f07m02eff02`: no same-bank `f07m02eff02_pl` palette |
+| `M02M04T1.nsbtx` | 28 | 27 | 27 | 27 | 27 | 0 | 0 / 0 | index 27 `m02m04wtr01`: no same-bank `m02m04wtr01_pl` palette |
+| `D04M02T1.nsbtx` | 61 | 61 | 61 | 61 | 61 | 0 | 0 / 0 | none |
+| **Total** | **255** | **249** | **249** | **249** | **249** | **0** | **0 / 0** | **6 left out** |
+
+The native API is implemented in `src/DqixDesktop/Graphics/DqixTextureEvidence.cs`; the focused comparison is `scripts/Compare-DqixNativeTextureBanks.ps1` and its JSON inspection is `scripts/Inspect-DqixTextureBankComparison.ps1`. The five-bank run wrote 249 PNGs per path and all names and decoded pixels matched. The default-disabled native call returned zero rows and created no output directory for each bank. The output and index provenance are recorded in the comparison JSON. This does not supply six-stage preparation timings: `Invoke-DqixRomPreparation.ps1` consumes the ROM/workspace, not an individual bank list, and this bank-level run did not invoke scan, selection, candidate, or index-writing stages. No timing claim is made.
+
+The two earlier probe folders remain, as requested, after the shell refused removal: `C:\Users\johnn\AppData\Local\Temp\dqix-bank-probe-0a4a64c3ab49418e98ac37ea9de82f65` (0 bytes) and `C:\Users\johnn\AppData\Local\Temp\dqix-bank-probe-dc9e13eae0dd48b2bdfd395ac867a3b4` (118,583 bytes, 22 PNGs). No further cleanup attempt was made.
+
+The three bank comparison roots are also retained, each 1,698,165 bytes (498 PNGs): `C:\Users\johnn\AppData\Local\Temp\dqix-native-texture-banks-62c433e972094328a4eab263393a9384`, `C:\Users\johnn\AppData\Local\Temp\dqix-native-texture-banks-76820a99fbe44c1c9423553b7ee761d7`, and `C:\Users\johnn\AppData\Local\Temp\dqix-native-texture-banks-fdb742d014d74cb1a490858df0e4b9df`.
 ## Ranked plan â€” phases 2 to 6
 
 | Rank / phase | Work | Files likely touched | Risk |

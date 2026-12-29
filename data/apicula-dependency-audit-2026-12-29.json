@@ -20875,7 +20875,33 @@
                 {"area":"M02","missingPngs":90,"representativeMember":"M02M04T1.nsbtx","missingNamesMappedToMember":23,"unresolvedReferences":128,"parseErrors":0}
             ]
         }
-    },    "phases2to6":  [
+    },
+    "namedTextureBankFollowup":  {
+        "nativeMoreTexturesEnabled": true,
+        "option": "MoreTextures; opt-in, default-disabled call verified to write zero outputs",
+        "nameSource": "embedded NSBTX texture-name bytes at the texture dictionary entry index; no synthesized names",
+        "paletteRule": "same bank, exactly one palette whose embedded name is exactly textureName + _pl; otherwise do not emit",
+        "pixelEqualityCriterion": "decoded pixels, including alpha",
+        "totals": {"texturesInBanks":255,"apiculaPngs":249,"nativePngsWritten":249,"matchedNames":249,"pixelEqual":249,"pixelDifferent":0,"missing":0,"extra":0,"unprovenEntries":6},
+        "banks": [
+            {"bank":"C01M00T1.nsbtx","texturesInBank":26,"apiculaPngs":22,"nativePngsWritten":22,"matchedNames":22,"pixelEqual":22,"pixelDifferent":0,"missing":0,"extra":0,"defaultDisabledOutputCount":0,"unproven":["index 8 t04gds02: no unique same-bank t04gds02_pl palette","index 9 t04gds04: no unique same-bank t04gds04_pl palette","index 12 t04grs01: no unique same-bank t04grs01_pl palette","index 19 t04str02: no unique same-bank t04str02_pl palette"]},
+            {"bank":"C02M00T1.nsbtx","texturesInBank":78,"apiculaPngs":78,"nativePngsWritten":78,"matchedNames":78,"pixelEqual":78,"pixelDifferent":0,"missing":0,"extra":0,"defaultDisabledOutputCount":0,"unproven":[]},
+            {"bank":"F07M02T1.nsbtx","texturesInBank":62,"apiculaPngs":61,"nativePngsWritten":61,"matchedNames":61,"pixelEqual":61,"pixelDifferent":0,"missing":0,"extra":0,"defaultDisabledOutputCount":0,"unproven":["index 13 f07m02eff02: no unique same-bank f07m02eff02_pl palette"]},
+            {"bank":"M02M04T1.nsbtx","texturesInBank":28,"apiculaPngs":27,"nativePngsWritten":27,"matchedNames":27,"pixelEqual":27,"pixelDifferent":0,"missing":0,"extra":0,"defaultDisabledOutputCount":0,"unproven":["index 27 m02m04wtr01: no unique same-bank m02m04wtr01_pl palette"]},
+            {"bank":"D04M02T1.nsbtx","texturesInBank":61,"apiculaPngs":61,"nativePngsWritten":61,"matchedNames":61,"pixelEqual":61,"pixelDifferent":0,"missing":0,"extra":0,"defaultDisabledOutputCount":0,"unproven":[]}
+        ],
+        "fullPreparationStageTiming": {"status":"unmeasured","reason":"The real preparation entry point takes a ROM/workspace, not a named-bank list. This comparison did not invoke the requested full stage windows; no timing claim is made.","stageMilliseconds":{"scan":null,"selection":null,"candidate":null,"textureExport":null,"indexWrite":null,"total":null}},
+        "retainedComparisonTempRoots": [
+            {"path":"C:\\Users\\johnn\\AppData\\Local\\Temp\\dqix-native-texture-banks-62c433e972094328a4eab263393a9384","bytes":1698165,"files":498},
+            {"path":"C:\\Users\\johnn\\AppData\\Local\\Temp\\dqix-native-texture-banks-76820a99fbe44c1c9423553b7ee761d7","bytes":1698165,"files":498},
+            {"path":"C:\\Users\\johnn\\AppData\\Local\\Temp\\dqix-native-texture-banks-fdb742d014d74cb1a490858df0e4b9df","bytes":1698165,"files":498}
+        ],
+        "priorProbeTempRoots": [
+            {"path":"C:\\Users\\johnn\\AppData\\Local\\Temp\\dqix-bank-probe-0a4a64c3ab49418e98ac37ea9de82f65","bytes":0,"files":0},
+            {"path":"C:\\Users\\johnn\\AppData\\Local\\Temp\\dqix-bank-probe-dc9e13eae0dd48b2bdfd395ac867a3b4","bytes":118583,"files":22}
+        ]
+    },
+    "phases2to6":  [
                        {
                            "rank":  1,
                            "phase":  2,
