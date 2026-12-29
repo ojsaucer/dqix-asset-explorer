@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Platform;
+using Avalonia.VisualTree;
 
 namespace DqixAvalonia.Views;
 
@@ -37,7 +38,7 @@ public sealed class ModelBrowserNativeHost : NativeControlHost
         if (_nativeHandle != IntPtr.Zero)
         {
             var topLevel = TopLevel.GetTopLevel(this);
-            var origin = topLevel is null ? null : TranslatePoint(new Point(0, 0), topLevel);
+            var origin = topLevel is null ? null : this.TranslatePoint(new Point(0, 0), topLevel);
             if (origin is null)
             {
                 return arranged;
