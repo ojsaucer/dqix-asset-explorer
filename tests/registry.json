@@ -4307,6 +4307,25 @@
                                    }
                   },
                   {
+                      "Name":  "Test-DqixNativeCandidateBindings.ps1",
+                      "Area":  "preparation",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "USA decoded BMD0 model input via -ModelPath"
+                                        ],
+                      "Params":  {
+                                     "ModelPath":  true
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixNativeCandidateBindings.ps1 -ModelPath <decoded-nsbmd>",
+                                       "Result":  "REGISTERED",
+                                       "Date":  "2026-12-29",
+                                       "DurationSeconds":  null
+                                   },
+                      "Note":  "Checks native static common-material bindings, texture/palette joins and decoded PNG dimensions on a real decoded BMD0. Uses a temporary output folder and does not write to the ROM or prepared workspace."
+                  },
+                  {
                       "Name":  "Test-DqixTextureMemberExport.ps1",
                       "Area":  "graphics",
                       "Classification":  "rom-free",

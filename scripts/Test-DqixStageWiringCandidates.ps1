@@ -408,6 +408,8 @@ namespace Dqix.Working
 
     # 10. Nitro output paths are workspace-relative: Bindings and review text name the file
     # inside the build, never the absolute build folder, so two build folders agree.
+    $oldNativeFallback = $env:DQIX_CANDIDATE_APICULA_FALLBACK
+    $env:DQIX_CANDIDATE_APICULA_FALLBACK = '1'
     [Dqix.Preparation.DqixStageResourceSession]::UseDependencyHashes((Hashes), $PSScriptRoot)
     $fakeExe = Join-Path $run 'fake-apicula.exe'
     $fakeSource = @'
@@ -475,6 +477,8 @@ public static class FakeApicula
         catch { $hangThrew = $true; $hangMessage = $_.Exception.ToString() }
     } finally {
         Remove-Item Env:DQIX_FAKE_APICULA -ErrorAction SilentlyContinue
+        if ($null -eq $oldNativeFallback) { Remove-Item Env:DQIX_CANDIDATE_APICULA_FALLBACK -ErrorAction SilentlyContinue }
+        else { $env:DQIX_CANDIDATE_APICULA_FALLBACK = $oldNativeFallback }
         if ($null -ne $timeoutField) { $timeoutField.SetValue($null, [int]180) }
         if ($null -ne $attemptsField) { $attemptsField.SetValue($null, [int]2) }
     }

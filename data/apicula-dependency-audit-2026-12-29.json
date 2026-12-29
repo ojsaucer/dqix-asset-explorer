@@ -17,20 +17,24 @@
       "command": "apicula info",
       "purpose": "Read Nitro model/material texture and palette references for candidate generation",
       "frequency": {
-        "rule": "one per 64 paths or partial batch for each eligible context containing textures",
+        "rule": "native static common-material bindings by default; set DQIX_CANDIDATE_APICULA_FALLBACK=1 for previous info process",
         "contextsInspected": 3216,
         "eligibleContextCount": null,
         "childProcessCount": null,
         "childProcessCountStatus": "unmeasured; receipt does not preserve eligible context/path counts"
       },
       "timing": {
+        "focusedApiculaInfoMilliseconds": 1045,
+        "focusedNativeBindingsMilliseconds": 29,
         "stageActionMilliseconds": 389809,
         "stageTotalMilliseconds": 408934.2106,
         "childMilliseconds": null,
         "source": "prepared workspace stage-candidates.json"
       },
-      "failure": "Pinned executable hash required; missing/unstartable becomes context review failure; nonzero or [ERROR] fails context; timeout 180 seconds, 2 attempts then stage stops.",
-      "nativeCandidates": ["src/DqixDesktop/DqixModelResources.cs", "src/DqixDesktop/Graphics/DqixTextureEvidence.cs"]
+      "failure": "Fallback resolves and SHA-256 verifies pinned tool; missing/unstartable becomes context review failure; nonzero or [ERROR] fails context; timeout 180 seconds, 2 attempts then stage stops.",
+      "nativePath": "DqixTextureEvidence.ReadStaticMaterialBindings plus ReadTrimmedName; static common-material-index references only; BTP pattern-animation references remain unsupported.",
+      "fallbackSwitch": "DQIX_CANDIDATE_APICULA_FALLBACK=1",
+      "nativeCandidates": ["src/DqixDesktop/Graphics/DqixTextureEvidence.cs"]
     },
     {
       "id": "model-resource-convert",
@@ -128,10 +132,55 @@
     "textureStageTotalMilliseconds": 2626143.2848,
     "fullCleanRoomPreparationMilliseconds": 3304893,
     "fullPreparationSource": "docs/release/BUILD-RECEIPT.md; prior accepted exe/head, not this branch",
-    "perChildApiculaMilliseconds": "unmeasured"
+    "perChildApiculaMilliseconds": "focused sample measured; full historical per-child counts/timings remain unmeasured",
+    "focusedRun": {
+      "sample": "T00GDS01.nsbmd",
+      "sampleBytes": 2388,
+      "inputCopiedTo": "%TEMP%/dqix-apicula-native-20261229/",
+      "romOrPreparedWorkspaceWritten": false,
+      "children": [
+        {
+          "command": "apicula info T00GDS01.nsbmd",
+          "startUtc": "2026-12-29T14:50:23.1312396Z",
+          "endUtc": "2026-12-29T14:50:24.1820749Z",
+          "elapsedMilliseconds": 1045,
+          "exitCode": 0,
+          "apiculaProducedFiles": 0,
+          "harnessCaptureFiles": ["apicula-info.txt", "apicula-info.stderr.txt"],
+          "conversion": "one BMD0 metadata/reference query"
+        },
+        {
+          "command": "apicula convert T00GDS01.nsbmd",
+          "startUtc": "2026-12-29T14:50:54.6523436Z",
+          "endUtc": "2026-12-29T14:50:55.7140901Z",
+          "elapsedMilliseconds": 1054,
+          "exitCode": 0,
+          "filesProduced": 3,
+          "conversion": "one BMD0 model to one DAE and two texture PNGs",
+          "files": [
+            {"name": "T00GDS01.dae", "bytes": 9128, "sha256": "392c52a5d44535643a0864c7b3e507b297fbdc24e6bfc05da875f8b48c3f9f2d"},
+            {"name": "T00GDS01.png", "bytes": 1782, "sha256": "c4b6a881a0577a2e86382a26a679bf4877995052687ed09b5df31c9219b03789"},
+            {"name": "T00GDS03.png", "bytes": 631, "sha256": "dee7ce11fb914b3c3db57db4a988d5184c24b84b464f946406c3200c691376bb"}
+          ]
+        }
+      ],
+      "nativeTextureStage": {
+        "startUtc": "2026-12-29T14:51:24.9176705Z",
+        "endUtc": "2026-12-29T14:51:25.2554045Z",
+        "elapsedMilliseconds": 333,
+        "exitCode": 0,
+        "filesProduced": 2,
+        "differenceFromApiculaMilliseconds": -721,
+        "files": [
+          {"name": "T00GDS01.png", "bytes": 676, "sha256": "e0c52586beae9b0a94a84d43a898e3a4b3a2998b5d241b5feaf9eb4f3015e655", "dimensions": "32x32", "differingPixels": 0},
+          {"name": "T00GDS03.png", "bytes": 267, "sha256": "bd1c2515c7d222a6dd5e4a464de1b4e3de6f2804dc24a1a8a59c574756c3edb9", "dimensions": "32x16", "differingPixels": 0}
+        ],
+        "parity": "same PNG names/count, exact decoded pixels, different PNG byte hashes explained by encoder/compression; Apicula additionally emitted one DAE outside the texture-stage output"
+      }
+    }
   },
   "phases2to6": [
-    {"rank": 1, "phase": 2, "name": "optionalize native preparation", "files": ["src/DqixDesktop/Preparation/CandidateNitro.cs", "src/DqixDesktop/Preparation/CandidateStage.cs", "src/DqixDesktop/Preparation/StageResources.cs", "scripts/DqixPreparationStages.ps1", "tests/"], "risk": "high: candidate coverage, reference binding, and palette correctness"},
+    {"rank": 1, "phase": 2, "name": "native-first candidate material bindings; Apicula info retained behind fallback switch", "files": ["src/DqixDesktop/Preparation/CandidateNitro.cs", "src/DqixDesktop/Graphics/DqixTextureEvidence.cs", "scripts/Test-DqixNativeCandidateBindings.ps1", "tests/registry.json"], "risk": "high: static material sample matches, but pattern-animation references are not handled natively yet"},
     {"rank": 2, "phase": 3, "name": "native model preview first", "files": ["src/DqixDesktop/DqixModelResources.cs", "src/DqixDesktop/Graphics/DqixTextureEvidence.cs", "src/DqixDesktop/Models/DqixModelPreview.cs", "tests/"], "risk": "high: geometry/material/skeleton parity and cache identity"},
     {"rank": 3, "phase": 4, "name": "native map scene path", "files": ["src/DqixDesktop/Maps/DqixAreaScenes.cs", "src/DqixDesktop/Maps/", "src/DqixDesktop/DqixMapGeometryExport.cs", "tests/"], "risk": "high: shared banks and area variants can affect many scenes"},
     {"rank": 4, "phase": 5, "name": "direct native exports", "files": ["src/DqixDesktop/DqixTextureExport.cs", "src/DqixDesktop/DqixModelResources.cs", "src/DqixDesktop/Graphics/DqixTextureEvidence.cs", "tests/"], "risk": "medium-high: export fidelity and compatibility"},
