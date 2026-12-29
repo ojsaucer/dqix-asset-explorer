@@ -991,6 +991,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     DqixModelFrame renderFrame;
 
+    // Reused one-part target for clip alpha fallback; resized only when the viewport changes.
+    DqixModelFrame clipPartFrame;
+    readonly List<DqixModelPart> clipPartScratch = new List<DqixModelPart>(1);
+
     Bitmap surfaceBitmap;
     byte[] surfacePixels;
     System.Runtime.InteropServices.GCHandle surfacePixelsHandle;
@@ -3931,16 +3935,86 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
-    // An active clip shows the model's real material animation state. During a clip, suppress the
-    // ignore-alpha blank fallback so a part hidden by alpha 0 stays hidden; rest views, captures at
-    // rest and the thumbnail list keep the existing blank-model fallbacks so a model never vanishes.
+    // Active clips keep real alpha on every part that produces visible pixels.
+    // A blank alpha part gets an isolated ignore-alpha retry, so it cannot disable real alpha on neighboring parts.
     int RenderCurrent(DqixModelFrame target, DqixModelCamera camera, IList<DqixModelPart> parts)
     {
-        bool saved = raster.FallbackIgnoreAlphaWhenBlank;
-        if (clipIndex >= 0 && CurrentResult != null && CurrentResult.Mesh != null && clipIndex < CurrentResult.Mesh.Clips.Count)
+        bool clipActive = clipIndex >= 0 && CurrentResult != null && CurrentResult.Mesh != null
+            && clipIndex < CurrentResult.Mesh.Clips.Count;
+        if (!clipActive)
+            return DqixModelRasterizer.Render(target, camera, parts, PartTexture, raster, CancellationToken.None);
+
+        bool savedIgnoreAlpha = raster.FallbackIgnoreAlphaWhenBlank;
+        raster.FallbackIgnoreAlphaWhenBlank = false;
+        try
+        {
+            int submitted = DqixModelRasterizer.Render(target, camera, parts, PartTexture, raster, CancellationToken.None);
+            RenderClipPartAlphaFallbacks(target, camera, parts);
+            return submitted;
+        }
+        finally { raster.FallbackIgnoreAlphaWhenBlank = savedIgnoreAlpha; }
+    }
+
+    void RenderClipPartAlphaFallbacks(DqixModelFrame target, DqixModelCamera camera, IList<DqixModelPart> parts)
+    {
+        if (target == null || parts == null || parts.Count == 0) return;
+        if (clipPartFrame == null || clipPartFrame.Width != target.Width || clipPartFrame.Height != target.Height
+            || clipPartFrame.TransparentOutput != target.TransparentOutput)
+        {
+            clipPartFrame = target.TransparentOutput
+                ? new DqixModelFrame(target.Width, target.Height)
+                : new DqixModelFrame(target.Width, target.Height, target.BackgroundR, target.BackgroundG, target.BackgroundB);
+        }
+
+        clipPartScratch.Clear();
+        foreach (DqixModelPart part in parts)
+        {
+            if (part == null || part.HiddenByNodeVisibility || part.Indices == null || part.Positions == null) continue;
+            DqixModelTexture texture = PartTexture(part);
+            // Opaque parts cannot become visible by ignoring alpha. Check parts with proven texture,
+            // material, or native polygon alpha evidence only.
+            if (!part.HasAlpha && part.NativeAlpha == 31 && (texture == null || !texture.HasAlphaEvidence)) continue;
+
+            clipPartScratch.Clear();
+            clipPartScratch.Add(part);
             raster.FallbackIgnoreAlphaWhenBlank = false;
-        try { return DqixModelRasterizer.Render(target, camera, parts, PartTexture, raster, CancellationToken.None); }
-        finally { raster.FallbackIgnoreAlphaWhenBlank = saved; }
+            DqixModelRasterizer.Render(clipPartFrame, camera, clipPartScratch, PartTexture, raster, CancellationToken.None);
+            if (clipPartFrame.HasVisibleGeometry) continue;
+
+            raster.FallbackIgnoreAlphaWhenBlank = true;
+            try
+            {
+                DqixModelRasterizer.Render(clipPartFrame, camera, clipPartScratch, PartTexture, raster, CancellationToken.None);
+            }
+            finally { raster.FallbackIgnoreAlphaWhenBlank = false; }
+            if (!clipPartFrame.HasVisibleGeometry) continue;
+
+            float[] destinationDepth = target.Depth;
+            float[] fallbackDepth = clipPartFrame.Depth;
+            byte[] destinationPixels = target.Pixels;
+            byte[] fallbackPixels = clipPartFrame.Pixels;
+            bool copied = false;
+            for (int pixel = 0; pixel < fallbackDepth.Length; pixel++)
+            {
+                float depth = fallbackDepth[pixel];
+                if (!(depth > destinationDepth[pixel])) continue;
+                int offset = pixel * 4;
+                bool background = target.TransparentOutput
+                    ? destinationPixels[offset + 3] == 0
+                    : destinationPixels[offset] == target.BackgroundB
+                        && destinationPixels[offset + 1] == target.BackgroundG
+                        && destinationPixels[offset + 2] == target.BackgroundR;
+                if (!background) continue;
+                destinationPixels[offset] = fallbackPixels[offset];
+                destinationPixels[offset + 1] = fallbackPixels[offset + 1];
+                destinationPixels[offset + 2] = fallbackPixels[offset + 2];
+                destinationPixels[offset + 3] = fallbackPixels[offset + 3];
+                destinationDepth[pixel] = depth;
+                copied = true;
+            }
+            if (copied) target.HasVisibleGeometry = true;
+        }
+        raster.FallbackIgnoreAlphaWhenBlank = false;
     }
 
     void RenderSoftwareFrame(DqixModelResult result)
