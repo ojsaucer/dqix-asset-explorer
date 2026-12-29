@@ -5942,6 +5942,26 @@
                       "Date": "2026-12-28"
                     },
                     "Note": "Synthetic ROM-free gate suite for the consolidated texture-member conversion service. Exercises All Files single and batch converted export plus the viewer read path for BNCL/NCLR palette.json + palette.png swatches, NCGR OBJ cells (one-each, R1 loose exact-stem, R2 structural unique match), BNCG/BNSC, LZ10 BCFG, preserved refusals, exact source SHA-256 checks and provenance (converter, commit, output path, file paths/hashes). Parses written palette JSON and PNG swatches back through Agent 2 independent readers and compares them to source bytes. Guards that duplicate conversion implementations are not reintroduced."
+                  },
+                  {
+                      "Name":  "tests/Test-DqixMonsterRecords.ps1",
+                      "Area":  "research",
+                      "Classification":  "fresh-rom",
+                      "Gate":  false,
+                      "Prerequisites":  [ "USA YDQE ROM, Bun, extracted DQ9 companion pack" ],
+                      "Params":  {
+                                     "RomPath":  true,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false,
+                                     "CompanionPackPath":  true
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixMonsterRecords.ps1 -RomPath <USA YDQE ROM> -CompanionPackPath <DQ9 companion pack>",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-29"
+                                   },
+                      "Note":  "Read-only real-ROM regression for all 438 mon_moddata records: verifies exact joins and copied fields against mon_btldata, packed word remapping, the agility/defence counterexamples, 30 companion comparisons, and the compact index. Writes only temporary JSON and deletes it."
                   }
               ],
     "Drivers":  [

@@ -27,7 +27,7 @@ offsets in a record count from there. Check: `4 + 438 x 28 + 8,784 = 21,052` = f
 |---:|---:|---|---|
 | +0x00 | u32 | name offset (from the string block) | proved |
 | +0x04 | u32 | code offset (`z000a`, `z069c`) | proved |
-| +0x08 | u16 | internal record number (1..438 in file order) | proved |
+| +0x08 | u16 | sparse internal record number (438 unique values in 1..900; see monster-records-verified-2026-12-29.md) | proved |
 | +0x0A | u16 | bits 0-6 level, bits 7-10 family, bit 11 fall-off refused, bit 12 metal | level/metal proved (see below), bits 11 and family name raw |
 | +0x0C | s16 | body radius, 1/1024 | raw (value is bounded, meaning not proved) |
 | +0x0E | s16 | body height, fx32 | raw |
