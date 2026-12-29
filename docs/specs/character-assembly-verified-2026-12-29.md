@@ -1,0 +1,192 @@
+# Character assembly, equipment and animation evidence
+
+Status: Phase 0–2 research on the USA YDQE ROM. This document separates verified
+relationships from candidate joins; a member name or companion label does not by
+itself establish an in-game character identity or animation meaning.
+
+ROM: `C:/Users/johnn/Desktop/v1-acceptance/rom/dqix.nds`, SHA-256
+`a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32`.
+The ROM was opened read-only. ROM-derived assets and images are not committed.
+
+## Phase 0: internal audit
+
+### Existing knowledge and UI path
+
+| Area | Existing implementation/evidence | Status and gap |
+| --- | --- | --- |
+| Character archive sets | `DqixPlayerStage0Catalog` pairs exact `d_`/`p_` model names; USA archives contain 1,385 `chara_pd` and 1,373 `chara_pc` members. | Verified exact archive/member identities. `d_` and `p_` are rig namespaces here, not verified gender labels. |
+| Body/skeleton | `chara_pd` traced body `d_b090` has 21 native nodes; `chara_pc` `p_b090` has 14. Joint order differs. | Verified two incompatible rig forms. Sex/build/body shape mapping is unknown. |
+| Head/face/hair | Stage 1 uses `d_f004`/`p_f004`, `d_h030c`/`p_h030c`, and the paired hair textures. Runtime batch and native bounds support the role; bone `head` placement is inferred. | Face/hair asset roles corroborated; exact per-appearance selection and texture palette selection are not a complete customization map. |
+| Hair/hat visibility | Stage 1 preview hides hair when optional `d_m304`/`p_m304` hat is selected. | Preview behavior exists. No controlled USA item-to-slot trace proves this specific hat binding; candidate. |
+| Weapon placement | `wpnpos.bin` parser has 12 kinds × 2 placements; sword and chara_pd hand path have native/decomp evidence. | Sword object/resource association verified. Several placements remain inferred by bone slot. |
+| Shield placement | Controlled USA trace maps Rusty Shield to `p_s009.nsbmd`, runtime object 29. | Resource/object verified. `weaponL` (pd) and `arm1L` (pc) bone attachment remain candidates; shield is absent from `wpnpos.bin`. |
+| Equipment item semantics | `DqixSemanticEquipmentItems` reads item/graphic/stat tables and creates semantic-index item relationships. | Connected to semantic index generation; it does not prove a rendered appearance or attachment for each item. |
+| Player preview assembly | `DqixPlayerStage0Panel`, `DqixPlayerStage0Catalog`, and `DqixPlayerStage1Catalog` compose controlled base, legwear/arms, head, weapon and shield resources; Stage 2 builds named clip lists and rejects track-count mismatches. | A diagnostic Player Preview is wired from `DqixTextureViewer`; it is not a general item-driven equipment assembly pipeline. Semantic-index equipment relationships are not consumed by the preview. |
+| Generic assembly schemas | `DqixPlayerAssemblyEvidence` and `DqixPlayerPreviewSession` expose status/compatibility/configuration contracts. | Useful seams, but current sample catalog is separate and its inferred values are not generated from the semantic index. |
+| Existing specifications | Equipment table, player assembly, animation inventory, compatibility plan, and runtime equipment receipts are in `docs/specs/` and `docs/workbench/`. | Evidence exists in several chronological documents; some older animation text is superseded by the later trace receipts. This file records the current bounded view. |
+
+### Assembly dependency graph
+
+```text
+USA ROM YDQE
+  ├─ chara_pd.gp2 ─ native menu/standing body + optional face/hair/gear + md BCFG/BCA
+  ├─ chara_pc.gp2 ─ native field body + optional face/hair/gear + nested motion packs
+  ├─ chara_mp.gp2 ─ shared field/battle motion packs (NARC members)
+  ├─ wpnpos.bin ─ weapon kind and two placement records (not a shield table)
+  └─ item tables ─ item ID/stat/graphic key; runtime join still needed per slot
+
+Native model -> native node/skeleton -> compatible animation -> pose sample
+       └-> item/resource selection -> runtime object -> attachment point -> rendered configuration
+```
+
+The viewer preview currently joins members by its explicit catalog and exact
+archive membership. It does not derive a complete per-character appearance record
+from the item's graphic words or the game's appearance/slot tables.
+
+## Phase 1: companion sandbox research
+
+Primary page: <https://companion.birabittoh.duckdns.org/games/dq9/sandbox>.
+The HTTP page is a client-rendered shell; the shipped JavaScript bundle exposes
+the sandbox's categories and localized selection labels. The computer/browser
+host was unavailable in this session, so the interactive 3D selector and its
+live data were not visually inspected. Its catalog API returned HTTP 401 from
+the command-line request; no API data is treated as observed.
+
+The selector labels in the public bundle include: Stand, Equipment pose, Run,
+Walk, Appear, Attacking, Critical hit, Point-blank strike, Attacking in
+overworld, Casting a spell, Breathe, Psyche up, Call for help, Defend, Cover an
+ally, Sidestep, Hurt, Flee, Die, Use an item, Step back, Counter, Dance, Sleep,
+Tripped, Laughing, Dodge, Climb a ladder, Harvest, Push, Open a chest, Start of
+a battle, and Try other clothes on. These prove that the companion presents
+human-readable choices in its sandbox. They do not prove that the USA ROM has
+the same resource, that the resource targets either local skeleton, or that a
+game event invokes the label.
+
+Source repositories and licensing:
+
+| Source | URL | License/status | Use in this audit |
+| --- | --- | --- | --- |
+| Recomp Companion | <https://github.com/birabittoh/recomp-companion> | No repository license file/SPDX declaration found; treat code as all-rights-reserved. | Source for companion architecture/UI only; no code copied. |
+| DQ9Recompiled | <https://github.com/birabittoh/DQ9Recompiled> | MIT | Independent game implementation/reference; facts only. |
+| DQIX decompilation | <https://github.com/DQIX/dqix-decomp> | The Unlicense | USA loader/runtime behavior and symbol evidence. |
+| DQIX wiki | <https://github.com/DQIX/wiki> | No repository license file/SPDX declaration found. | Format/gameplay research; EU claims require USA checks. |
+
+No external source is a runtime dependency. Companion-derived wording remains a
+research label and the Explorer stays offline at runtime.
+
+## Phase 2: USA ROM hypotheses and evidence
+
+### Rig and skeleton compatibility
+
+The archive pair is an exact-name pair set, not evidence that the member prefixes
+mean gender. The measured pair count is 768 exact `d_<suffix>`/`p_<suffix>` BMD
+pairs across the character archives. Two player body rigs have different node
+counts and different node order beginning at node 4.
+
+| Source | Target | Result | Evidence |
+| --- | --- | --- | --- |
+| `chara_pd` (21 nodes) | `chara_pd` (21) | Compatible | Stage 2 native animation parsing and pose application path; known `md0201m` sample has 21 tracks. |
+| `chara_pc` (14 nodes) | `chara_pc` (14) | Compatible | Stage 2 native motion-pack clips; known `stand`/`walk` samples have 14 tracks. |
+| `chara_pd` (21) | `chara_pc` (14) | Incompatible | Joint count differs; order also differs from node 4. Cross-rig animation application is rejected. |
+| `chara_pc` (14) | `chara_pd` (21) | Incompatible | Joint count differs; order also differs from node 4. Cross-rig animation application is rejected. |
+
+These are rig compatibility findings, not male/female compatibility rows. Actual
+body-shape/gender labels remain unknown. Rigid weapon/shield meshes have their
+own one-node model skeletons; their parent attachment compatibility is not
+established by equal node counts.
+
+### Equipment attachment map
+
+Classification is for the named controlled sample where one exists. It is not a
+claim that every item in a category behaves identically.
+
+| Class | USA evidence | Effect classification | Attachment status |
+| --- | --- | --- | --- |
+| Weapon | Rusty Sword -> `p_w024.nsbmd`, runtime object 28/draw record `0x4e3a`; `wpnpos.bin` records placements by weapon kind. | Separate geometry: verified for this sample. | Runtime object verified. Per-rig bone/transform depends on the weapon kind; some preview placement choices remain inferred. |
+| Shield | Rusty Shield -> `p_s009.nsbmd`, runtime object 29/draw record `0x5211`. | Separate geometry: verified for this sample. | Object verified; exact shield-to-bone join not traced. `weaponL` on pd and `arm1L` on pc are candidates. |
+| Helmet | Alefgard helm loads `p_h030b.nsbmd`, `p_h030a.nsbtx`, `p_m193.nsbmd` on objects 21, 22, 27. | Geometry plus textures/additional geometry: verified for this sample. Preview hides hair when hat is toggled. | Head slot lookup exists in overlay 23; exact helm item-to-slot call is not traced. Candidate. |
+| Torso | Dragon warrior armour -> `p_b162.nsbmd`, object 0. | Separate geometry replaces/updates the body draw: runtime load verified; replacement semantics for all torso items remain unproven. | Body object verified; per-model skeleton/attachment details not enumerated. |
+| Gloves | Dragon warrior gloves -> `p_g286.nsbtx`, object 23. | Texture/material change, no independent geometry in this sample. | Runtime resource/object verified; material-to-part mapping needs per-item inspection. |
+| Legwear | Dragon warrior trousers -> `p_b209.nsbmd` and `p_p256.nsbmd`, objects 0 and 19. | Body geometry plus separate legwear geometry in this sample. | Resource/object verified; exact replacement/overlay rule not generalized. |
+| Footwear | Celestial shoes -> `p_r120.nsbtx`, object 25. | Texture/material change, no independent geometry in this sample. | Runtime resource/object verified; material binding not generalized. |
+| Accessory | Strength ring (USA `itemdt_d_en.nat`, entry 0) has graphic key `c000` for both selector values; neither `p_c000` nor `d_c000` model/texture member exists in the corresponding player archives. | No player-rig model or texture resource for this item: verified by the item table + archive scan. This supports a no-3D-change hypothesis; no runtime frame-difference trace was captured. | No item-to-object attachment is established. |
+
+Interpretation boundary: the trace proves resource paths and numeric task/object
+indices. It does not prove that an index has the semantic name used by one draw
+local: the existing USA reconciliation documents conflicts for the sword,
+shield, and helm indices. For those classes, “attached” means a controlled
+resource load/draw at the recorded object index, not a verified bone name. No
+class has a verified bone attachment in this audit. For other classes, the
+table proves the observed resource/object outcome for the named sample; it does
+not establish universal replacement/visibility rules.
+
+Unresolved priorities: trace the controlled shield model through its attachment
+call and capture the selected native bone; trace Alefgard helm's item record to
+the overlay head slot and determine whether `p_m193` is a second wearable layer
+or shared head geometry. A texture-only item is not counted as a non-visible
+equipment change. The required no-visual-effect item remains unverified.
+
+### Animation identity table
+
+The six columns are independent evidence flags. `Y` means the condition has
+evidence for the USA player assets; `N` means that evidence is absent. `Named`
+can be supplied by the companion even when every ROM relationship is unknown.
+
+| Companion label | Available | Compatible | Associated | Invoked | Named | Verified | USA evidence / limit |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Equipment pose | Y | ? | candidate | N | Y | N | `md0201m.bcfg` has `stand_cm`; no selection or pose capture for this record. |
+| Stand | Y | Y (pd and pc preview rigs) | Y | Y | Y | Y (viewer sample) | BCFG `stand`; selected in runtime trace; Stage 2 accepts and previews it on both player rigs. Game-pose identity remains unverified. |
+| Walk | Y | Y (pc preview rig) | Y (queued field motion pack) | N | Y | Y (viewer sample) | `mp0201ne.chr` has BCFG `walk` + `walk.nsbca`; field selection call not captured. |
+| Run | Y | Y (pc preview rig) | Y (`mp0201n.chr`) | Y | Y | Y (viewer sample) | BCFG `run` + `run.nsbca`; runtime selection was traced twice. |
+| Attack | Y | ? | candidate | N | Y | N | USA has `attack0a` and `attack1a` records; `mp0201.bact` names `attack1a`; no battle invocation or sample receipt. |
+| Cast | Y | ? | candidate | N | Y | N | `mp0201bm.chr` BCFG says `magic`; candidate mapping to companion Cast. |
+| Defend | Y | ? | candidate | N | Y | N | `mp0201b.chr` BCFG says `guard`; candidate mapping to companion Defend. |
+| Use item | Y | ? | candidate | N | Y | N | `mp0201bi.chr` BCFG says `item`; candidate mapping to companion Use an item. |
+| Hurt / take damage | Y | ? | candidate | N | Y | N | `mp0201b.chr` BCFG says `damage`; candidate mapping to companion Hurt. |
+| Dodge | Y | ? | candidate | N | Y | N | `mp0201b.chr` BCFG says `slip` and `sidestep`; exact companion Dodge crosswalk is candidate. |
+| Die | Y | ? | candidate | N | Y | N | `mp0201b.chr` BCFG says `death`; candidate mapping to companion Die. |
+| Dance | Y | ? | candidate | N | Y | N | `mp0201b.chr` BCFG says `dance`; no runtime invocation or pose receipt. |
+| Climb | Y | ? | candidate | N | Y | N | `mp0201ne.chr` BCFG has `hasigo_in`, `hasigo_loop`, `hasigo_out`; candidate mapping to ladder climb. |
+| Harvest | Y | ? | candidate | N | ? | N | `mp0201ne.chr` has `hirou` (pick up/obtain); it is not promoted as Harvest. |
+| Open chest | Y | ? | candidate | N | ? | N | `mp0201ne.chr` has `takara` (treasure); it is not promoted as Open chest. |
+| Battle intro | Y | ? | candidate | N | ? | N | `mp0201s.chr` BCFG says `start`; exact battle-intro meaning is not established. |
+
+Companion names counted: 16/16. A USA BCFG/NSBCA member with a plausible
+resource name exists for 16/16, but this is availability only. Compatible:
+3/16 (stand, walk, run) in the Stage 2 preview. Associated: 3/16 supported
+(stand, walk, run) plus 1/16 candidate (attack via BACT), for 4/16 with an
+association claim at some confidence. Invoked: 2/16 (stand, run). Named:
+13/16, with Harvest, Open chest and Battle intro unknown. Independently
+viewer-validated: 3/16 (stand, walk, run); viewer playback does not promote
+the game-event invocation flag. This is a bounded player motion-pack inventory,
+not proof that every action is used by gameplay or that every clip targets both
+player rig forms.
+
+## Representative ROM regression sample
+
+`tests/characters/Invoke-CharacterAssemblyRomRegression.ps1` reads the exact
+YDQE ROM read-only, verifies archive hashes, decodes the two character GPC2
+archives and nested motion-pack NARCs, and checks eleven explicit resource
+configurations. The set includes both rig forms, head/face/hair, weapon, shield,
+helmet, torso, legwear and texture-only glove/footwear samples plus the traced
+cold-start party batch. It separately validates Strength ring's `c000` key and
+absence of player-rig model/texture members. The cold-start batch is not
+identified as a named story character; the required named story sample remains
+a blocker rather than an invented identity.
+
+Machine-readable rows: `data/character-assembly-index.json`. The test emits its
+receipt under the system temp directory; no ROM member or image is written into
+the repository.
+
+## Phase 3 boundary and remaining gaps
+
+- Decode and test the appearance-to-equipment slot table against the item graphic
+  records, then tie that result to one-step runtime draw traces.
+- Capture the shield and helmet attachment bones and one accessory with a
+  controlled visible and non-visible comparison.
+- Establish actual body-type/gender semantics and one named story character from
+  USA data/runtime evidence; `chara_pd` and `chara_pc` are rig labels only.
+- Crosswalk the companion's 16+ names to USA BCFG/resource/script rows and
+  independently sample each claimed compatible animation.
+- Consolidate the older staged evidence receipts after their assertions are
+  checked against the same ROM. No shared contract was changed in this phase.
