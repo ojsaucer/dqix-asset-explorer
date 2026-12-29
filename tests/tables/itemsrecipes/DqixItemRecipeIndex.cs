@@ -63,6 +63,17 @@ public static class DqixItemRecipeIndex
         public int Offset, StoredLength, Index;
     }
 
+    sealed class BookJoin
+    {
+        public int Book, Recipe, Map, CaseNo;
+        public string File = "";
+    }
+
+    sealed class ShopJoin
+    {
+        public int Shop, Slot, Rate, Kind;
+    }
+
     static void Check(bool ok, string message)
     {
         checks++;
@@ -729,6 +740,27 @@ public static class DqixItemRecipeIndex
         Check(sameVariantIngredients == 22 && distinctVariantResults == 22, "all 22 alchemiracle variant rows share their base row ingredients/counts and have a distinct result item");
         DqixIrRecipe sample18 = recipeByNumber[18], sample307 = recipeByNumber[307];
         Check(ChanceFor(r2, 0) == 100 && ChanceFor(sample18, 300) == 10 && ChanceFor(sample18, 650) == 25 && ChanceFor(sample18, 999) == 40 && ChanceFor(sample307, 300) == 20 && ChanceFor(sample307, 500) == 35 && ChanceFor(sample307, 700) == 50, "alchemy chance formula samples: normal recipe 2 fixed 100; recipe 18 10/25/40 at stat 300/650/999; recipe 307 20/35/50 at stat 300/500/700");
+        int fixedRanges = 0, variantRanges = 0, badRanges = 0;
+        foreach (DqixIrRecipe rr in recipes)
+        {
+            if (rr.V8 == 0)
+            {
+                fixedRanges++;
+                if (rr.Success != 100 || rr.V10 != 100 || rr.V11 != 0 || rr.V12 != 0) badRanges++;
+            }
+            else
+            {
+                variantRanges++;
+                if (rr.Fallback == -1 || rr.V8 < 1 || rr.V8 > 9 || rr.V10 < rr.Success || rr.V12 <= rr.V11) badRanges++;
+            }
+        }
+        Check(fixedRanges == 448 && variantRanges == 22 && badRanges == 0, "success_range fields: 448 fixed rows min=max=100; 22 variant rows carry a real min..max range and stat thresholds");
+        Check(RangeMatches(recipeByNumber[18], "strength", 1, 10, 40, 300, 999, 650, 25), "success_range sample recipe 18 (result 20029): 10-40% strength at 300..999 (10/25/40 at 300/650/999)");
+        Check(RangeMatches(recipeByNumber[35], "magical_mending", 6, 10, 40, 300, 999, 650, 25), "success_range sample recipe 35 (result 20523): 10-40% magical_mending at 300..999 (10/25/40 at 300/650/999)");
+        Check(RangeMatches(recipeByNumber[330], "resilience", 3, 10, 50, 300, 999, 650, 30), "success_range sample recipe 330 (result 12171): 10-50% resilience at 300..999 (10/30/50 at 300/650/999)");
+        Check(RangeMatches(recipeByNumber[51], "deftness", 4, 10, 40, 300, 999, 650, 25), "success_range extra recipe 51 (result 19071): 10-40% deftness at 300..999 (10/25/40 at 300/650/999)");
+        Check(RangeMatches(recipeByNumber[307], "magical_might", 7, 20, 50, 300, 700, 500, 35), "success_range extra recipe 307 (result 16234): 20-50% magical_might at 300..700 (20/35/50 at 300/500/700)");
+        Check(RangeMatches(recipeByNumber[409], "agility", 2, 20, 50, 300, 700, 500, 35), "success_range extra recipe 409 (result 17417): 20-50% agility at 300..700 (20/35/50 at 300/500/700)");
         // ranks 18/19 and rank19 order == itemsort alphabetical order of results
         HashSet<int> rt = new HashSet<int>(), rn = new HashSet<int>();
         List<DqixIrRecipe> byRankName = new List<DqixIrRecipe>(recipes);
@@ -916,6 +948,129 @@ public static class DqixItemRecipeIndex
         Check(eq1 != null && eq36 != null && eq26 != null && eq29 != null && SameList(eq1.Items, eq36.Items) && eq1.Items.Count == 18 && SameList(eq26.Items, eq29.Items) && eq26.Items.Count == 12 && identicalPairs == 2, "only identical full stock lists: shops 1 & 36 (18 items) and shops 26 & 29 (12 items)");
         Note("shops: 559 item links; 330 distinct items; 37 shop records; stock 208 single-shop / 122 multi-shop; identical lists 1=36, 26=29");
 
+        // ---- additive per-item joins (recipes, book placements, shop slots) ----------------
+        Dictionary<int, List<int>> recipesMadeByItem = new Dictionary<int, List<int>>();
+        Dictionary<int, List<int>> recipesUsedByItem = new Dictionary<int, List<int>>();
+        foreach (DqixIrRecipe rr in recipes)
+        {
+            List<int> madeList;
+            if (!recipesMadeByItem.TryGetValue(rr.Result, out madeList)) { madeList = new List<int>(); recipesMadeByItem[rr.Result] = madeList; }
+            madeList.Add(rr.Number);
+            HashSet<int> seenIngredient = new HashSet<int>();
+            for (int j = 0; j < 3; j++)
+            {
+                if (rr.Ing[j] == 0 || !seenIngredient.Add(rr.Ing[j])) continue;
+                List<int> usedList;
+                if (!recipesUsedByItem.TryGetValue(rr.Ing[j], out usedList)) { usedList = new List<int>(); recipesUsedByItem[rr.Ing[j]] = usedList; }
+                usedList.Add(rr.Number);
+            }
+        }
+        foreach (List<int> list in recipesMadeByItem.Values) list.Sort();
+        foreach (List<int> list in recipesUsedByItem.Values) list.Sort();
+
+        Dictionary<int, List<DqixIrBook>> booksByRecipe = new Dictionary<int, List<DqixIrBook>>();
+        foreach (DqixIrBook bk in books)
+        {
+            foreach (int recipeNo in bk.Recipes)
+            {
+                List<DqixIrBook> list;
+                if (!booksByRecipe.TryGetValue(recipeNo, out list)) { list = new List<DqixIrBook>(); booksByRecipe[recipeNo] = list; }
+                list.Add(bk);
+            }
+        }
+        Dictionary<int, List<BookJoin>> bookJoinsByItem = new Dictionary<int, List<BookJoin>>();
+        HashSet<string> bookJoinSeen = new HashSet<string>();
+        foreach (DqixIrRecipe rr in recipes)
+        {
+            List<DqixIrBook> taughtBy;
+            if (!booksByRecipe.TryGetValue(rr.Number, out taughtBy)) continue;
+            List<int> touchedItems = new List<int>();
+            touchedItems.Add(rr.Result);
+            for (int j = 0; j < 3; j++) if (rr.Ing[j] != 0 && !touchedItems.Contains(rr.Ing[j])) touchedItems.Add(rr.Ing[j]);
+            foreach (int itemId in touchedItems)
+            {
+                foreach (DqixIrBook bk in taughtBy)
+                {
+                    string key = itemId + ":" + bk.BookNo + ":" + rr.Number + ":" + bk.File + ":" + bk.Map + ":" + bk.CaseNo;
+                    if (!bookJoinSeen.Add(key)) continue;
+                    List<BookJoin> list;
+                    if (!bookJoinsByItem.TryGetValue(itemId, out list)) { list = new List<BookJoin>(); bookJoinsByItem[itemId] = list; }
+                    BookJoin bj = new BookJoin();
+                    bj.Book = bk.BookNo; bj.Recipe = rr.Number; bj.File = bk.File; bj.Map = bk.Map; bj.CaseNo = bk.CaseNo;
+                    list.Add(bj);
+                }
+            }
+        }
+        foreach (List<BookJoin> list in bookJoinsByItem.Values)
+        {
+            list.Sort(delegate (BookJoin a, BookJoin b)
+            {
+                int c = a.Book.CompareTo(b.Book); if (c != 0) return c;
+                c = a.Recipe.CompareTo(b.Recipe); if (c != 0) return c;
+                c = String.CompareOrdinal(a.File, b.File); if (c != 0) return c;
+                c = a.Map.CompareTo(b.Map); if (c != 0) return c;
+                return a.CaseNo.CompareTo(b.CaseNo);
+            });
+        }
+
+        Dictionary<int, List<ShopJoin>> shopJoinsByItem = new Dictionary<int, List<ShopJoin>>();
+        foreach (DqixIrShop sh in shops)
+        {
+            for (int si = 0; si < sh.Items.Count; si++)
+            {
+                int itemId = sh.Items[si];
+                List<ShopJoin> list;
+                if (!shopJoinsByItem.TryGetValue(itemId, out list)) { list = new List<ShopJoin>(); shopJoinsByItem[itemId] = list; }
+                ShopJoin sj = new ShopJoin();
+                sj.Shop = sh.Number; sj.Slot = si + 1; sj.Rate = sh.Rate; sj.Kind = sh.Kind;
+                list.Add(sj);
+            }
+        }
+        foreach (List<ShopJoin> list in shopJoinsByItem.Values)
+        {
+            list.Sort(delegate (ShopJoin a, ShopJoin b)
+            {
+                int c = a.Shop.CompareTo(b.Shop); if (c != 0) return c;
+                return a.Slot.CompareTo(b.Slot);
+            });
+        }
+
+        int joinMadeTotal = 0, joinUsedTotal = 0, joinBookTotal = 0, joinShopTotal = 0, joinItemsWithRecipeOrBook = 0;
+        HashSet<int> joinItemCoverage = new HashSet<int>();
+        foreach (KeyValuePair<int, List<int>> kv in recipesMadeByItem) { joinMadeTotal += kv.Value.Count; joinItemCoverage.Add(kv.Key); }
+        foreach (KeyValuePair<int, List<int>> kv in recipesUsedByItem) { joinUsedTotal += kv.Value.Count; joinItemCoverage.Add(kv.Key); }
+        foreach (KeyValuePair<int, List<BookJoin>> kv in bookJoinsByItem) { joinBookTotal += kv.Value.Count; joinItemCoverage.Add(kv.Key); }
+        joinItemsWithRecipeOrBook = joinItemCoverage.Count;
+        foreach (KeyValuePair<int, List<ShopJoin>> kv in shopJoinsByItem) { joinShopTotal += kv.Value.Count; }
+        Check(joinMadeTotal == 470 && joinUsedTotal == 1267 && joinBookTotal == 1282 && joinShopTotal == 559 && joinItemsWithRecipeOrBook == 681,
+            "per-item join totals: 470 recipes_made links, 1,267 recipes_used links, 1,282 recipe_book_placements, 559 shop_placements; 681 items with a recipe or book link");
+        int[] sampleEquipmentIds = new int[] { 12170, 12171, 13001, 15000, 16094, 17100, 18000, 18004, 20004, 20007, 20024, 20028, 21000, 21001, 21009, 12193, 13007, 13162, 15286, 16215, 16256, 17120 };
+        int[] sampleRecipeCounts = new int[] { 2, 1, 2, 0, 2, 0, 3, 8, 0, 2, 1, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0 };
+        int[] sampleBookCounts = new int[] { 0, 0, 2, 0, 2, 0, 2, 8, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0 };
+        int[] sampleShopCounts = new int[] { 0, 0, 1, 1, 1, 1, 0, 2, 2, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0 };
+        int sampleBadRows = 0, sampleRowsWithRecipe = 0, sampleRowsWithBook = 0, sampleRowsWithShop = 0, sampleRowsAny = 0;
+        int sampleRecipeTotal = 0, sampleBookTotal = 0, sampleShopTotal = 0;
+        for (int i = 0; i < sampleEquipmentIds.Length; i++)
+        {
+            int id = sampleEquipmentIds[i];
+            DqixIrItem item;
+            if (!itemsById.TryGetValue(id, out item) || !item.HasStats) { sampleBadRows++; continue; }
+            HashSet<int> recipeLinks = new HashSet<int>();
+            List<int> madeList, usedList;
+            if (recipesMadeByItem.TryGetValue(id, out madeList)) foreach (int n in madeList) recipeLinks.Add(n);
+            if (recipesUsedByItem.TryGetValue(id, out usedList)) foreach (int n in usedList) recipeLinks.Add(n);
+            List<BookJoin> bookList; int bookCount = bookJoinsByItem.TryGetValue(id, out bookList) ? bookList.Count : 0;
+            List<ShopJoin> shopList; int shopCount = shopJoinsByItem.TryGetValue(id, out shopList) ? shopList.Count : 0;
+            if (recipeLinks.Count != sampleRecipeCounts[i] || bookCount != sampleBookCounts[i] || shopCount != sampleShopCounts[i]) sampleBadRows++;
+            sampleRecipeTotal += recipeLinks.Count; sampleBookTotal += bookCount; sampleShopTotal += shopCount;
+            if (recipeLinks.Count > 0) sampleRowsWithRecipe++;
+            if (bookCount > 0) sampleRowsWithBook++;
+            if (shopCount > 0) sampleRowsWithShop++;
+            if (recipeLinks.Count + bookCount + shopCount > 0) sampleRowsAny++;
+        }
+        Check(sampleBadRows == 0 && sampleRowsAny == 15 && sampleRowsWithRecipe == 12 && sampleRowsWithBook == 6 && sampleRowsWithShop == 8 && sampleRecipeTotal == 26 && sampleBookTotal == 17 && sampleShopTotal == 10,
+            "equipment joins on the 22 sampled rows: 15 rows with links, 12 rows with 26 recipe links, 6 rows with 17 book placements, 8 rows with 10 shop slots; 7 rows empty");
+
         // ---- build index and verify/write ---------------------------------------------------
         StringBuilder sb = new StringBuilder();
         sb.Append("{\n");
@@ -972,7 +1127,35 @@ public static class DqixItemRecipeIndex
             sb.Append(",\"block\":"); Num(sb, it.Block); sb.Append(",\"evasion\":"); Num(sb, it.Evasion); sb.Append(",\"critical\":"); Num(sb, it.Critical);
             sb.Append(",\"deftness\":"); Num(sb, it.Deftness); sb.Append(",\"agility\":"); Num(sb, it.Agility); sb.Append(",\"magical_might\":"); Num(sb, it.MagicalMight);
             sb.Append(",\"weapon_kind\":"); Num(sb, it.WeaponKind); sb.Append(",\"vocations_mask\":"); Num(sb, it.Vocations); sb.Append(",\"coup_bonus\":"); Num(sb, it.Coup);
-            sb.Append(",\"male\":"); sb.Append(it.Male ? "true" : "false"); sb.Append(",\"female\":"); sb.Append(it.Female ? "true" : "false"); sb.Append('}');
+            sb.Append(",\"male\":"); sb.Append(it.Male ? "true" : "false"); sb.Append(",\"female\":"); sb.Append(it.Female ? "true" : "false");
+            List<int> itemMade, itemUsed;
+            sb.Append(",\"recipes_made\":["); AppendIntList(sb, recipesMadeByItem.TryGetValue(it.Id, out itemMade) ? itemMade : null); sb.Append(']');
+            sb.Append(",\"recipes_used\":["); AppendIntList(sb, recipesUsedByItem.TryGetValue(it.Id, out itemUsed) ? itemUsed : null); sb.Append(']');
+            List<BookJoin> itemBooks;
+            sb.Append(",\"recipe_book_placements\":[");
+            if (bookJoinsByItem.TryGetValue(it.Id, out itemBooks))
+            {
+                for (int j = 0; j < itemBooks.Count; j++)
+                {
+                    if (j > 0) sb.Append(',');
+                    BookJoin bj = itemBooks[j];
+                    sb.Append("{\"book\":"); Num(sb, bj.Book); sb.Append(",\"recipe\":"); Num(sb, bj.Recipe); sb.Append(",\"file\":"); JsonStr(sb, bj.File); sb.Append(",\"map\":"); Num(sb, bj.Map); sb.Append(",\"case\":"); Num(sb, bj.CaseNo); sb.Append('}');
+                }
+            }
+            sb.Append(']');
+            List<ShopJoin> itemShops;
+            sb.Append(",\"shop_placements\":[");
+            if (shopJoinsByItem.TryGetValue(it.Id, out itemShops))
+            {
+                for (int j = 0; j < itemShops.Count; j++)
+                {
+                    if (j > 0) sb.Append(',');
+                    ShopJoin sj = itemShops[j];
+                    sb.Append("{\"shop\":"); Num(sb, sj.Shop); sb.Append(",\"slot\":"); Num(sb, sj.Slot); sb.Append(",\"rate\":"); Num(sb, sj.Rate); sb.Append(",\"kind\":"); Num(sb, sj.Kind); sb.Append('}');
+                }
+            }
+            sb.Append(']');
+            sb.Append('}');
             sb.Append(i + 1 < items.Count ? ",\n" : "\n");
         }
         sb.Append("  ],\n");
@@ -993,7 +1176,11 @@ public static class DqixItemRecipeIndex
             sb.Append("],\"success\":"); Num(sb, rr.Success); sb.Append(",\"category\":"); Num(sb, rr.Category); sb.Append(",\"subtype\":"); Num(sb, rr.Subtype);
             sb.Append(",\"alchemiracle\":"); Num(sb, rr.Alchem); sb.Append(",\"fallback\":"); Num(sb, rr.Fallback);
             sb.Append(",\"rank_by_type\":"); Num(sb, rr.RankType); sb.Append(",\"rank_by_name\":"); Num(sb, rr.RankName);
-            sb.Append(",\"unknown\":{"); JsonKey(sb, "v8"); Num(sb, rr.V8); sb.Append(','); JsonKey(sb, "v10"); Num(sb, rr.V10); sb.Append(','); JsonKey(sb, "v11"); Num(sb, rr.V11); sb.Append(','); JsonKey(sb, "v12"); Num(sb, rr.V12); sb.Append(','); JsonKey(sb, "v13"); Num(sb, rr.V13); sb.Append("}}");
+            sb.Append(",\"unknown\":{"); JsonKey(sb, "v8"); Num(sb, rr.V8); sb.Append(','); JsonKey(sb, "v10"); Num(sb, rr.V10); sb.Append(','); JsonKey(sb, "v11"); Num(sb, rr.V11); sb.Append(','); JsonKey(sb, "v12"); Num(sb, rr.V12); sb.Append(','); JsonKey(sb, "v13"); Num(sb, rr.V13); sb.Append("}");
+            sb.Append(",\"success_range\":{\"min\":"); Num(sb, rr.Success); sb.Append(",\"max\":"); Num(sb, rr.V10);
+            sb.Append(",\"fixed\":"); sb.Append(rr.V8 == 0 ? "true" : "false");
+            sb.Append(",\"stat\":"); string statName = ChanceStatName(rr.V8); if (statName == null) sb.Append("null"); else JsonStr(sb, statName);
+            sb.Append(",\"stat_id\":"); Num(sb, rr.V8); sb.Append(",\"stat_at_min\":"); Num(sb, rr.V11); sb.Append(",\"stat_at_max\":"); Num(sb, rr.V12); sb.Append("}}");
             sb.Append(i + 1 < recipes.Count ? ",\n" : "\n");
         }
         sb.Append("  ],\n");
@@ -1114,6 +1301,33 @@ public static class DqixItemRecipeIndex
         if (value <= min) value = min;
         if (max <= value) value = max;
         return value;
+    }
+    static string ChanceStatName(int statId)
+    {
+        switch (statId)
+        {
+            case 1: return "strength";
+            case 2: return "agility";
+            case 3: return "resilience";
+            case 4: return "deftness";
+            case 5: return "charm";
+            case 6: return "magical_mending";
+            case 7: return "magical_might";
+            case 8: return "max_hp";
+            case 9: return "max_mp";
+            default: return null;
+        }
+    }
+    static bool RangeMatches(DqixIrRecipe rr, string stat, int statId, int min, int max, int statAtMin, int statAtMax, int midStat, int midValue)
+    {
+        return rr.Success == min && rr.V10 == max && rr.V8 == statId && rr.V11 == statAtMin && rr.V12 == statAtMax
+            && String.Equals(ChanceStatName(statId), stat, StringComparison.Ordinal)
+            && ChanceFor(rr, statAtMin) == min && ChanceFor(rr, statAtMax) == max && ChanceFor(rr, midStat) == midValue;
+    }
+    static void AppendIntList(StringBuilder sb, List<int> list)
+    {
+        if (list == null) return;
+        for (int i = 0; i < list.Count; i++) { if (i > 0) sb.Append(','); Num(sb, list[i]); }
     }
     static bool SameList(List<int> a, List<int> b)
     {

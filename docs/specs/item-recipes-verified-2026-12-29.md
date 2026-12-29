@@ -27,6 +27,12 @@ fields only; item names, plurals, descriptions and book text stay in the ROM and
 run time). The index is deterministic; the test verifies it byte-for-byte after normalising line
 endings, and `-WriteIndex` regenerates it.
 
+Acceptance follow-up (base `8a49318`): the index adds per-item join fields on every item record
+(`recipes_made`, `recipes_used`, `recipe_book_placements`, `shop_placements`) and a `success_range`
+object on every recipe record. Existing keys and types are unchanged. The item/recipe regression
+now runs 152 assertions in `-WriteIndex` mode (153 including the verify-mode committed-index check);
+the semantic regression remains 22/22. No Avalonia shell or rendering file was edited.
+
 ## Evidence classes
 
 | Class | Meaning in this document |
@@ -281,6 +287,24 @@ Index compatibility: existing recipe keys are unchanged; `success` (field 9) mea
 chance, and raw keys `unknown.v8`..`unknown.v13` stay in place though v8/v10/v11/v12 are now
 Verified as chance stat, maximum chance, statAtMin and statAtMax; only v13 remains Unknown.
 
+**Additive `success_range` for shell display.** Every recipe record also carries
+`success_range: {min,max,fixed,stat,stat_id,stat_at_min,stat_at_max}`, derived from fields 8–12.
+It gives the shell named values without reading `unknown.*`: `min` is field 9, `max` field 10,
+`stat_id` field 8, `stat` the verified stat-case name (null for fixed rows), `stat_at_min` field 11,
+`stat_at_max` field 12, and `fixed` is true when field 8 is 0. The 448 fixed rows have
+`min=max=100`, `fixed=true`, `stat=null`, `stat_id=0`, thresholds 0. The 22 variant rows have
+`fixed=false` and the real range. Regression checks every row (448 fixed + 22 variant) and the
+three shell-sampled rows plus three more:
+
+| Recipe | Result | Stat (field 8) | min..max | thresholds | Computed chance at min / mid / max |
+|---:|---:|---|---|---|---|
+| 18 (sampled) | 20029 | strength (1) | 10..40 | 300..999 | 10 / 25 / 40 at stat 300 / 650 / 999 |
+| 35 (sampled) | 20523 | magical_mending (6) | 10..40 | 300..999 | 10 / 25 / 40 at stat 300 / 650 / 999 |
+| 330 (sampled) | 12171 | resilience (3) | 10..50 | 300..999 | 10 / 30 / 50 at stat 300 / 650 / 999 |
+| 51 (extra) | 19071 | deftness (4) | 10..40 | 300..999 | 10 / 25 / 40 at stat 300 / 650 / 999 |
+| 307 (extra) | 16234 | magical_might (7) | 20..50 | 300..700 | 20 / 35 / 50 at stat 300 / 500 / 700 |
+| 409 (extra) | 17417 | agility (2) | 20..50 | 300..700 | 20 / 35 / 50 at stat 300 / 500 / 700 |
+
 Alchemiracle pairs (22 base rows point via field 16 to 22 variant rows that point back via field
 17): base rows store chance stat 0 and 100/100 min/max; variant rows store min 10 (×17) or 20
 (×5), max 40 (×12) or 50 (×10), statAtMin 300 (×22), statAtMax 999 (×17) or 700 (×5), and chance
@@ -500,6 +524,58 @@ Residual shop Unknowns (not location bindings): only shop kind semantics (copied
 no consumer found; partitions are Corroborated data only) and the untraced story/time trigger
 schedule for package/cell tags. Value 1 and meta tags 0x65/0x64/0x66 are now Verified (§9 proofs).
 
+### 9.1 Per-item join fields in the index — equipment join proof
+
+The shell acceptance pass found 15 of 22 sampled Equipment rows with empty Recipes/Availability while
+the Items record for the same id was complete. The old index had recipes, book shelves and shop
+stock only as top-level arrays; item records carried no materialized joins. The index now adds four
+additive fields to every one of the 1,178 item records, including all 944 equipment ids:
+
+| Field | Type | Content |
+|---|---|---|
+| `recipes_made` | int[] | sorted recipe numbers whose result is this item |
+| `recipes_used` | int[] | sorted recipe numbers using this item as an ingredient (deduplicated) |
+| `recipe_book_placements` | object[] | `{book,recipe,file,map,case}` for each shelf placement teaching a made/used recipe; sorted and distinct |
+| `shop_placements` | object[] | `{shop,slot,rate,kind}` for each shop slot selling this item; sorted by shop, slot |
+
+Because the index has one record per item id, the equipment id record and the item id record are
+the same record, so an equipment id now carries exactly the same four join arrays as its item id.
+Existing item keys and types are unchanged. Total materialized links: 470 `recipes_made`, 1,267
+`recipes_used`, 1,282 `recipe_book_placements`, 559 `shop_placements`; 681 items have a recipe or
+book link. Before state was measured from `8a49318` (no join fields on any record); after counts are
+from the regenerated index. All 22 sampled ids are equipment rows (`HasStats=true`, non-tool):
+
+| Equipment ID | Before joins | After recipe links (made / used) | After book placements | After shop slots | Links restored |
+|---:|---|---:|---:|---:|---:|
+| 12170 | 0 (no fields) | 2 (1 / 1) | 0 | 0 | 2 |
+| 12171 | 0 (no fields) | 1 (1 / 0) | 0 | 0 | 1 |
+| 13001 | 0 (no fields) | 2 (1 / 1) | 2 | 1 | 5 |
+| 15000 | 0 (no fields) | 0 (0 / 0) | 0 | 1 | 1 |
+| 16094 | 0 (no fields) | 2 (0 / 2) | 2 | 1 | 5 |
+| 17100 | 0 (no fields) | 0 (0 / 0) | 0 | 1 | 1 |
+| 18000 | 0 (no fields) | 3 (1 / 2) | 2 | 0 | 5 |
+| 18004 | 0 (no fields) | 8 (0 / 8) | 8 | 2 | 18 |
+| 20004 | 0 (no fields) | 0 (0 / 0) | 0 | 2 | 2 |
+| 20007 | 0 (no fields) | 2 (1 / 1) | 2 | 0 | 4 |
+| 20024 | 0 (no fields) | 1 (0 / 1) | 0 | 0 | 1 |
+| 20028 | 0 (no fields) | 2 (1 / 1) | 0 | 0 | 2 |
+| 21000 | 0 (no fields) | 1 (0 / 1) | 0 | 1 | 2 |
+| 21001 | 0 (no fields) | 1 (1 / 0) | 1 | 1 | 3 |
+| 21009 | 0 (no fields) | 1 (0 / 1) | 0 | 0 | 1 |
+| 12193 | 0 (no fields) | 0 (0 / 0) | 0 | 0 | 0 |
+| 13007 | 0 (no fields) | 0 (0 / 0) | 0 | 0 | 0 |
+| 13162 | 0 (no fields) | 0 (0 / 0) | 0 | 0 | 0 |
+| 15286 | 0 (no fields) | 0 (0 / 0) | 0 | 0 | 0 |
+| 16215 | 0 (no fields) | 0 (0 / 0) | 0 | 0 | 0 |
+| 16256 | 0 (no fields) | 0 (0 / 0) | 0 | 0 | 0 |
+| 17120 | 0 (no fields) | 0 (0 / 0) | 0 | 0 | 0 |
+| **Total** | **0** | **26** | **17** | **10** | **53** |
+
+15 rows carry links: 12 rows with 26 recipe links, 6 rows with 17 book placements, 8 rows with 10
+shop slots; the other 7 rows correctly stay empty. New ROM assertions check the aggregate join
+totals and every one of the 22 sampled row counts. The Avalonia Equipment record still needs Agent 3
+to read/attach these additive fields by item id (shell and rendering were not edited here).
+
 ---
 
 ## 10. Alchemy behaviour — USA handler proof
@@ -652,7 +728,9 @@ gigasteel lance, #70 spiked steel whip, #456 densinium ×3); lava lump 22093 is 
 | Verified recipe-book links | 345 | 345 book→recipe placements | 327 / 327 distinct taught recipes exist in `recipe_en`; 54 / 54 recipe book numbers resolved, 4 doubled shelves; 143 / 470 recipes untaught |
 | Semantic action regression | 22 | 22 ROM assertions | `Invoke-DqixSemanticActionsRegression.ps1` passes (copper sword 252/252, lightning conductor 252/375, herb 255/255, wing 398/398, 234 tools); no field name/type change |
 | Item price regression | 18 | 18 proof rows | `Invoke-DqixItemPrices.ps1` passes (1,178 records, 849 priced, 329 code 0); proof table corrected |
-| Regression checks | 143 | 143 ROM assertions | plus 1 committed-index equality check in verify mode (144); `-WriteIndex` regenerates index; semantic and itemprice checks are separate above |
+| Per-item join proof | 22 / 22 sampled equipment rows | 15 rows with links: 26 recipe, 17 book, 10 shop = 53 links materialized; 7 rows empty; 4 join fields on all 1,178 item records (944 equipment) |
+| Success range proof | 6 / 6 sample rows | 3 shell-sampled (#18, #35, #330) + 3 extra (#51, #307, #409); 470 / 470 records carry `success_range` (448 fixed, 22 variant) |
+| Regression checks | 152 | 152 ROM assertions | plus 1 committed-index equality check in verify mode (153); `-WriteIndex` regenerates index; semantic and itemprice checks are separate above |
 
 ### Item/equipment field ledger (28 definitions)
 
@@ -730,20 +808,27 @@ Totals: **Verified 13/28, Corroborated 12/28, Unknown 2/28, Conflicting 1/28.**
    `alchemy_behavior`, four new `counts` keys); no existing field must change for the Items UI.
 7. **`src/Dqix.Core` absent at b244752**; the audit could only cover `src/DqixDesktop` and
    `src/DqixLauncher` plus `tests/` and `data/`.
+9. **Acceptance follow-up: equipment join exposure and variant success range — Index part
+   resolved (this follow-up).** The index now materializes per-item recipe/book/shop joins on every
+   item record (all 944 equipment ids included) and exposes `success_range` on every recipe record;
+   both changes are additive. The 22-row before/after counts are in §9.1 and the six-row range
+   proof is in §7. The Avalonia shell still needs Agent 3 to read/attach these fields to Equipment
+   detail records and display the range; shell and rendering files were not edited here.
 
 ---
 
 ## Integration, next actions, blockers
 
-- Deliverables on `work/agent4-items-2026-12-29`: accepted commit `2cfac21` plus this follow-up
-  (shop stock/join/value1/meta proofs, alchemy chance/failure/recipe-gate proofs, additive index
-  objects, extended regression). No exe build, no full gate, no ROM writes, no ROM-derived assets
-  committed; push to `gitlab-dqix` only, no merge.
-- Remaining next actions (not defects in this piece): add recipe/alchemy/shop/book views if the UI
-  owner wants them; classify the 245 unnamed combined item ids and the extra 245×32 block; resolve
-  shop kind semantics (needs USA consumer read of `+0x870` or runtime trace), recipe field 13,
-  learning source of the 22 base alchemiracle rows, and the story/time package trigger schedule;
-  pair `itemdrop2`/`itemplace2`/`itembtlprm` with items for drops/placement.
+- Deliverables on `work/agent4-items-2026-12-29`: accepted commits `2cfac21` and `8a49318` plus
+  this acceptance follow-up (additive per-item join fields, additive recipe `success_range`, ROM
+  join/range assertions, regenerated index). No exe build, no full gate, no ROM writes, no
+  ROM-derived assets committed; push to `gitlab-dqix` only, no merge.
+- Remaining next actions (not defects in this piece): Agent 3 wires the additive per-item joins to
+  Equipment detail records and displays `success_range` in the shell; add recipe/alchemy/shop/book
+  views if the UI owner wants them; classify the 245 unnamed combined item ids and the extra
+  245×32 block; resolve shop kind semantics (needs USA consumer read of `+0x870` or runtime trace),
+  recipe field 13, learning source of the 22 base alchemiracle rows, and the story/time package
+  trigger schedule; pair `itemdrop2`/`itemplace2`/`itembtlprm` with items for drops/placement.
 - Blockers: none. `src/Dqix.Core` is absent at this base; the two empty-member scenario packages
   (`D06G0.gp2`, `X04P0.gp2`) cannot be decoded by the reader and contain no members, but all 37
   shops have compliant tag evidence in other scenario packages.
