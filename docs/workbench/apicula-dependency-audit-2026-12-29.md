@@ -102,12 +102,53 @@ For `a001449`, Apicula and native output the same five names; all five PNGs were
 
 | Same-input sample | Native | Apicula fallback | Difference | Pixel parity |
 |---|---:|---:|---:|---|
-| USA `kanoke.nsbmd`, 1,640 bytes, SHA-256 `6ddb0b61c774af5b4023e8d365d7dedb8063c17de96d9022ec5d1dea85f6581a` | 412.338 ms | 992.667 ms | -580.329 ms | 256×256; 0 differing pixels |
+| USA `kanoke.nsbmd`, 1,640 bytes, SHA-256 `6ddb0b61c774af5b4023e8d365d7dedb8063c17de96d9022ec5d1dea85f6581a` | 769.168 ms | 1,176.649 ms | -407.481 ms | 256×256; 0 differing pixels |
 
-This timing includes one full `GenerateMaster` call: native parse/verification/material binding/pose/raster, or converter fallback/load/pose/raster. It excludes viewer startup, index construction, and broader interactive preview work such as animation browsing or cache orchestration. A temporary checkpoint copy omitted the optional symbol package because its proof file rejected its bound source/palette/layout/context/pixels; the prepared workspace and ROM were not changed. The model-thumbnail comparison itself passed.
+This timing includes one full `GenerateMaster` call: native parse/verification/material binding/pose/raster, or converter fallback/load/pose/raster. It excludes viewer startup, index construction, and broader interactive preview work such as animation browsing or cache orchestration. A temporary checkpoint copy omitted the optional symbol package because startup rejected its proof with `Symbol evidence does not bind the exact source/palette/layout/context/pixels.` The validator checks proof schema, kind, synthetic-fixture flag, entry ID, context ID and binding SHA-256, but throws one generic error, so the specific mismatching property is not identified. The original checkpoint was not changed. Package omission occurs during startup outside the timed `GenerateMaster` calls, so it changes no timed measurement input or number; a valid-package A/B cannot be measured because startup rejects before reaching the stage. This run replaced the prior one-run timing with 769.168 ms native and 1,176.649 ms fallback; both runs used the same omission and returned exact pixels.
 
 The focused regression passed with 10 real BTP0 contexts / 933 references and the 200-context batch JSON. It asserts all batch names/counts/references/pixels, plus the five `a001449` outputs and their pixel equality.
 
+## 20-model native-thumbnail sample
+
+A bounded `GenerateMaster` batch ran on 20 real textured BMD0 models, with one startup and one model context at a time. The model cache and copied input were removed after each comparison. Native output was compared against `DqixThumbnailGenerator.DisableNative = true` output at 256×256. Average timings are over all 20 comparable calls, including the first-call warm-up. This remains a thumbnail-stage measurement, not the interactive preview or full preparation.
+
+| Context | Model | Native | Apicula fallback | Different pixels |
+|---|---|---:|---:|---:|
+| a002180 | `s224a.nsbmd` | 363.666 ms | 1113.959 ms | 0 |
+| a002181 | `s224b.nsbmd` | 35.178 ms | 708.258 ms | 0 |
+| a002182 | `s224c.nsbmd` | 37.438 ms | 853.547 ms | 0 |
+| a002183 | `s224d.nsbmd` | 40.265 ms | 755.551 ms | 0 |
+| a002306 | `b018010.nsbmd` | 30.599 ms | 686.893 ms | 2440 |
+| a002535 | `eb3030.nsbmd` | 34.903 ms | 655.595 ms | 0 |
+| a002540 | `effcnv_data.nsbmd` | 10.158 ms | 429.052 ms | 0 |
+| a002541 | `em0000.nsbmd` | 23.911 ms | 569.258 ms | 0 |
+| a002542 | `em0001.nsbmd` | 13.515 ms | 415.299 ms | 0 |
+| a002543 | `em0010.nsbmd` | 36.384 ms | 651.695 ms | 10572 |
+| a002545 | `em0012.nsbmd` | 12.794 ms | 488.67 ms | 0 |
+| a002546 | `em0020.nsbmd` | 31.403 ms | 738.011 ms | 0 |
+| a002549 | `em0031.nsbmd` | 32.239 ms | 724.645 ms | 1350 |
+| a002567 | `em0600.nsbmd` | 33.985 ms | 692.57 ms | 3062 |
+| a002568 | `em0610.nsbmd` | 17.232 ms | 496.591 ms | 0 |
+| a002569 | `em0710.nsbmd` | 13.194 ms | 520.489 ms | 533 |
+| a002570 | `em0720.nsbmd` | 31.263 ms | 871.536 ms | 3289 |
+| a002572 | `em0810.nsbmd` | 29.471 ms | 602.982 ms | 2974 |
+| a002589 | `em1230.nsbmd` | 15.216 ms | 492.019 ms | 1945 |
+| a002597 | `em1520.nsbmd` | 19.079 ms | 498.727 ms | 257 |
+Results: 20/20 models returned both images; 11/20 were pixel-equal and 9/20 differed, with 26,422 differing pixels summed across those nine comparisons. Average native time was 43.095 ms/model; average fallback time was 648.267 ms/model. Do not call this batch parity: the pixels differ for the contexts listed below. The bounded temp peak was 126,752,852 bytes (<500 MiB), and each per-model folder was deleted after comparison.
+
+| Differing context | Model | Different pixels |
+|---|---|---:|
+| `a002306` | `b018010.nsbmd` | 2,440 |
+| `a002543` | `em0010.nsbmd` | 10,572 |
+| `a002549` | `em0031.nsbmd` | 1,350 |
+| `a002567` | `em0600.nsbmd` | 3,062 |
+| `a002569` | `em0710.nsbmd` | 533 |
+| `a002570` | `em0720.nsbmd` | 3,289 |
+| `a002572` | `em0810.nsbmd` | 2,974 |
+| `a002589` | `em1230.nsbmd` | 1,945 |
+| `a002597` | `em1520.nsbmd` | 257 |
+
+Two additional real no-texture model probes were not comparable: `a001569/ms_dancer_c1.nsbmd` has no render-script shape draws and Apicula reports empty geometry; `a029597/decoded.nsbmd` has no verified texture or flat colour for material 2. The native thumbnail was refused in both cases, so they have no native-versus-fallback pixel result. This leaves the requested textured/untextured coverage attempted, but no successful untextured parity sample.
 ## Ranked plan â€” phases 2 to 6
 
 | Rank / phase | Work | Files likely touched | Risk |

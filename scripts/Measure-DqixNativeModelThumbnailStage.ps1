@@ -26,9 +26,21 @@ if (Test-Path -LiteralPath $tempFull) { throw "TempRoot already exists: $tempFul
 [IO.Directory]::CreateDirectory($tempFull)|Out-Null
 $startup=$null; $resources=$null; $generator=$null; $native=$null; $converter=$null
 try {
+    $checkpoint=(Get-Content -LiteralPath $CheckpointPath -Raw -Encoding UTF8|ConvertFrom-Json)
+    $checkpointBuild=Split-Path -Parent (Split-Path -Parent ([IO.Path]::GetFullPath($CheckpointPath)))
+    $dataWorkspace=[string]$checkpoint.DataWorkspace
+    if(!$dataWorkspace){$dataWorkspace=$Workspace}elseif(![IO.Path]::IsPathRooted($dataWorkspace)){$dataWorkspace=Join-Path $checkpointBuild $dataWorkspace}
+    $manifestDirectory=[string]$checkpoint.ManifestDirectory
+    if(!$manifestDirectory){throw 'Checkpoint has no manifest directory.'}
+    if(![IO.Path]::IsPathRooted($manifestDirectory)){$manifestDirectory=Join-Path $checkpointBuild $manifestDirectory}
+    if($checkpoint.PSObject.Properties['ResourcePackages']){$checkpoint.PSObject.Properties.Remove('ResourcePackages')}
+    $checkpoint.DataWorkspace=[IO.Path]::GetFullPath($dataWorkspace)
+    $checkpoint.ManifestDirectory=[IO.Path]::GetFullPath($manifestDirectory)
+    $startupCheckpoint=Join-Path $tempFull 'thumbnail-checkpoint.json'
+    $checkpoint|ConvertTo-Json -Depth 20|Set-Content -LiteralPath $startupCheckpoint -Encoding UTF8
     $progress=[hashtable]::Synchronized(@{Phase='';Notice=''})
     $token=[Threading.CancellationToken]::None
-    $startup=& (Join-Path $PSScriptRoot 'Initialize-DqixViewerStartup.ps1') -CheckpointPath $CheckpointPath -CacheDirectory (Join-Path $tempFull 'startup-cache') -ProgressState $progress -CancellationToken $token
+    $startup=& (Join-Path $PSScriptRoot 'Initialize-DqixViewerStartup.ps1') -CheckpointPath $startupCheckpoint -CacheDirectory (Join-Path $tempFull 'startup-cache') -ProgressState $progress -CancellationToken $token
     $options=$startup.Library.ModelOptions
     $options.Workspace=$tempFull
     $options.CacheDirectory=Join-Path $tempFull 'model-cache'
@@ -73,7 +85,7 @@ try {
         nativeVisible=$native.Visible; converterVisible=$converter.Visible; dimensions='256x256'; differentPixels=$differentPixels; exactPixelParity=($differentPixels -eq 0)
         nativeFrameEvaluations=$native.FrameEvaluations; converterFrameEvaluations=$converter.FrameEvaluations; converterFallbackReason=$converter.FallbackReason.ToString()
         scope='Includes generator native read/verification/binding/pose/raster or converter fallback/load/pose/raster; excludes startup and index construction. Not the full interactive model viewer.'
-        tempBudgetBytes=$budget; tempBytesBeforeCleanup=$tempBytes; inputCopiedToTemp=$true; preparedWorkspaceWritten=$false; romWritten=$false
+        tempBudgetBytes=$budget; tempBytesBeforeCleanup=$tempBytes; inputCopiedToTemp=$true; temporaryCheckpointCopy=$true; optionalResourcePackagesOmitted=$true; preparedWorkspaceWritten=$false; romWritten=$false
     }
     $result|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $OutputJson -Encoding UTF8
     Write-Output "Thumbnail sample complete: native=$($result.nativeMilliseconds)ms apicula=$($result.apiculaMilliseconds)ms pixelsDifferent=$differentPixels exact=$($result.exactPixelParity)"
