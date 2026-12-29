@@ -90,7 +90,7 @@ public partial class MainWindow : Window
         }
 
         ScheduleSelectionSync();
-        if (_vm.ShowModelBrowser)
+        if (_vm.IsModelsPage)
         {
             _ = InitializeModelBrowserAsync();
         }
@@ -236,7 +236,8 @@ public partial class MainWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MainWindowViewModel.ShowModelBrowser) && _vm.ShowModelBrowser)
+        if ((e.PropertyName is nameof(MainWindowViewModel.ShowModelBrowser) or nameof(MainWindowViewModel.IsModelsPage))
+            && _vm.IsModelsPage)
         {
             _ = InitializeModelBrowserAsync();
         }

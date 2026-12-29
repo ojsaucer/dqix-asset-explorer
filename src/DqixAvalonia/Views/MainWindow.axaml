@@ -467,7 +467,7 @@
                       AutomationProperties.AutomationId="ModelBrowserContainer" />
               </Grid>
 
-              <ScrollViewer IsVisible="{Binding IsDetailTab}" VerticalScrollBarVisibility="Auto">
+              <ScrollViewer IsVisible="{Binding ShowDetailSections}" VerticalScrollBarVisibility="Auto">
                 <ItemsControl ItemsSource="{Binding TabSections}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>

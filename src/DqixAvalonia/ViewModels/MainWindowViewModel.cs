@@ -588,6 +588,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsDetailTab));
                 OnPropertyChanged(nameof(ShowPreviewCanvas));
                 OnPropertyChanged(nameof(ShowModelBrowser));
+                OnPropertyChanged(nameof(ShowDetailSections));
             }
         }
     }
@@ -595,7 +596,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public bool IsPreviewTab => ActiveTab?.Kind == TabKind.Preview;
     public bool IsDetailTab => ActiveTab is not null && ActiveTab.Kind != TabKind.Preview;
     public bool ShowPreviewCanvas => IsPreviewTab && !IsModelsPage;
-    public bool ShowModelBrowser => IsModelsPage && IsPreviewTab;
+    public bool ShowModelBrowser => IsModelsPage;
+    public bool ShowDetailSections => IsDetailTab && !IsModelsPage;
 
     public IReadOnlyList<TabSectionViewModel> TabSections
     {
@@ -904,6 +906,7 @@ public sealed class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(IsModelsPage));
         OnPropertyChanged(nameof(ShowPreviewCanvas));
         OnPropertyChanged(nameof(ShowModelBrowser));
+        OnPropertyChanged(nameof(ShowDetailSections));
         _suppressQueries = true;
         GlobalSearchText = "";
         BrowserFilterText = "";
@@ -963,6 +966,7 @@ public sealed class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(IsModelsPage));
         OnPropertyChanged(nameof(ShowPreviewCanvas));
         OnPropertyChanged(nameof(ShowModelBrowser));
+        OnPropertyChanged(nameof(ShowDetailSections));
         _lastNonSearchCategory = categoryId;
         _currentSearchQuery = "";
         IsSettingsView = false;
