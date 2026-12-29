@@ -27,22 +27,26 @@ if ([String]::IsNullOrWhiteSpace($ModelPath)) {
         $batch=Get-Content -LiteralPath $BatchReport -Raw|ConvertFrom-Json
         if ($batch.contexts.Count -lt 200 -or $batch.patternAnimationContexts -lt 10) { throw "Batch coverage is too small: contexts=$($batch.contexts.Count), pattern=$($batch.patternAnimationContexts)." }
         if ($batch.nativePixelEqualContexts + $batch.nativePixelDifferentContexts -ne $batch.contexts.Count) { throw 'Batch parity totals do not reconcile.' }
-        $knownBatchDifference='a001449'
-        $actualDifferences=@($batch.contexts|Where-Object {!$_.parity.equal}|ForEach-Object {[string]$_.context})
-        if ($actualDifferences.Count -ne 1 -or $actualDifferences[0] -cne $knownBatchDifference -or $batch.nativePixelEqualContexts -ne ($batch.contexts.Count-1)) {
-            throw "Batch mismatches changed: equal=$($batch.nativePixelEqualContexts), different=$($batch.nativePixelDifferentContexts), contexts=$($actualDifferences -join ',')."
+        if ($batch.nativePixelDifferentContexts -ne 0 -or $batch.nativePixelEqualContexts -ne $batch.contexts.Count) {
+            throw "Batch parity mismatch: equal=$($batch.nativePixelEqualContexts), different=$($batch.nativePixelDifferentContexts)."
         }
         if ($batch.peakTempBytesObserved -gt ([long]500*1MB)) { throw "Temp budget exceeded: $($batch.peakTempBytesObserved) bytes." }
         foreach($context in $batch.contexts) {
-            if ($context.context -ceq $knownBatchDifference) {
-                if ($context.parity.missingFromNative.Count -ne 4 -or $context.parity.extraInNative.Count -ne 0 -or $context.native.unresolvedReferences.Count -ne 4) { throw 'The known duplicate-name context changed.' }
-                continue
-            }
-            if ($context.apicula.pngCount -ne $context.native.pngCount -or $context.parity.missingFromNative.Count -gt 0 -or $context.parity.extraInNative.Count -gt 0) { throw "PNG names/counts differ for $($context.context)." }
+            if ($context.apicula.pngCount -ne $context.native.pngCount -or $context.parity.missingFromNative.Count -gt 0 -or $context.parity.extraInNative.Count -gt 0 -or $context.native.unresolvedReferences.Count -gt 0) { throw "PNG names/counts/references differ for $($context.context)." }
             if (@($context.parity.pixelComparisons|Where-Object {!$_.equal -or $_.differentPixels -ne 0}).Count -gt 0) { throw "Pixel differences found for $($context.context)." }
         }
+        $scopeContext=@($batch.contexts|Where-Object {$_.context -ceq 'a001449'})
+        if($scopeContext.Count -ne 1){throw 'Batch report must contain exactly one a001449 model-scope regression context.'}
+        $scope=$scopeContext[0]
+        $expectedNames=@('kanoke.png','T00GDS01.png','T00GDS011.png','T00GDS02.png','T00GDS021.png'|Sort-Object)
+        $actualApicula=@($scope.apicula.pngs|ForEach-Object {$_.name}|Sort-Object)
+        $actualNative=@($scope.native.pngs|ForEach-Object {$_.name}|Sort-Object)
+        if(($actualApicula -join '|') -cne ($expectedNames -join '|') -or ($actualNative -join '|') -cne ($expectedNames -join '|') -or $scope.parity.pixelComparisons.Count -ne 5){
+            throw "a001449 per-model scope output mismatch: apicula=$($actualApicula -join ',') native=$($actualNative -join ',')."
+        }
+        if(@($scope.parity.pixelComparisons|Where-Object {!$_.equal -or $_.differentPixels -ne 0}).Count -ne 0){throw 'a001449 model-scoped pixel parity failed.'}
     }
-    Write-Output "PASS native BTP0 regression: contexts=$patternContextCount, references=$patternReferenceCount; batch contexts=$($batch.contexts.Count), equal=$($batch.nativePixelEqualContexts), explained-different=$($batch.nativePixelDifferentContexts)."
+    Write-Output "PASS native BTP0 regression: contexts=$patternContextCount, references=$patternReferenceCount; batch contexts=$($batch.contexts.Count), exact=$($batch.nativePixelEqualContexts), different=$($batch.nativePixelDifferentContexts)."
     exit 0
 }
 $resource = [DqixTextureEvidence]::Read($ModelPath)
@@ -107,29 +111,30 @@ try {
         if ($batch.nativePixelEqualContexts + $batch.nativePixelDifferentContexts -ne $batch.contexts.Count) {
             throw 'Batch report pixel-comparison totals do not reconcile.'
         }
-        $knownBatchDifference = 'a001449'
-        $actualDifferences = @($batch.contexts | Where-Object { !$_.parity.equal } | ForEach-Object { [string]$_.context })
-        if ($actualDifferences.Count -ne 1 -or $actualDifferences[0] -cne $knownBatchDifference -or
-            $batch.nativePixelEqualContexts -ne ($batch.contexts.Count - 1)) {
-            throw "Batch parity differs from the documented duplicate-name case: equal=$($batch.nativePixelEqualContexts), different=$($batch.nativePixelDifferentContexts), contexts=$($actualDifferences -join ',')."
+        if ($batch.nativePixelDifferentContexts -ne 0 -or $batch.nativePixelEqualContexts -ne $batch.contexts.Count) {
+            throw "Batch parity mismatch: equal=$($batch.nativePixelEqualContexts), different=$($batch.nativePixelDifferentContexts)."
         }
         if ($batch.peakTempBytesObserved -gt ([long]500 * 1MB)) {
             throw "Batch temp budget exceeded: peak=$($batch.peakTempBytesObserved) bytes."
         }
         foreach ($context in $batch.contexts) {
-            if ($context.context -ceq $knownBatchDifference) {
-                if ($context.parity.missingFromNative.Count -ne 4 -or $context.parity.extraInNative.Count -ne 0 -or $context.native.unresolvedReferences.Count -ne 4) {
-                    throw 'The documented a001449 duplicate texture-name case changed unexpectedly.'
-                }
-                continue
-            }
-            if ($context.apicula.pngCount -ne $context.native.pngCount -or $context.parity.missingFromNative.Count -gt 0 -or $context.parity.extraInNative.Count -gt 0) {
+            if ($context.apicula.pngCount -ne $context.native.pngCount -or $context.parity.missingFromNative.Count -gt 0 -or $context.parity.extraInNative.Count -gt 0 -or $context.native.unresolvedReferences.Count -gt 0) {
                 throw "Batch PNG names/counts differ for $($context.context)."
             }
             if (@($context.parity.pixelComparisons | Where-Object { !$_.equal -or $_.differentPixels -ne 0 }).Count -gt 0) {
                 throw "Batch pixel differences found for $($context.context)."
             }
         }
+        $scopeContext=@($batch.contexts|Where-Object {$_.context -ceq 'a001449'})
+        if($scopeContext.Count -ne 1){throw 'Batch report must contain exactly one a001449 model-scope regression context.'}
+        $scope=$scopeContext[0]
+        $expectedNames=@('kanoke.png','T00GDS01.png','T00GDS011.png','T00GDS02.png','T00GDS021.png'|Sort-Object)
+        $actualApicula=@($scope.apicula.pngs|ForEach-Object {$_.name}|Sort-Object)
+        $actualNative=@($scope.native.pngs|ForEach-Object {$_.name}|Sort-Object)
+        if(($actualApicula -join '|') -cne ($expectedNames -join '|') -or ($actualNative -join '|') -cne ($expectedNames -join '|') -or $scope.parity.pixelComparisons.Count -ne 5){
+            throw "a001449 per-model scope output mismatch: apicula=$($actualApicula -join ',') native=$($actualNative -join ',')."
+        }
+        if(@($scope.parity.pixelComparisons|Where-Object {!$_.equal -or $_.differentPixels -ne 0}).Count -ne 0){throw 'a001449 model-scoped pixel parity failed.'}
     }
     Write-Output "PASS native Nitro binding regression: 2 textures, 2 palettes, 2 material pairs, 2 decoded PNGs (32x32 and 32x16); pattern contexts=$patternContextCount references=$patternReferenceCount."
 } finally {

@@ -82,7 +82,7 @@ function Read-Context([IO.FileInfo[]]$Files) {
                     $tn = [DqixTextureEvidence]::ReadTrimmedName($binding.TextureNameBytes)
                     $pn = [DqixTextureEvidence]::ReadTrimmedName($binding.PaletteNameBytes)
                     if (!$tn) { continue }
-                    $refs.Add([pscustomobject]@{Texture=$tn;Palette=$pn;Kind='static';Material=$binding.MaterialIndex})
+                    $refs.Add([pscustomobject]@{Texture=$tn;Palette=$pn;Kind='static';Material=$binding.MaterialIndex;Source=$file.FullName})
                     $bindingCount++
                 }
             }
@@ -90,7 +90,7 @@ function Read-Context([IO.FileInfo[]]$Files) {
             $patterns = @([Dqix.Preparation.DqixNativeNitroPatternReader]::Read([IO.File]::ReadAllBytes($file.FullName)))
             foreach ($pattern in $patterns) {
                 $patternCount++
-                $refs.Add([pscustomobject]@{Texture=$pattern.Texture;Palette=$pattern.Palette;Kind='pattern';Material=$pattern.Material})
+                $refs.Add([pscustomobject]@{Texture=$pattern.Texture;Palette=$pattern.Palette;Kind='pattern';Material=$pattern.Material;Source=$file.FullName})
             }
         }
     }
@@ -99,10 +99,15 @@ function Read-Context([IO.FileInfo[]]$Files) {
 function Save-NativeTextures($Context, [string]$Out) {
     [IO.Directory]::CreateDirectory($Out) | Out-Null
     $emitted = @{}
+    $emittedResources = @{}
     $unresolved = [Collections.Generic.List[string]]::new()
     foreach ($reference in $Context.References) {
         $ts = @($Context.Textures | Where-Object { [DqixTextureEvidence]::ReadTrimmedName($_.Data.NameBytes) -ceq $reference.Texture })
         $ps = @($Context.Palettes | Where-Object { [DqixTextureEvidence]::ReadTrimmedName($_.Data.NameBytes) -ceq $reference.Palette })
+        $localTextures=@($ts|Where-Object {$_.Source -ceq $reference.Source})
+        $localPalettes=@($ps|Where-Object {$_.Source -ceq $reference.Source})
+        if($localTextures.Count -gt 0){$ts=$localTextures}
+        if($localPalettes.Count -gt 0){$ps=$localPalettes}
         if ($ts.Count -ne 1) { $unresolved.Add("texture $($reference.Texture): $($ts.Count) matches"); continue }
         $texture = $ts[0].Data
         $palette = $null
@@ -110,21 +115,28 @@ function Save-NativeTextures($Context, [string]$Out) {
             if ($ps.Count -ne 1) { $unresolved.Add("palette $($reference.Palette): $($ps.Count) matches"); continue }
             $palette = $ps[0].Data
         }
-        $name = $reference.Texture + '.png'
-        if ($emitted.ContainsKey($name)) { continue }
+        $resourceKey = $ts[0].Source + '|' + $texture.EntryIndex + '|' + $texture.DataOffset + '|' + $(if ($palette) { $ps[0].Source + '|' + $palette.EntryIndex + '|' + $palette.DataOffset } else { 'direct' })
+        if ($emittedResources.ContainsKey($resourceKey)) { continue }
+        $name = $reference.Texture + '.png'; $collision=1
+        while ($emitted.ContainsKey($name)) { $name=$reference.Texture + $collision + '.png'; $collision++ }
         $bitmap = [DqixTextureEvidence]::Decode($texture,$palette)
         try { $bitmap.Save((Join-Path $Out $name),[Drawing.Imaging.ImageFormat]::Png) }
         finally { $bitmap.Dispose() }
         $emitted[$name] = $true
+        $emittedResources[$resourceKey] = $true
     }
     foreach ($entry in $Context.Textures) {
         if ($entry.Data.Format -ne 7) { continue }
-        $name = [DqixTextureEvidence]::ReadTrimmedName($entry.Data.NameBytes) + '.png'
-        if ($emitted.ContainsKey($name)) { continue }
+        $textureName=[DqixTextureEvidence]::ReadTrimmedName($entry.Data.NameBytes)
+        $resourceKey = $entry.Source + '|' + $entry.Data.EntryIndex + '|' + $entry.Data.DataOffset + '|direct'
+        if ($emittedResources.ContainsKey($resourceKey)) { continue }
+        $name = $textureName + '.png'; $collision=1
+        while ($emitted.ContainsKey($name)) { $name=$textureName + $collision + '.png'; $collision++ }
         $bitmap = [DqixTextureEvidence]::Decode($entry.Data,$null)
         try { $bitmap.Save((Join-Path $Out $name),[Drawing.Imaging.ImageFormat]::Png) }
         finally { $bitmap.Dispose() }
         $emitted[$name] = $true
+        $emittedResources[$resourceKey] = $true
     }
     return $unresolved.ToArray()
 }

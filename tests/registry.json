@@ -4322,11 +4322,11 @@
                                  },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixNativeCandidateBindings.ps1 -PatternPaths <10-real-nsbtp> -BatchReport <200-context-json>",
-                                       "Result":  "PASS: 10 pattern contexts, 933 references; 200 batch rows, 199 exact and one documented duplicate-name mismatch",
+                                       "Result":  "PASS: 10 real BTP0 contexts / 933 references; 200/200 contexts exact, 566/566 PNGs pixel-equal; a001449 five outputs exact and pixel-equal.",
                                        "Date":  "2026-12-29",
-                                       "DurationSeconds":  2.0
+                                       "DurationSeconds":  4.0
                                    },
-                      "Note":  "Checks native static common-material bindings when ModelPath is supplied, or parses at least 10 real BTP0 pattern contexts and validates the measured batch report. Uses temporary output only and does not write to the ROM or prepared workspace."
+                      "Note":  "Checks native static common-material bindings, real BTP0 pattern parsing, 200-context batch parity, per-model resource scope for a001449, and decoded pixel equality. Temporary outputs only; no ROM or prepared-workspace writes."
                   },
                   {
                       "Name":  "Test-DqixTextureMemberExport.ps1",
