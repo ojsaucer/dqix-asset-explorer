@@ -40,8 +40,7 @@ battle records or bestiary entries.
 **Corroborated** means the field role also agrees with an external description or independent
 reference data. **Candidate** is a plausible interpretation lacking a decisive check.
 **Conflicting** means evidence disagrees. **Unknown** means no field meaning is established.
-No copied numeric field below conflicts with `mon_btldata`; the companion drop-list exceptions
-are called out separately.
+No copied numeric field below conflicts with `mon_btldata`. Of 23 non-overlapping field slices, 13 are **Verified**, 7 **Corroborated**, and 3 remain **Unknown**; none is Candidate or Conflicting. The companion no-drop omissions are explained row by row below.
 
 | Offset | Width / signedness | Meaning | State and result |
 |---:|---|---|---|
@@ -57,18 +56,17 @@ are called out separately.
 | `+0x0C bits 9-11` | 3 bits | Extra actions per turn (source bits 8-10) | **Corroborated**; matches Companion `acts` for all 307 base entries. |
 | `+0x0C bits 12-19` | 8 bits | Source bits 11-18 | **Unknown** role; transfer is verified. |
 | `+0x0C bits 20-21` | 2 bits | Source bits 3-4 | **Unknown** role; transfer is verified. |
-| `+0x0C bits 22-31` | 10 bits | Constant zero | **Verified** value in 438/438; reserved/unused role not independently proved. |
-| `+0x0F` | u8 | Constant zero | **Verified** value in 438/438; semantic role **Unknown**. |
+| `+0x0C bits 22-31` | 10 bits | Constant zero | **Verified** value in 438/438; the former `+0x0F` row was not a separate field but part of this u32 word. |
 | `+0x10..+0x25` | 22 x u8 | Element and ailment resistance values | **Verified** exact copy of `mon_btldata +0x6C..+0x81`; bytes use hundredths per wiki. |
 | `+0x10..+0x16` | 7 x u8 | Seven elemental values | **Corroborated**; matches Companion `elements` for all 307 primary entries. |
-| `+0x17` | u8 | Eighth resistance slot | **Unknown** label. The source value and copy are verified; `enemy_info.c` calls the neutral/non-elemental slot always 100, but that mapping is not proved against USA runtime use. |
+| `+0x17` | u8 | Element 8 (plain Attack) resistance | **Corroborated**; this slot is 100 in all 438 USA rows, and the DQIX wiki identifies element 8 as plain Attack and reports 100 across all 438. |
 | `+0x18..+0x25` | 14 x u8 | Ailment values | **Corroborated**; matches Companion `ailments` for all 307 primary entries. |
 | `+0x26..+0x27` | 2 x u8 | Auxiliary bytes | **Unknown** meaning; both are zero in all rows and copy `mon_btldata +0x82..+0x83`. |
 | `+0x28` | u32 | Experience | **Verified**; exact copy of `mon_btldata +0x08`, 438/438. |
 | `+0x2C` | u32 | Gold | **Verified**; zero-extended copy of `mon_btldata +0x0C`, 438/438. |
 | `+0x30..+0x31` | 2 x u8 | Drop chance steps | **Verified** copies of `mon_btldata +0x02..+0x03`, 438/438. |
 | `+0x32..+0x3D` | 6 x u16 | Action numbers | **Corroborated** as the same six values at `mon_btldata +0x18..+0x23`; names/selection semantics remain unproved. |
-| `+0x3E..+0x3F` | u16 | Constant zero | **Verified** value in 438/438; semantic role **Unknown**. |
+| `+0x3E..+0x3F` | 2-byte tail padding | Native 64-byte monster-record struct padding | **Verified**; the USA decomp struct has 62 bytes of named fields and two tail-padding bytes under 4-byte alignment; every ROM row has zero there. |
 
 The packed-word mapping is:
 
@@ -179,30 +177,71 @@ Metal slime, Drackyma, Beakon, and Blastoad: name and the published experience/g
 agree. For drops, Slime's USA table resolves IDs 22000/22087 at steps 1/2 (1/8 and 1/16), and
 Metal slime IDs 22001/22045 at steps 4/6 (1/64 and 1/256), matching published item/drop lists.
 
-Companion primary-entry drop comparison is not complete: the raw item/step pairs differ for 3
-common and 39 rare fields, mostly where the pack represents no drop/omits a rare drop. Those
-cases do not alter the 438-row exact-copy proof; they remain a reconciliation gap and are not
-silently counted as matches. No companion internal ID was missing from the USA tables.
+The 42 raw drop mismatches are all no-effective-drop cases, not EU/USA disagreements or parse
+errors. In every row below, the companion omits the property; USA chance step 7 means “never”
+according to the in-ROM chance table at `0x021FD888`, used by `func_ov023_021f454c`. Sixteen
+rare rows retain a nonzero item id in the USA table, but step 7 makes those ids inert. This is a
+sparse companion representation of no drop, not a second drop source.
 
-## Consumer and existing-work audit
+| Drop | Bestiary | USA internal id | USA item id | USA step | Companion field | Reconciliation |
+|---|---:|---:|---:|---:|---|---|
+| common | 273 | 316 | 0 | 7 | omitted | no drop |
+| common | 276 | 319 | 0 | 7 | omitted | no drop |
+| common | 277 | 320 | 0 | 7 | omitted | no drop |
+| rare | 257 | 300 | 0 | 7 | omitted | no drop |
+| rare | 258 | 301 | 0 | 7 | omitted | no drop |
+| rare | 259 | 302 | 0 | 7 | omitted | no drop |
+| rare | 260 | 303 | 0 | 7 | omitted | no drop |
+| rare | 261 | 304 | 0 | 7 | omitted | no drop |
+| rare | 262 | 305 | 22108 | 7 | omitted | no drop; retained id is inactive |
+| rare | 263 | 306 | 0 | 7 | omitted | no drop |
+| rare | 264 | 307 | 0 | 7 | omitted | no drop |
+| rare | 265 | 308 | 0 | 7 | omitted | no drop |
+| rare | 266 | 309 | 0 | 7 | omitted | no drop |
+| rare | 267 | 310 | 0 | 7 | omitted | no drop |
+| rare | 268 | 311 | 0 | 7 | omitted | no drop |
+| rare | 269 | 312 | 0 | 7 | omitted | no drop |
+| rare | 270 | 313 | 22074 | 7 | omitted | no drop; retained id is inactive |
+| rare | 271 | 314 | 22116 | 7 | omitted | no drop; retained id is inactive |
+| rare | 272 | 315 | 18013 | 7 | omitted | no drop; retained id is inactive |
+| rare | 273 | 316 | 0 | 7 | omitted | no drop |
+| rare | 274 | 317 | 0 | 7 | omitted | no drop |
+| rare | 275 | 318 | 0 | 7 | omitted | no drop |
+| rare | 276 | 319 | 0 | 7 | omitted | no drop |
+| rare | 277 | 320 | 0 | 7 | omitted | no drop |
+| rare | 278 | 339 | 0 | 7 | omitted | no drop |
+| rare | 279 | 341 | 0 | 7 | omitted | no drop |
+| rare | 280 | 342 | 0 | 7 | omitted | no drop |
+| rare | 281 | 343 | 0 | 7 | omitted | no drop |
+| rare | 282 | 340 | 0 | 7 | omitted | no drop |
+| rare | 295 | 500 | 22259 | 7 | omitted | no drop; retained id is inactive |
+| rare | 296 | 501 | 22259 | 7 | omitted | no drop; retained id is inactive |
+| rare | 297 | 502 | 22264 | 7 | omitted | no drop; retained id is inactive |
+| rare | 298 | 503 | 22264 | 7 | omitted | no drop; retained id is inactive |
+| rare | 299 | 504 | 22262 | 7 | omitted | no drop; retained id is inactive |
+| rare | 300 | 505 | 22262 | 7 | omitted | no drop; retained id is inactive |
+| rare | 301 | 506 | 22260 | 7 | omitted | no drop; retained id is inactive |
+| rare | 302 | 507 | 22261 | 7 | omitted | no drop; retained id is inactive |
+| rare | 303 | 508 | 22261 | 7 | omitted | no drop; retained id is inactive |
+| rare | 304 | 514 | 0 | 7 | omitted | no drop |
+| rare | 305 | 511 | 22260 | 7 | omitted | no drop; retained id is inactive |
+| rare | 306 | 512 | 22263 | 7 | omitted | no drop; retained id is inactive |
+| rare | 307 | 513 | 22263 | 7 | omitted | no drop; retained id is inactive |
 
-- `DqixGameplayData.cs` currently previews `mon_moddata` as a raw stride-64 table. It does not
-  interpret these fields.
-- `DqixSemanticIndexGenerator.cs` builds monster identity from `mon_data` and joins stats from
-  `mon_btldata`; it does not consume `mon_moddata`. Its current 438 verified gameplay relationships
-  therefore do not establish a runtime consumer of this duplicate table.
-- The monster naming pilot's pinned loader evidence proves the `mon_data` and `enemy.gp2` chain,
-  not a `mon_moddata` consumer. The reviewed DQIX decomp and DQ9Recompiled repositories did not
-  expose a `mon_moddata` reference in the inspected sources. A direct runtime/decomp consumer is
-  **Unknown**; do not wire this index into the shared semantic contract without a separate contract
-  proposal and approval.
-- The semantic index already has verified name/model/package relationships and inferred animation
-  package links. This work did not edit `src/DqixDesktop/Semantic/`, the rendering code, Avalonia
-  shell, or the coverage ledger. Equipment/items semantic code is separate from monster record
-  decoding.
-- The decoder/index scripts are under `research/`, not production code. The test is registered in
-  `tests/registry.json`; it takes a USA ROM and an already downloaded companion pack and writes
-  temporary JSON only.
+All 42 omissions were checked against the Companion `game.json` property presence and the USA
+`mon_btldata` item/step bytes. No companion internal ID is missing from the USA tables.
+## Runtime consumer and existing-work audit
+
+The direct consumer is now proved in the USA overlay, independently of the identical values:
+
+1. Retail overlay 17 is mapped by `y9.bin` at RAM origin `0x0218B5A0`, expanded size 314,688. Its decoded data contains the NUL-terminated path `data/prm/mon_moddata.nat` at RAM address `0x021D7638` (overlay byte offset `0x4C098`). The stored USA overlay SHA-256 is `9291a7929484890ae3579f3944ef7db46605acaae42d191f460092471193d163`.
+2. USA decomp function `func_ov017_0219fda0` (`src/Combat/Overlay_17/017_0219fda0.cpp`) passes that exact path to `LoadFileIntoMemory`, then calls `DeserializeElementBuffers020a8e9c` on success.
+3. `DeserializeElementBuffers020a8e9c` copies the four-byte header, calls `GetElementsByteSize020a8f60`, and that function returns `count * 64`. The USA file header is `0x000001B6` (count 438); therefore this overlay allocates and copies exactly 28,032 body bytes as 438 64-byte entries. This is direct read/deserialization evidence from the runtime battle overlay.
+4. Independently, `func_020a8fd0` declares a 64-byte `Struct020a9304` with the matching layout: six u16 values at `+0x00..+0x0B`, u32 at `+0x0C`, 24 bytes at `+0x10..+0x27`, u32s at `+0x28/+0x2C`, bytes at `+0x30/+0x31`, and six u16s at `+0x32..+0x3D`, then two bytes of compiler padding. It binary-searches entries by the first u16 and copies selected 64-byte records. This corroborates the row shape; the direct path in steps 1-3 already proves the file is read.
+
+Pinned source links: [overlay loader at ZevyaDev/dqix-decomp@e40c44b](https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Overlay_17/017_0219fda0.cpp), [64-byte deserializer](https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Main/DeserializeElementBuffers020a8e9c.cpp), and [count-times-64 size function](https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Main/GetElementsByteSize020a8f60.cpp). The DQ9Recompiled hooks inspected read `mon_btldata`/`mon_data` for their companion report and `mon_data` for extra-monster mapping; they were not evidence for this runtime path. `DqixGameplayData.cs` remains a raw stride-64 preview, and the semantic generator still sources its model/stats relations from `mon_data`/`mon_btldata`. No application code or shared semantic contract was changed.
+
+The overlay read proves the consumer and its record stride. It does not by itself prove which downstream battle operations read every byte; the three Unknown slices below remain unresolved at the byte-semantics level.
 
 ## References and provenance
 
@@ -222,17 +261,16 @@ silently counted as matches. No companion internal ID was missing from the USA t
   metadata; the pack endpoint itself showed no separate license notice. Treat it as a credited
   comparison source, not a relicensed data source.
 - USA decompilation source: [DQIX/dqix-decomp](https://github.com/DQIX/dqix-decomp) (Unlicense).
-  Cross-checked source layout only; no `mon_moddata` semantic consumer was identified.
+  The pinned overlay-17 source proves that `mon_moddata.nat` is loaded and split into 64-byte records.
 - Related pinned USA code evidence: [dqix-monster-naming-pilot-sources.json](../../data/dqix-monster-naming-pilot-sources.json),
   pinned to ZevyaDev/dqix-decomp commit `e40c44b35bc9583a8a0afaca2e8751f8da294533` (Unlicense).
 
-## Remaining unknowns
+## Reassessed unknowns
 
-1. Which game function, if any, reads `mon_moddata` rather than `mon_btldata` at runtime.
-2. Meanings of packed bits 12-21, constant auxiliary fields, and the precise label/use of resistance
-   slot `+0x17` on USA.
-3. Runtime AI/action-selection semantics for the six action numbers, and the exact relation between
-   all companion form rows and battle/setup selection.
-4. Whether the 89 USA rows outside the companion ID mapping are used by normal encounters, story
-   scripts, legacy grotto ranks, or are unused. Data alone does not settle that for every row.
-5. The 42 companion common/rare drop mismatches require field-by-field explanation.
+Three field slices remain Unknown after direct cross-checks against USA bytes, companion arrays, the DQIX wiki, and the pinned decomp:
+
+1. `+0x0C bits 12-19` (selected source bits 11-18): exact transfer from `mon_btldata +0x10` is verified for all 438, but the wiki and inspected runtime source do not assign semantics to these source bits. Resolving them needs an instruction-level read/use trace from the loaded record or a decomp annotation tied to the relevant bit tests.
+2. `+0x0C bits 20-21` (selected source bits 3-4): same exact transfer proof, with no field-level use found in the inspected descriptions/code. Resolving them needs a decoded use site or runtime register/memory trace.
+3. `+0x26..+0x27`: both are zero in all 438 rows and exactly copy `mon_btldata +0x82..+0x83`. The wiki calls those bytes copied beside the resistances but not established; the 64-byte native struct keeps them inside a 24-byte block without naming their individual roles. Resolving them needs a field-specific access trace or a trustworthy decomp description.
+
+Three earlier unknowns are settled: `+0x17` is corroborated as element 8/plain Attack resistance (100 for all 438 in the USA data, also stated by the wiki); `+0x3E..+0x3F` are verified tail padding of the 64-byte C struct. `+0x0F` is not a separate field; it is within the packed u32 at `+0x0C`.

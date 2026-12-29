@@ -84,17 +84,16 @@ const index = {
     { offset: "0x0C bits 12-19", width: "8 bits", name: "selected source bits 11-18", state: "Unknown", basis: "bit transfer verified; semantic roles not established" },
     { offset: "0x0C bits 20-21", width: "2 bits", name: "selected source bits 3-4", state: "Unknown", basis: "bit transfer verified; semantic roles not established" },
     { offset: "0x0C bits 22-31", width: "10 bits", name: "zero/reserved", state: "Verified", basis: "zero in all 438 rows" },
-    { offset: "0x0F", width: "u8", name: "constant zero byte", state: "Verified", basis: "zero in all 438 rows; role unknown" },
     { offset: "0x10", width: "22 x u8", name: "element/status resistance values", state: "Verified", basis: "exact copy of mon_btldata +0x6C..+0x81 in all rows" },
     { offset: "0x10..0x16", width: "7 x u8", name: "seven elemental resistance values", state: "Corroborated", basis: "matches companion elements array for 307/307 base entries" },
-    { offset: "0x17", width: "u8", name: "eighth resistance slot", state: "Unknown", basis: "value copied; slot label not established by USA table evidence" },
+    { offset: "0x17", width: "u8", name: "plain Attack element (element 8) resistance", state: "Corroborated", basis: "100 in all 438 USA rows; DQIX wiki identifies element 8 as plain Attack and reports 100 for all 438" },
     { offset: "0x18..0x25", width: "14 x u8", name: "ailment resistance values", state: "Corroborated", basis: "matches companion ailments array for 307/307 base entries" },
     { offset: "0x26..0x27", width: "2 x u8", name: "auxiliary bytes", state: "Unknown", basis: "zero in all rows and copied from mon_btldata +0x82..+0x83; meaning unknown" },
     { offset: "0x28", width: "u32", name: "experience", state: "Verified", basis: "exact copy of mon_btldata +0x08 in all rows; companion matches 307/307" },
     { offset: "0x2C", width: "u32", name: "gold", state: "Verified", basis: "exact widened copy of mon_btldata +0x0C in all rows; companion matches 307/307" },
     { offset: "0x30..0x31", width: "2 x u8", name: "drop chance steps", state: "Verified", basis: "exact copy of mon_btldata +0x02..+0x03 in all rows" },
     { offset: "0x32..0x3D", width: "6 x u16", name: "action numbers", state: "Corroborated", basis: "exact copy of mon_btldata +0x18..+0x23 in all rows; wiki calls these inferred action numbers" },
-    { offset: "0x3E..0x3F", width: "u16", name: "trailing constant zero", state: "Unknown", basis: "zero in all 438 rows; semantic role unknown" }
+    { offset: "0x3E..0x3F", width: "2-byte tail padding", name: "native 64-byte record padding", state: "Verified", basis: "the USA decomp Struct020a9304 layout has 62 bytes of named fields and 2 bytes of 4-byte-alignment tail padding; record copy size is 64" }
   ],
   records
 };

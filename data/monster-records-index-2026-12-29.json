@@ -133,13 +133,6 @@
       "basis": "zero in all 438 rows"
     },
     {
-      "offset": "0x0F",
-      "width": "u8",
-      "name": "constant zero byte",
-      "state": "Verified",
-      "basis": "zero in all 438 rows; role unknown"
-    },
-    {
       "offset": "0x10",
       "width": "22 x u8",
       "name": "element/status resistance values",
@@ -156,9 +149,9 @@
     {
       "offset": "0x17",
       "width": "u8",
-      "name": "eighth resistance slot",
-      "state": "Unknown",
-      "basis": "value copied; slot label not established by USA table evidence"
+      "name": "plain Attack element (element 8) resistance",
+      "state": "Corroborated",
+      "basis": "100 in all 438 USA rows; DQIX wiki identifies element 8 as plain Attack and reports 100 for all 438"
     },
     {
       "offset": "0x18..0x25",
@@ -204,10 +197,10 @@
     },
     {
       "offset": "0x3E..0x3F",
-      "width": "u16",
-      "name": "trailing constant zero",
-      "state": "Unknown",
-      "basis": "zero in all 438 rows; semantic role unknown"
+      "width": "2-byte tail padding",
+      "name": "native 64-byte record padding",
+      "state": "Verified",
+      "basis": "the USA decomp Struct020a9304 layout has 62 bytes of named fields and 2 bytes of 4-byte-alignment tail padding; record copy size is 64"
     }
   ],
   "records": [
