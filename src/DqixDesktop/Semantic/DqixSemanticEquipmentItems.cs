@@ -1293,7 +1293,9 @@ public static partial class DqixSemanticIndexGenerator
             r.ItemId = U16(b, rec + 0x14);
             if (r.ItemId < 0x2F8A || r.ItemId > 0x5712) throw new InvalidDataException(sourceName + ": item id " + r.ItemId + " at entry " + i + " is outside 0x2F8A..0x5712");
             if (rows.ContainsKey(r.ItemId)) throw new InvalidDataException(sourceName + ": item id " + r.ItemId + " is repeated");
-            r.Actions0 = U16(b, rec); r.Actions1 = U16(b, rec + 2);
+            // The record base here is 16 bytes before the action/id block; the real action words are
+            // at rec+16 and rec+18 (the per-category record base of docs/specs/items-table.md).
+            r.Actions0 = U16(b, rec + 16); r.Actions1 = U16(b, rec + 18);
             r.PriceWord = U16(b, rec + 0x16); r.PriceCode = U16(b, rec + 0x18);
             r.RawStatsRow = (int)((U32(b, rec + 8) >> 12) & 0xFFF);
             r.StatsRow = r.RawStatsRow - baseRow;

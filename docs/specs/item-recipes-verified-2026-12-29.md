@@ -14,6 +14,10 @@ Regression test: `tests/tables/itemsrecipes/Invoke-DqixItemRecipeIndex.ps1` with
 `tests/tables/itemsrecipes/DqixItemRecipeIndex.cs`. It opens the ROM read-only, reads the fixed
 container offsets recorded in the universal inventory, decodes the GPC2 members itself (methods 0
 and 1), asserts the verified fields and checks the committed index.
+Follow-up regression checks: `tests/tables/itemsrecipes/Invoke-DqixSemanticActionsRegression.ps1`
+(22 checks, semantic `Actions0/1`) and `tests/tables/itemprices/Invoke-DqixItemPrices.ps1` (18 proof
+rows, sell/buy formula). The shop handler and method-2 scenario tag evidence is documented in §9
+with decoded hashes/addresses and scan counts; no ROM-derived data file was added.
 Machine-readable index: `data/items-recipes/item-recipes-index.json` (numeric IDs and verified
 fields only; item names, plurals, descriptions and book text stay in the ROM and are joined by ID at
 run time). The index is deterministic; the test verifies it byte-for-byte after normalising line
@@ -43,7 +47,7 @@ containers newly decoded here are methods 0/1.
 | File | Audit result |
 |---|---|
 | `docs/specs/items-table.md` | **itemname** layout, count, id offset and first records: Verified and consistent. **itemsort** is left raw; its statement that value 0 is `0xFFFFFF01` on every record is **Conflicting** with the parsed tagged records (value 0 is the item id joined to `itemname` on 1,178/1,178 records). **itemdt** stride and id offset Verified; all other fields raw; the "3,171 slots of 32 bytes" count is **Conflicting** with the real structure (1,423 records, then stats, gap, extra block and names; see reconciliation). `itemdt_def.nat` raw. Superseded for itemsort/itemdt fields by this document. |
-| `docs/specs/item-prices.md` | Table counts, head count rule, id and buy-code decoding: Verified. The sell rule **"sell = buy / 2 rounded down"** is **Conflicting** with the USA bytes and public prices: 114 of 849 priced rows disagree. Examples: copper sword 20004 sell word 15 (old rule 75), bamboo lance 20500 sell word 8 (old 42), halberd 20512 sell word 6600 (old fixed exception 6600 is right only because it was named), leather whip 20300 sell 48 (old 47), oak staff 20403 sell 12 (old 60), hero spear 20516 sell 18,000 (old 19,500), lightning conductor 20407 sell 7,800 (old 7,900). |
+| `docs/specs/item-prices.md` | Table counts, head count rule, id and buy-code decoding: Verified. The sell rule **"sell = buy / 2 rounded down"** was **Conflicting** with the USA bytes and public prices: 114 of 849 priced rows disagree. Examples: copper sword 20004 sell word 15 (old rule 75), bamboo lance 20500 sell word 8 (old 42), halberd 20512 sell word 6600 (old fixed exception 6600 is right only because it was named), leather whip 20300 sell 48 (old 47), oak staff 20403 sell 12 (old 60), hero spear 20516 sell 18,000 (old 19,500), lightning conductor 20407 sell 7,800 (old 7,900). **Resolved in this follow-up:** `item-prices.md` and `DqixItemPrices.cs` now use the `+0x06` sell / `+0x08` buy formula; the proof table is corrected and the test passes 18/18 on the USA ROM. |
 | `docs/specs/equipment-table.md` | Layout `64N+100+L == length`, entry order by names, attack/defence/block/weapon-kind anchors and the raw-word policy: Verified and re-asserted here on all 944 entries. Evasion/critical/deftness/agility/magical-might are already marked inferred there and are Corroborated here. |
 | `docs/specs/alchemy-table.md` | Recipe framing, 470 rows, numbers 1..471 gap 359, ingredient/result joins, success distribution: Verified and re-asserted. Values 8 and 10–13 remain Unknown. Category/subtype (14/15) were "not rechecked"; now Verified 470/470 and 469/470 with one named mismatch (#285 leather kilt). Fields 16/17 were inferred; now Verified as 22 reciprocal pairs. Ranks 18/19: 19 order Verified, 18 remains Candidate. |
 | `docs/specs/itemexpl-table.md` | Layout, 1,178 records, text pool at 9,428, id join and markup: Verified. New test confirms all 1,178 descriptions are non-empty and in itemname id order. High 20 head bits remain Unknown. |
@@ -56,10 +60,10 @@ containers newly decoded here are methods 0/1.
 | Location | Audit result |
 |---|---|
 | `tests/tables/items/DqixItemsTable.cs` | Own frozen GPC1/GPC2 reader (methods 0/1), itemname parser, raw measurements of itemdt/itemdt_def/itemsort. Does not decode recipes, shops or books. |
-| `tests/tables/itemprices/DqixItemPrices.cs` | Own itemname `Names()` copy; decodes both price words correctly, then computes `SellPrice = buy > 0 ? buy / 2 : -1`. Its proof list expects wrong sell values for copper (75), bamboo (42), oak staff (60) and others. Defect, left untouched here; this document supersedes the rule. |
+| `tests/tables/itemprices/DqixItemPrices.cs` | Own itemname `Names()` copy; before this follow-up it computed `SellPrice = buy > 0 ? buy / 2 : -1` and its proof list expected wrong sell values for copper (75), bamboo (42), oak staff (60) and others. **Resolved in this follow-up:** sell = `+0x06` sell word for every row, code 0 exports `buy_price=0` (no shop buy price), proof values corrected, test passes 18/18 on the USA ROM. |
 | `tests/tables/alchemy/DqixAlchemyQuestTable.cs` | Own `Unpack()`, `Tagged()` and `ReadItemNames()` copies; reads 470 recipes and quests. Fields 8, 10–13 and ranks are exported raw; no category/subtype cross-check with itemsort and no recipe-book join. |
 | `tests/tables/equipment/DqixEquipmentTable.cs` | Reads equipment stats through a census CSV and its own GPC reader; 944 rows. Consistent with this document. |
-| `src/DqixDesktop/Semantic/DqixSemanticEquipmentItems.cs` | Large item/equipment semantic reader (itemname in five languages, per-category item tables, tools, model/icon links). It uses a 16-byte-earlier record base (`rec = 16 + 32*i`) so its `GraphicWord` at `rec+0x0C`, id at `rec+0x14`, price words at `rec+0x16`/`+0x18` resolve correctly; its `Actions0`/`Actions1` at `rec+0x00`/`+0x02` read the preceding record's metadata word, not the action words (copper sword yields 0/0 instead of 252/252). No recipe, shop or recipe-book reader. Already carries the `WouldSettle` note for the shop handler. |
+| `src/DqixDesktop/Semantic/DqixSemanticEquipmentItems.cs` | Large item/equipment semantic reader (itemname in five languages, per-category item tables, tools, model/icon links). It uses a 16-byte-earlier record base (`rec = 16 + 32*i`) so its `GraphicWord` at `rec+0x0C`, id at `rec+0x14`, price words at `rec+0x16`/`+0x18` resolve correctly. Before this follow-up its `Actions0`/`Actions1` at `rec+0x00`/`+0x02` read the preceding record's metadata word, not the action words (copper sword yielded 0/0 instead of 252/252). **Fixed in this follow-up:** `Actions0 = U16(rec+16)`, `Actions1 = U16(rec+18)`; no field name or type changed; 22/22 regression checks pass. No recipe, shop or recipe-book reader. Already carries the `WouldSettle` note for the shop handler. |
 | `src/DqixDesktop/Semantic/DqixSemanticIndexGenerator.cs` | Calls `AddEquipmentAndItems`; enforces `equipmentCount + toolCount == 1178` (944 equipment + 234 tools = 1,178 definitions). Summary prints `Equipment=944 Items=1178`, where `Items` is all item definitions, not the 234 tools. No recipe/shop/book coverage. |
 | `src/DqixDesktop/Shell/DqixEquipmentItemPage.cs` | Equipment & Items page: names, filters/sorts, thumbnails, related resources, export selected set. No `Recipe`, `Alchemy`, `Shop` or `Bookcase` reference. |
 | `src/DqixDesktop/Data/DqixGameplayData.cs` | Script/event preview grids and preview-export helpers; not an item/recipe/shop table reader. |
@@ -156,8 +160,8 @@ Record fields (record base = four bytes before id; `p = 32 + 32i`):
 | +0x00 | u16 | action 0 | Verified (values) / Corroborated (meaning) | copper sword 252, medicinal herb 22000 255, holy water 22018 259, chimaera wing 22019 261; 159 of 234 tools are 252,252; semantics (field action vs battle action ordering Candidate) from wiki Actions |
 | +0x02 | u16 | action 1 | Verified (values) / Corroborated (meaning) | herb 255, holy water 260, wing 252; all weapons 252 |
 | +0x04 | u16 | item id | Verified | 1,178 distinct joins |
-| +0x06 | u16 | **sell price word** (gold a shop gives) | Verified | invariant across all 1,178 rows: every one of 330 shop-sold items has word > 0; all 140 word-zero items are unsold; 108 `0xFFFC` rows, 4 literal-buy rows and 2 `0xFFFD` rows equal sell=word while buy/2 fails (114 priced rows disagree with old rule). Public displays/guide agree. Native USA shop handler still unread (see Defects). |
-| +0x08 | u16 | **buy price or scale code** | Verified | 0xFFFF ×2 (731), 0xFFFE ×2+1 (4), 0xFFFD ×2−1 (2), 0xFFFC ×10 (108), literal value (4: 20407=15,800, 20500=85, 20512=11,200, 20516=39,000), 0x0000 no shop price (329) |
+| +0x06 | u16 | **sell price word** (gold a shop gives) | Verified | invariant across all 1,178 rows: every one of 330 shop-sold items has word > 0; all 140 word-zero items are unsold; 108 `0xFFFC` rows, 4 literal-buy rows and 2 `0xFFFD` rows equal sell=word while buy/2 fails (114 priced rows disagree with old rule). Public displays/guide agree. Native USA sell payout `func_ov003_02175d78` reads this raw word without the shop rate (§9). |
+| +0x08 | u16 | **buy price or scale code** | Verified | 0xFFFF ×2 (731), 0xFFFE ×2+1 (4), 0xFFFD ×2−1 (2), 0xFFFC ×10 (108), literal value (4: 20407=15,800, 20500=85, 20512=11,200, 20516=39,000), 0x0000 no shop price (329). Native `GetItemBuyPrice_020de194` implements this table (plus unused 0xFFFB ×100); `GetShopItemPrice_ov003_02175898` scales by shop rate/100 (§9) |
 | +0x0A | u16 | zero word | Unknown | 0 on all 1,178 records (measured), meaning not established |
 | +0x0C | 4 bytes (`w3`) | index/word | Unknown | differs between per-category and combined tables on 678 records at bytes +0x0C..+0x0D; meaning not established |
 | +0x10 | u32 | offset of **next record's** item name in the names block | Verified | matches by record order on 1,169 / 1,169 non-last records across all nine tables (e.g. copper sword record → 13 = offset of soldier's sword); last record has no next record |
@@ -171,9 +175,11 @@ copper sword 20004 sell 15 / buy 150; soldier's sword 20005 120 / 240; warrior's
 7,400; steel broadsword 20007 1,900 / 3,800; gigasteel broadsword 20008 3,450 / 6,900; wonder helm
 12170 26,000 / no shop price.
 
-_Semantic-reader note:_ `DqixSemanticEquipmentItems` uses `rec = 16 + 32i` (16 bytes before this
-record base). Its id (+0x14), sell word (+0x16) and code (+0x18) agree; its `Actions0/1` at rec+0/2
-are the previous record's metadata, not the action words, and are a defect in that reader's naming.
+_Semantic-reader note (fixed 2026-12-29):_ `DqixSemanticEquipmentItems` uses `rec = 16 + 32i`
+(16 bytes before this record base). Its id (+0x14), sell word (+0x16) and code (+0x18) agree. Its
+`Actions0/1` now read `U16(rec+16)` and `U16(rec+18)` (the record base `p = 32 + 32i` is `rec+16`),
+so copper sword reports 252/252, lightning conductor 252/375, herb 255/255 and wing 398/398; no
+field name or type changed. Regression: `Invoke-DqixSemanticActionsRegression.ps1`, 22/22 checks.
 
 ### 3. Equipment stats — tail of the eight equipment `itemdt_<c>_en.nat`
 
@@ -301,20 +307,119 @@ Tagged table; header `[40 records, pool 3744, pool size 27, strings 2]`; pool ho
 
 | Value | Field | Class | Measurement |
 |---:|---|---|---|
-| 0 | shop number | Verified values / Corroborated meaning | 37 values: 0..30 and 32..37 (31 absent); record order is not sorted: [32, 0, 1, 36, 2, 3, ...]; talk tag `<SHOP=n>` semantics from wiki (not decoded from USA scenario here) |
-| 1 | unknown | Unknown | 1..5 with counts 11, 6, 11, 8, 1 |
+| 0 | shop number | Verified | 37 values: 0..30 and 32..37 (31 absent); record order is not sorted: [32, 0, 1, 36, 2, 3, ...]; every one of the 37 values appears in a `<SHOP=n>` talk tag in scenario GPC2 method-2 members (§ below); 31 absent from both tables |
+| 1 | unknown | Unknown | 1..5 with counts 11, 6, 11, 8, 1; meaning not established; needs consumer/schema evidence |
 | 2–19 | 18 item slots | Verified | 0 = empty, trailing only; 559 non-empty slots, 107 empty; every non-empty id joins itemname and has a non-zero buy code; 330 distinct items sold; 0 unpriced, 0 sell-word-zero |
-| 20 | price rate | Corroborated | 100 ×35, 500 ×2; 500% shops are numbers 12 (12 items) and 34 (6 items), both selling the ordinary herb/wing list; public ArchipelagoDQIX notes name Dourbridge item shop and Goretress merchant (two shops in USA, not one) |
-| 21 | shop kind | Corroborated | 0 weapons-only (8 shops, all category 0); 1 armour-only (10 shops, categories 1–6); 2 tools/accessories (10, categories 7–8); 3 mixed (6); 4 weapons+armour (2); 5 mixed incl. tools (1); partitions Verified by test, meaning from wiki |
-| effective ask price = buy × rate / 100 | — | Candidate | rate semantics inferred; not proven by a native consumer; sell-side effect of rate Unknown |
-| header meta 0x65[0], 0x64[20], 0x66[37] | — | Unknown | meanings not established |
+| 20 | price rate | Verified | 100 ×35, 500 ×2; 500% shops are numbers 12 (12 items) and 34 (6 items); copied from record +0x28 to RAM shop +0x86c by `LoadShop_ov003_02174a80` and consumed by `GetShopItemPrice_ov003_02175898` |
+| 21 | shop kind | Corroborated | 0 weapons-only (8 shops, all category 0); 1 armour-only (10 shops, categories 1–6); 2 tools/accessories (10, categories 7–8); 3 mixed (6); 4 weapons+armour (2); 5 mixed incl. tools (1); partitions Verified by test, meaning from wiki/consumer branch not read |
+| effective ask price = `floor(rate × buyPrice / 100)` | Verified | `GetShopItemPrice_ov003_02175898`: rate × buy then unsigned divide by 100; 100% = buy; 500% = 5 × buy; Dourbridge public list matches 12/12 rows (herb 8→40, magic water 500→2,500, bow tie 1,600→8,000); see handler proof below |
+| sell payout = raw `+0x06` × quantity, capped at 9,999,999 gold | Verified | `func_ov003_02175d78` reads raw `ldrh r3,[r5,#0x1a]`, multiplies quantity, caps `0x98967f` minus gold; never reads shop+0x86c; rate does not scale payouts |
+| header meta 0x65[0], 0x64[20], 0x66[37] | Unknown | meanings not established; needs table-format/schema evidence |
 
-Shop locations: number 32 has the full 18-item Angel Falls list including copper sword 20004 **and
-number 0 has the full 18-item Stornway weapon list including copper sword** (both Corroborated by
-public shop lists); number 24 (record index 27) sells halberd 20512 (matches Wormwood Creek public
-list, Corroborated); record order puts number 32 first, then 0, 1, 36. No shop-number-to-map binding
-is Verified from USA scenario scripts in this pass (scenario GPC members use method 2, not decoded
-here).
+**USA shop handler decode (read-only BLZ + ARM disassembly).** Stored `arm9.bin` SHA-256
+`c7e619bd6a3a59cc89d3f3a785ffb05aa78b67119cd8396868584fbcb0e2acae` decodes to 1,000,984 B
+SHA-256 `1b6261a3775c70671d799446fbd3e2c673ff24f89420339d73f03b70312feac3`; stored overlay 3
+SHA-256 `8125a0e6f29fae932828189cd0b8bd71b5933da6dbeab7a7412bdd6b4f6afea5` decodes to 185,792 B
+SHA-256 `6bfbf97d0bad06a6cf5217ab1a097c7f26258321e61841ca00d02be3e363d142`.
+
+- `GetItemBuyPrice_020de194` (ARM9 `0x020de194`): `ldrh r3,[r0,#0x1c]`; if word ≥ `0xFFFB`,
+  index `0xFFFF - word` into table `0x020f2adc` and call with `ldrh r0,[r0,#0x1a]` (sell word).
+  Table procs: `0xFFFF` → `lsl r0,#1` at `0x020de154`; `0xFFFE` → `2x+1` at `0x020de15c`;
+  `0xFFFD` → `2x-1` at `0x020de168`; `0xFFFC` → `mul 10` at `0x020de174`; `0xFFFB` → `mul 100`
+  at `0x020de184` (no USA item uses `0xFFFB`). A word below `0xFFFB` is returned as the literal
+  buy price. `FindItemData_020dedd0` walks 32-byte records and reads the id at `+0x18` via
+  `0x020de56c ldrsh r0,[r0,#0x18]`; the native `+0x1a`/`+0x1c` words are the file record `+0x06`/
+  `+0x08` words from the `32 + 32i` file base.
+- `LoadShop_ov003_02174a80` (overlay 3 `0x02174a80`) copies the rate from shop record `+0x28` to
+  RAM shop `+0x86c`: `0x02174cdc add r0,sl,#0x800`; `0x02174ce4 ldrh r1,[r4,#0x28]`;
+  `0x02174ce8 strh r1,[r0,#0x6c]`; kind byte `+0x2a` goes to `sl+0x870` at `0x02174cec..cf0`.
+- `GetShopItemPrice_ov003_02175898` (`0x02175898`): returns 0 for item 0; calls
+  `GetItemBuyPrice` (`0x021758b0`); `add r1,r4,#0x800`; `ldrh r2,[r1,#0x6c]` (`0x021758b8`, rate);
+  `mov r1,#0x64`; `mul r0,r2,r0` (`0x021758c0`); `bl 0x0200d150` (`_u32_div_f`, `0x021758c4`).
+  Result = `floor(rate × buyPrice / 100)`, unsigned 32-bit division with truncation.
+- `func_ov003_02175924` (`0x02175924`, buy charge) calls `GetShopItemPrice` at `0x0217595c`,
+  loads quantity `ldrb r2,[r1,#0x3c]` at `0x02175964`, multiplies at `0x0217596c`, compares party
+  gold `[r4,#0xf6c]`, and subtracts at `0x0217597c`.
+- `func_ov003_02175d78` (`0x02175d78`, sell payout) finds the item from `ldrsh r1,[r1,#0x3a]`, loads
+  raw `ldrh r3,[r5,#0x1a]` at `0x02175db8`, multiplies quantity `ldrb ip,[r1,#0x3c]` at
+  `0x02175db4`/`0x02175dc4`, caps using literal pool `0x98967f` at `0x02175dc0` (9,999,999 minus
+  gold), and adds to party gold at `0x02175dd4..dc`. It never reads shop+0x86c.
+
+**Rate proof examples.** 35 shops store 100 and ask exactly `buyPrice`; two shops store 500 and
+ask `5 × buyPrice`. Shop 12 (Dourbridge Item Shop, 12 items) public prices match all 12 rows:
+medicinal herb 8→40, antidotal herb 10→50, moonwort bulb 30→150, chimaera wing 25→125, holy water
+40→200, angel bell 90→450, magic water 500→2,500, slime earrings 400→2,000, gold bracer 350→1,750,
+gold ring 220→1,100, pink pearl 1,500→7,500, bow tie 1,600→8,000. Shop 34 (Gortress, 6 items)
+gives herb 40, antidotal 50, wing 125, holy water 200, angel bell 450, magic water 2,500. Across
+17 independent Thonky tables whose inventories match the binary shops, 257 of 258 price rows equal
+the formula; the single mismatch is a public-table error (Bloomingdale Shoe Store lists Saintly
+sollerets 2,300 while the ROM literal byte price is 2,600 and 100% gives 2,600; a separate GameFAQs
+shop list prints 2,600). Thonky's Stornway Armour Shop table lists 17 of 18 ROM items (omits
+Wayfarer's clothes) and is a partial list, not a price counterexample. Public Stornway post-game
+lists give shop 37's 12 items and shop 35's 18 items at ROM 100% prices; public guides give shop
+33's 18 items and shop 19's 12 items at ROM 100% prices.
+
+**Method-2 scenario talk files and shop-number location bindings.**
+`scripts/Export-DqixScriptStrings.ps1` decoded the scenario/event talk sources (1,570 sources =
+1,477 packages + 91 loose files, 45,915 package members, 212,991 cells; 2 refused empty-member
+packages `D06G0.gp2` and `X04P0.gp2`). A raw scan of decoded `.gp2` members for `<SHOP=n>` found
+**1,370 tag hits = 274 per language × 5 languages (de, en, es, fr, it)** in **119 scenario packages**;
+the scanned `event`, `evspt_lv5`, `pack`, `pack_lv5`, `bin` and `menu` trees had no tag hits. All
+**37** shop numbers (0..30, 32..37) have tags; shop 31 is absent from both `shopdata1.bin` and the
+talk files. Every location below is the maplist9 group (`data/data/map/maplist9.bin`, tag-0x67
+records: category name value 2, map code value 4, sub-area value 5) taken from the talk package
+filename prefix; the tag is in the shopkeeper's talk script in that area. Scenes = talk packages
+containing the tag per language. All 37 area bindings are **Verified**; none are Unknown.
+
+| Shop # | Talk group | maplist9 area | Scenes | Rate | Public inventory / price check | Class |
+|---:|---|---|---:|---:|---|---|
+| 0 | C01 | Stornway | 24 | 100 | Stornway Weapon Shop 18/18 items; 18/18 prices | Verified |
+| 1 | C01 | Stornway | 3 | 100 | Stornway Armour Shop 17/18 items (public list omits Wayfarer's clothes); listed prices match | Verified |
+| 2 | C01 | Stornway | 12 | 100 | Stornway Item Shop 6/6 items; 6/6 prices | Verified |
+| 3 | M02 | Zere | 13 | 100 | Zere Item Shop 18/18 items; 18/18 prices | Verified |
+| 4 | M03 | Coffinwell | 14 | 100 | Coffinwell Weapon Shop 18/18 items; 18/18 prices | Verified |
+| 5 | M03 | Coffinwell | 14 | 100 | Coffinwell Armour Shop 18/18 items; 18/18 prices | Verified |
+| 6 | M03 | Coffinwell | 14 | 100 | Coffinwell Item Shop 6/6 items; 6/6 prices | Verified |
+| 7 | X02 | Alltrades Abbey | 4 | 100 | Alltrades Abbey Merchant 18/18 items; 18/18 prices | Verified |
+| 8 | M05 | Porth Llaffan | 12 | 100 | Porth Llaffan Weapon and Armour Shop 18/18 items; 18/18 prices | Verified |
+| 9 | M05 | Porth Llaffan | 12 | 100 | Porth Llaffan Item Shop 12/12 items; 12/12 prices | Verified |
+| 10 | S08 | Slurry Quay | 12 | 100 | Slurry Quay Item Shop 18/18 items; 18/18 prices | Verified |
+| 11 | M08 | Dourbridge | 3 | 100 | Dourbridge Weapon and Armour Shop 18/18 items; 18/18 prices | Verified |
+| 12 | M08 | Dourbridge | 3 | 500 | Dourbridge Item Shop 12/12 items; 12/12 prices at 5x | Verified |
+| 13 | M09 | Bloomingdale | 8 | 100 | Bloomingdale Weapon Shop 18/18 items; 18/18 prices | Verified |
+| 14 | M09 | Bloomingdale | 8 | 100 | Bloomingdale Armour Shop 18/18 items; 18/18 prices | Verified |
+| 15 | M09 | Bloomingdale | 8 | 100 | Bloomingdale Shoe Store 12/12 items; 11/12 prices (Thonky 2,300 vs ROM 2,600 on Saintly sollerets) | Verified |
+| 16 | M09 | Bloomingdale | 8 | 100 | Bloomingdale Item Shop 12/12 items; 12/12 prices | Verified |
+| 17 | C02 | Gleeba | 3 | 100 | tag + maplist only (Gleeba weapons by item kinds) | Verified |
+| 18 | C02 | Gleeba | 3 | 100 | tag + maplist only (Gleeba armour) | Verified |
+| 19 | C02 | Gleeba | 3 | 100 | Gleeba Item Shop 12/12 items; listed prices match 100% | Verified |
+| 20 | M10 | Batsureg | 9 | 100 | tag + maplist only (Batsureg weapons) | Verified |
+| 21 | M10 | Batsureg | 9 | 100 | tag + maplist only (Batsureg armour) | Verified |
+| 22 | M10 | Batsureg | 9 | 100 | tag + maplist only (Batsureg item shop) | Verified |
+| 23 | M11 | Swinedimples Academy | 3 | 100 | tag + maplist only (mixed academy shop, kind 5) | Verified |
+| 24 | M12 | Wormwood Creek | 6 | 100 | tag + maplist only (Wormwood Creek weapons) | Verified |
+| 25 | M12 | Wormwood Creek | 6 | 100 | tag + maplist only (Wormwood Creek armour) | Verified |
+| 26 | M12 | Wormwood Creek | 6 | 100 | tag + maplist only (Wormwood Creek item shop) | Verified |
+| 27 | M13 | Upover | 5 | 100 | tag + maplist only (Upover weapons) | Verified |
+| 28 | M13 | Upover | 5 | 100 | tag + maplist only (Upover armour) | Verified |
+| 29 | M13 | Upover | 5 | 100 | tag + maplist only (Upover item shop) | Verified |
+| 30 | H08 | Lonely Coast (Interior) | 1 | 100 | tag + maplist; `H08Q0/003_en` says item shop; sells chronocrystal | Verified |
+| 32 | M01 | Angel Falls | 13 | 100 | Angel Falls Item Shop 18/18 items; 18/18 prices | Verified |
+| 33 | M08 | Dourbridge | 3 | 100 | Dourbridge Secret Shop 18/18 items; 18/18 prices | Verified |
+| 34 | S07 | Gortress | 1 | 500 | tag + maplist; `S07L0/216_en` says item shop; 6 items at 5x | Verified |
+| 35 | C01 | Stornway | 1 | 100 | Stornway post-game armour shop 18/18 items; 18/18 prices | Verified |
+| 36 | C01 | Stornway | 10 | 100 | Stornway Armour Shop 17/18 public table items (omits Wayfarer's clothes; same 18-item list as #1); dialogue armour shop | Verified |
+| 37 | C01 | Stornway | 1 | 100 | Stornway post-game weapon shop 12/12 items; 12/12 prices | Verified |
+
+Notes: C01 `maplist9` contains Stornway and Stornway Castle; the Stornway town records include
+Weapon Shop `C01M04`, Armour Shop `C01M07` and Item Shop `C01M08`, and the talk scripts name
+Stornway. `C01Q0` is the post-game weapon/armour pair #35/#37 (public Weapon Shop 2 / Armor Shop 2
+lists match all items and prices). C02 contains Gleeba and Mirage Mahal records; #17/#18/#19 match
+Gleeba public shop lists. Shop 33's secret-shop dialogue (M08H0/K0/Q0, "mysterious shop") matches
+public Dourbridge Secret Shop lists. Shop 34's `S07L0/216_en` dialogue says item shop and its record
+stores 500. `H08` has one maplist9 record (Lonely Coast, Interior). Shop 31 is not a USA shop.
+Residual shop Unknowns (not location bindings): value 1, kind semantics (Corroborated only) and header
+meta tags 0x65/0x64/0x66; each needs consumer/schema evidence to promote.
 
 ---
 
@@ -331,7 +436,7 @@ here).
 | `itemexpl_en` | head high 20 bits; text markup tag semantics |
 | `recipe_en` | fields 8, 10, 11, 12, 13; rank-by-type display order meaning (values verified); why fields 8/10/11/12 co-vary with the 22 alchemiracle rows |
 | `htana` books | map id meanings and shelf/case numbering (Candidate); plain-book text variations; book flag RAM address (not checked) |
-| `shopdata1.bin` | value 1; header meta tags 0x65/0x64/0x66 meanings; rate arithmetic on ask/sell; shop kind semantics (Corroborated only); shop-number-to-map links |
+| `shopdata1.bin` | value 1; header meta tags 0x65/0x64/0x66 meanings; shop kind semantics (Corroborated only). Rate arithmetic, sell payout and shop-number-to-area tags are now Verified (§9). |
 | side tables (existing specs) | `itemdrop2`: value and extra bit, 7,520 B tail; `itemplace2`: value and extra bit, 11,586 B tail; `itembtlprm`: all 44 bytes of all 1,423 records; `item_tmn`: value, constant 0x0E, packed word, name-tail ordering |
 
 ---
@@ -402,9 +507,11 @@ gigasteel lance, #70 spiked steel whip, #456 densinium ×3); lava lump 22093 is 
 | Identified items | 1,178 | 1,178 itemname records | 944 / 944 equipment rows + 234 / 234 tools; combined 1,423 / 1,423 slots identified by id (1,178 named + 245 unnamed) |
 | Verified item fields | 13 | 28 documented item/equipment field definitions | 12 Corroborated, 2 Unknown, 1 Conflicting legacy sell rule (see ledger below) |
 | Verified recipes | 470 | 470 recipe rows | result, ingredient ids/counts, success, category Verified on 470/470; subtype 469/470; book link 327/470; unknown field columns 0/5 Verified (5 Unknown) |
-| Verified shop links | 559 | 559 non-empty shop item slots | 330 / 330 distinct sold items priced; 37 / 37 shop records; 0 / 37 shop-number-to-location bindings Verified (2 Corroborated: #32 Angel Falls, #0 Stornway weapons) |
+| Verified shop links | 559 | 559 non-empty shop item slots | 330 / 330 distinct sold items priced; 37 / 37 shop records; 37 / 37 shop-number-to-area bindings Verified via `<SHOP=n>` tags in scenario method-2 talks + maplist9 (0 Unknown); rate arithmetic Verified (`floor(rate × buy / 100)`, two 500% shops); sell payout = raw `+0x06` Verified |
 | Verified recipe-book links | 345 | 345 book→recipe placements | 327 / 327 distinct taught recipes exist in `recipe_en`; 54 / 54 recipe book numbers resolved, 4 doubled shelves; 143 / 470 recipes untaught |
-| Regression checks | 128 | 128 ROM assertions | plus 1 committed-index equality check in verify mode (129); `-WriteIndex` regenerates index |
+| Semantic action regression | 22 | 22 ROM assertions | `Invoke-DqixSemanticActionsRegression.ps1` passes (copper sword 252/252, lightning conductor 252/375, herb 255/255, wing 398/398, 234 tools); no field name/type change |
+| Item price regression | 18 | 18 proof rows | `Invoke-DqixItemPrices.ps1` passes (1,178 records, 849 priced, 329 code 0); proof table corrected |
+| Regression checks | 128 | 128 ROM assertions | plus 1 committed-index equality check in verify mode (129); `-WriteIndex` regenerates index; semantic and itemprice checks are separate above |
 
 ### Item/equipment field ledger (28 definitions)
 
@@ -445,34 +552,33 @@ Totals: **Verified 13/28, Corroborated 12/28, Unknown 2/28, Conflicting 1/28.**
 
 ## Defects and conflicts
 
-1. **`docs/specs/item-prices.md` and `tests/tables/itemprices/DqixItemPrices.cs` — sell rule
-   Conflicting.** `row.SellPrice = buy > 0 ? buy / 2 : -1` disagrees with the sell word on 114 of
-   849 priced rows. Real examples: copper sword 20004 old 75 vs verified 15; bamboo lance 20500 old
-   42 vs verified 8; oak staff 20403 old 60 vs 12; leather whip 20300 old 47 vs 48; halberd 20512
-   old fixed 6,600 was a named exception; hero spear 20516 old 19,500 vs 18,000; lightning
-   conductor 20407 old 7,900 vs 7,800. The old proof table also expects wrong sells for copper,
-   bamboo and oak staff. Left unchanged in this piece to avoid touching the accepted gate surface;
-   this document and the new test supersede the rule.
-2. **`docs/specs/items-table.md` is stale/partly Conflicting.** It reports itemsort values raw with
-   value 0 `0xFFFFFF01`, itemdt fields raw and "3,171 slots"; the USA records show value 0 = item id
-   joined 1,178/1,178, verified price/id/next-name fields, and 1,423 records plus stats/gap/extra
-   block/names. Superseded for those tables here; the old spec should be updated or marked
-   superseded.
-3. **`src/DqixDesktop/Semantic/DqixSemanticEquipmentItems.cs` — mislabelled actions.** It uses a
-   16-byte-earlier record base (`rec = 16 + 32i`); `Actions0 = U16(rec)` and `Actions1 = U16(rec+2)`
-   read the previous record's metadata tail (copper sword returns 0/0 instead of 252/252). Id,
-   price words and `GraphicWord` still resolve; only the action naming is wrong. No change made here.
-4. **No UI reach for recipes, alchemy, shops and recipe books.** `DqixEquipmentItemPage` and the
-   shell have no recipe/alchemy/shop/book view; `data/` has no item/recipe/shop index besides the
-   new one.
-5. **Duplication / missing shared readers.** Four itemname readers and four GPC readers in tests;
-   the new test repeats the tagged walker because no shared library exists under `tests/`.
-6. **Unproven native consumer for prices and shop rate.** Sell = +0x06 and buy = code/literal is
-   supported by 1,178-row invariants, 330 shop links and public displays/guide, but the USA shop
-   buy/sell handler (cited in `WouldSettle`) was not disassembled in this pass; classify the public
-   guide/companion half as corroboration if a stricter bar is required. Likewise the 500% rate's
-   arithmetic on ask/sell is Candidate. Old `shopdata1.bin` rate field USA has 2 shops at 500% vs EU
-   wiki 1; USA bytes win (Conflicting public count, resolved for USA).
+1. **`docs/specs/item-prices.md` and `tests/tables/itemprices/DqixItemPrices.cs` — Resolved (this
+   follow-up).** The old rule `sell = buy/2` disagreed with the ROM on 114 of 849 priced rows. Both
+   files now use sell = `+0x06` and buy = `+0x08` literal/code; the 18-row proof table and the six
+   requested counterexamples are updated (copper sword 150/15, bamboo lance 85/8, oak staff 120/12,
+   leather whip 95/48, hero spear 39,000/18,000, lightning conductor 15,800/7,800); plain clothes is
+   30/3 (the old proof value 15 was wrong). The test passes 18/18 on the retail USA ROM.
+2. **`docs/specs/items-table.md` — Resolved (this follow-up).** itemsort value 0 is the item id on
+   1,178/1,178 records; combined `itemdt_en` has 1,423 records (1,178 named + 245 unnamed) with the
+   944 stats entries, 100-byte gap, 245×32 extra block and 17,816-byte names block; the old "3,171
+   slots" statement is corrected.
+3. **`src/DqixDesktop/Semantic/DqixSemanticEquipmentItems.cs` — Resolved (this follow-up).**
+   `Actions0` and `Actions1` now read `rec+16` and `rec+18`; copper sword returns 252/252,
+   lightning conductor 252/375, herb 255/255, wing 398/398. **No field name or type changed** (both
+   remain `int`). Regression `Invoke-DqixSemanticActionsRegression.ps1`: 22/22 checks pass.
+4. **No UI reach for recipes, alchemy, shops and recipe books.** Open: `DqixEquipmentItemPage` and
+   the shell still have no recipe/alchemy/shop/book view (not touched in this follow-up; shell and
+   rendering are out of scope).
+5. **Duplication / missing shared readers.** Open: four test itemname/GPC readers and the semantic
+   reader repeat logic; no shared library exists under `tests/`.
+6. **Native consumer and shop rate — Resolved (this follow-up).** The USA ARM9 `GetItemBuyPrice` and
+   overlay-3 `LoadShop`/`GetShopItemPrice`/buy-charge/sell-payout functions were BLZ-decoded and
+   disassembled (§9). They prove buy code/literal pricing, `floor(rate × buy / 100)` ask with rate
+   100/500, and raw `+0x06` sell payout unscaled by rate. The old "500% arithmetic Candidate" and
+   "shop location bindings Corroborated only" are superseded: 37/37 bindings Verified by method-2
+   scenario talk `<SHOP=n>` tags + maplist9; residual shop Unknowns are value 1, kind semantics
+   (Corroborated only) and meta tags 0x65/0x64/0x66 (need consumer/schema evidence). USA has two
+   500% shops vs EU wiki one (public count conflict; USA bytes win).
 7. **`src/Dqix.Core` absent at b244752**; the audit could only cover `src/DqixDesktop` and
    `src/DqixLauncher` plus `tests/` and `data/`.
 
@@ -480,17 +586,14 @@ Totals: **Verified 13/28, Corroborated 12/28, Unknown 2/28, Conflicting 1/28.**
 
 ## Integration, next actions, blockers
 
-- Deliverables on `work/agent4-items-2026-12-29`: this spec, the numeric index
-  `data/items-recipes/item-recipes-index.json`, and the read-only regression test under
-  `tests/tables/itemsrecipes/`. No exe build, no full gate, no ROM writes, no ROM text/assets
+- Deliverables on `work/agent4-items-2026-12-29`: accepted commit `deda5ad` plus this follow-up
+  (spec fixes, semantic action fix and regression, corrected item-price test, shop handler and
+  method-2 scenario evidence). No exe build, no full gate, no ROM writes, no ROM-derived assets
   committed; push to `gitlab-dqix` only, no merge.
-- Next fixes for the owning work: correct `item-prices` spec/test to sell = +0x06 and buy formula;
-  update/retire the raw itemsort/itemdt statements in `items-table.md`; fix the `Actions0/1` labelling
-  in `DqixSemanticEquipmentItems`; add recipe/alchemy/shop/book views if the UI owner wants them;
-  resolve the USA shop handler via decompilation/runtime trace; decode scenario method-2 talk files
-  to bind shop numbers to maps and verify `<SHOP=n>` tags; classify the 245 unnamed combined ids and
-  the extra 245×32 block; continue pairing `itemdrop2`/`itemplace2`/`itembtlprm` with items if
-  drops/placement are wanted.
-- Blockers: none. `src/Dqix.Core` does not exist at this base (noted); method-2 scenario decode was
-  not available in the frozen test reader used here, so shop-location bindings remain Corroborated
-  only.
+- Remaining next actions (not defects in this piece): add recipe/alchemy/shop/book views if the UI
+  owner wants them; classify the 245 unnamed combined item ids and the extra 245×32 block; resolve
+  residual `shopdata1.bin` value 1 / kind semantics / header meta tags if a consumer or schema is
+  found; pair `itemdrop2`/`itemplace2`/`itembtlprm` with items for drops/placement.
+- Blockers: none. `src/Dqix.Core` is absent at this base; the two empty-member scenario packages
+  (`D06G0.gp2`, `X04P0.gp2`) cannot be decoded by the reader and contain no members, but all 37
+  shops have compliant tag evidence in other scenario packages.
