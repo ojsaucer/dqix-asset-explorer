@@ -157,6 +157,7 @@ public static class CharacterAssemblyRomRegression
             new Sample("pc-legwear-footwear", "chara_pc", "p_b209.nsbmd", "p_p256.nsbmd", "p_r120.nsbtx"),
             new Sample("pd-standing-animation", "chara_pd", "md0201m.nsbca", "md0201m.bcfg"),
             new Sample("pc-motion-samples", "chara_pc", "mp0201n.chr", "mp0201ne.chr", "mp0201be.chr"),
+            new Sample("hero-role-motion-set-candidate", "chara_pc", "mp0200n.chr", "mp0200b.chr", "mp0200be.chr"),
             new Sample("cold-start-party-batch", "chara_pd", "d_b209.nsbmd", "d_p228.nsbmd", "d_f004.nsbmd", "d_h030c.nsbmd", "d_h030a.nsbtx", "d_g029.nsbmd", "d_r303.nsbmd", "d_m304.nsbmd", "d_w026.nsbmd", "d_s190.nsbmd", "md0201m.nsbca", "md0201m.bcfg")
         };
         Need(samples.Length >= 10, "Representative configuration set is below ten rows.");
@@ -214,10 +215,16 @@ public static class CharacterAssemblyRomRegression
         foreach (string name in new string[] { "hasigo_in", "hasigo_loop", "hasigo_out", "takara", "hirou" })
             Need(walkPack.ContainsKey(name + ".nsbca"), "pc interaction pack is missing " + name + ".nsbca.");
         Need(ReadBcfgNames(startPack["mp0201s.bcfg"].Data, "mp0201s.bcfg").Contains("start") && startPack.ContainsKey("start.nsbca"), "pc start BCFG/NSBCA is missing.");
+        Dictionary<string, NarcMember> heroIdlePack = ReadMotionPack(Require(mp, "mp0200n.chr", "chara_mp.gp2"));
+        Dictionary<string, NarcMember> heroActionPack = ReadMotionPack(Require(mp, "mp0200b.chr", "chara_mp.gp2"));
+        Dictionary<string, NarcMember> heroAttackPack = ReadMotionPack(Require(mp, "mp0200be.chr", "chara_mp.gp2"));
+        Need(heroIdlePack.ContainsKey("mp0200n.bcfg") && heroIdlePack.ContainsKey("stand.nsbca"), "Hero-role idle motion pack is incomplete.");
+        Need(heroActionPack.ContainsKey("mp0200.bact") && heroAttackPack.ContainsKey("mp0200be.bcfg") &&
+            heroAttackPack.ContainsKey("attack1a.nsbca"), "Hero-role action/attack motion packs are incomplete.");
 
         return "PASS: ROM YDQE " + RomSha + "; decoded chara_pd=" + pdArchive.Members.Count +
             " chara_pc=" + pcArchive.Members.Count + " chara_mp=" + mpArchive.Members.Count +
             "; configurations=" + decodedSamples + " across rigForms=" + rigForms.Count +
-            "; decoded pd stand/stand_cm and pc stand/run/walk/attack/reaction/item/magic/ladder/treasure/start package names; strength ring resolves c000 with no p_c000/d_c000 model. Story identity remains unverified.";
+            "; decoded pd stand/stand_cm and pc stand/run/walk/attack/reaction/item/magic/ladder/treasure/start package names; verified Hero-role mp0200 motion-pack members; strength ring resolves c000 with no p_c000/d_c000 model. Story identity/model assembly remains unverified.";
     }
 }

@@ -1,65 +1,593 @@
-{
-  "schemaVersion": 1,
-  "title": "DQIX character assembly, equipment and animation evidence",
-  "region": "USA YDQE",
-  "romSha256": "a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32",
-  "generatedFrom": [
-    { "path": "data/data/pack_lv5/chara_pd.gp2", "resourceId": "fat:6450", "sha256": "4a12bb78abbc0e26fbe5a0de5947630dbc565f1ed88de792f264c9a3a5f33f26", "members": 1385 },
-    { "path": "data/data/pack_lv5/chara_pc.gp2", "resourceId": "fat:6449", "sha256": "7e1e8d0a417dec5309f393be18188c90b61f921a3d9246cb32cb5ae671791df5", "members": 1373 },
-    { "path": "data/data/pack_lv5/chara_mp.gp2", "resourceId": "fat:6448", "sha256": "ea1d09612b462d85e4b1cf3162aae7be1c42b74e642e1776fa391998ae956437", "members": 137 }
-  ],
-  "rigs": [
-    { "id": "chara_pd", "display": "standing/menu rig", "baseMember": "d_b090.nsbmd", "nodeCount": 21, "bodyType": "unknown", "gender": "unknown", "evidence": "runtime/decomp plus USA member and skeleton evidence", "status": "verified" },
-    { "id": "chara_pc", "display": "field/walking rig", "baseMember": "p_b090.nsbmd", "nodeCount": 14, "bodyType": "unknown", "gender": "unknown", "evidence": "runtime/decomp plus USA member and skeleton evidence", "status": "verified" }
-  ],
-  "skeletonCompatibility": [
-    { "source": "chara_pd", "target": "chara_pd", "compatible": true, "status": "verified", "reason": "21-node native rig and 21-track standing sample" },
-    { "source": "chara_pc", "target": "chara_pc", "compatible": true, "status": "verified", "reason": "14-node native rig and 14-track standing/walk samples" },
-    { "source": "chara_pd", "target": "chara_pc", "compatible": false, "status": "verified", "reason": "21 versus 14 nodes; node order also differs" },
-    { "source": "chara_pc", "target": "chara_pd", "compatible": false, "status": "verified", "reason": "14 versus 21 nodes; node order also differs" }
-  ],
-  "equipment": [
-    { "class": "weapon", "sample": "Rusty Sword", "resources": ["p_w024.nsbmd"], "runtimeObjects": [28], "effect": "separate-geometry", "evidence": "controlled draw/model-load trace", "status": "verified" },
-    { "class": "shield", "sample": "Rusty Shield", "resources": ["p_s009.nsbmd"], "runtimeObjects": [29], "effect": "separate-geometry", "attachment": { "chara_pd": "weaponL candidate", "chara_pc": "arm1L candidate" }, "evidence": "controlled draw/model-load trace; no shield binding call captured", "status": "candidate-attachment" },
-    { "class": "helmet", "sample": "Alefgard helm", "resources": ["p_h030b.nsbmd", "p_h030a.nsbtx", "p_m193.nsbmd"], "runtimeObjects": [21, 22, 27], "effect": "geometry-and-textures; preview hides hair", "evidence": "controlled resource-load trace; item-to-head-slot call not captured", "status": "candidate-attachment" },
-    { "class": "torso", "sample": "Dragon warrior armour", "resources": ["p_b162.nsbmd"], "runtimeObjects": [0], "effect": "body-draw geometry update/replacement candidate", "evidence": "controlled resource-load trace", "status": "verified-resource-role" },
-    { "class": "gloves", "sample": "Dragon warrior gloves", "resources": ["p_g286.nsbtx"], "runtimeObjects": [23], "effect": "texture/material; no independent geometry in sample", "evidence": "controlled resource-load trace", "status": "verified-resource-role" },
-    { "class": "legwear", "sample": "Dragon warrior trousers", "resources": ["p_b209.nsbmd", "p_p256.nsbmd"], "runtimeObjects": [0, 19], "effect": "body and legwear geometry", "evidence": "controlled resource-load trace", "status": "verified-resource-role" },
-    { "class": "footwear", "sample": "Celestial shoes", "resources": ["p_r120.nsbtx"], "runtimeObjects": [25], "effect": "texture/material; no independent geometry in sample", "evidence": "controlled resource-load trace", "status": "verified-resource-role" },
-    { "class": "accessory", "sample": "Strength ring", "resources": ["c000 (graphic key)", "p_c000/d_c000 absent"], "runtimeObjectFormula": "partyIndex*12+0x1c (decomp role; not reconciled to controlled draw IDs)", "effect": "no player-rig model or texture resource; no 3D change expected", "evidence": "USA itemdt_d_en.nat entry 0 and exact chara_pc/chara_pd archive scan; no runtime frame-difference trace", "status": "verified-resource-absence" }
-  ],
-  "animations": [
-    { "label": "equipment pose", "resourceNames": ["stand_cm"], "available": "available", "compatible": "unknown", "associated": "candidate", "invoked": "not-observed", "named": "named", "verified": "not-verified", "evidence": "chara_pd md0201m BCFG; no selection trace" },
-    { "label": "stand", "resourceNames": ["stand"], "available": "available", "compatible": "compatible", "associated": "associated", "invoked": "invoked", "named": "named", "verified": "verified", "evidence": "pd and pc standing samples; runtime selection trace" },
-    { "label": "walk", "resourceNames": ["walk"], "available": "available", "compatible": "compatible", "associated": "associated", "invoked": "not-observed", "named": "named", "verified": "verified", "evidence": "pc field pack BCFG/BCA and viewer sample; no selection call captured" },
-    { "label": "run", "resourceNames": ["run"], "available": "available", "compatible": "compatible", "associated": "associated", "invoked": "invoked", "named": "named", "verified": "verified", "evidence": "pc motion pack and two runtime selection traces" },
-    { "label": "attack", "resourceNames": ["attack1a"], "available": "available", "compatible": "unknown", "associated": "candidate", "invoked": "not-observed", "named": "named", "verified": "not-verified", "evidence": "battle pack BCFG and BACT link; no player skeleton compatibility or battle invocation trace" },
-    { "label": "cast", "resourceNames": ["magic"], "available": "available", "compatible": "unknown", "associated": "candidate", "invoked": "not-observed", "named": "named", "verified": "not-verified", "evidence": "mp0201bm.chr BCFG magic; candidate semantic crosswalk" },
-    { "label": "defend", "resourceNames": ["guard"], "available": "available", "compatible": "unknown", "associated": "candidate", "invoked": "not-observed", "named": "named", "verified": "not-verified", "evidence": "mp0201b.chr BCFG guard; candidate semantic crosswalk" },
-    { "label": "use item", "resourceNames": ["item"], "available": "available", "compatible": "unknown", "associated": "candidate", "invoked": "not-observed", "named": "named", "verified": "not-verified", "evidence": "mp0201bi.chr BCFG item; candidate semantic crosswalk" },
-    { "label": "take damage", "resourceLabel": "Hurt", "resourceNames": ["damage"], "available": "available", "compatible": "unknown", "associated": "candidate", "invoked": "not-observed", "named": "named", "verified": "not-verified", "evidence": "mp0201b.chr BCFG damage; candidate semantic crosswalk" },
-    { "label": "dodge", "resourceNames": ["slip", "sidestep"], "available": "available", "compatible": "unknown", "associated": "candidate", "invoked": "not-observed", "named": "named", "verified": "not-verified", "evidence": "mp0201b.chr BCFG slip/sidestep; candidate semantic crosswalk" },
-    { "label": "die", "resourceNames": ["death"], "available": "available", "compatible": "unknown", "associated": "candidate", "invoked": "not-observed", "named": "named", "verified": "not-verified", "evidence": "mp0201b.chr BCFG death; candidate semantic crosswalk" },
-    { "label": "dance", "resourceNames": ["dance"], "available": "available", "compatible": "unknown", "associated": "candidate", "invoked": "not-observed", "named": "named", "verified": "not-verified", "evidence": "mp0201b.chr BCFG dance; no runtime invocation or pose receipt" },
-    { "label": "climb", "resourceLabel": "Climb a ladder", "resourceNames": ["hasigo_in", "hasigo_loop", "hasigo_out"], "available": "available", "compatible": "unknown", "associated": "candidate", "invoked": "not-observed", "named": "named", "verified": "not-verified", "evidence": "mp0201ne.chr ladder phase names; candidate semantic crosswalk" },
-    { "label": "harvest", "resourceNames": ["hirou"], "available": "available", "compatible": "unknown", "associated": "candidate", "invoked": "not-observed", "named": "unknown", "verified": "not-verified", "evidence": "mp0201ne.chr hirou (pick up/obtain); Harvest meaning not promoted" },
-    { "label": "open chest", "resourceNames": ["takara"], "available": "available", "compatible": "unknown", "associated": "candidate", "invoked": "not-observed", "named": "unknown", "verified": "not-verified", "evidence": "mp0201ne.chr takara (treasure); chest meaning not promoted" },
-    { "label": "battle intro", "resourceLabel": "Start of a battle", "resourceNames": ["start"], "available": "available", "compatible": "unknown", "associated": "candidate", "invoked": "not-observed", "named": "unknown", "verified": "not-verified", "evidence": "mp0201s.chr BCFG start; battle-intro meaning not established" }
-  ],
-  "sampleConfigurations": [
-    { "id": "pd-base", "rig": "chara_pd", "members": ["d_b090.nsbmd", "d_p090.nsbmd", "d_a090.nsbmd"] },
-    { "id": "pc-base", "rig": "chara_pc", "members": ["p_b090.nsbmd", "p_p090.nsbmd"] },
-    { "id": "pd-head", "rig": "chara_pd", "members": ["d_f004.nsbmd", "d_h030c.nsbmd", "d_h030a.nsbtx"] },
-    { "id": "pc-head", "rig": "chara_pc", "members": ["p_f004.nsbmd", "p_h030c.nsbmd", "p_h030a.nsbtx"] },
-    { "id": "pd-hand-gear", "rig": "chara_pd", "members": ["d_w024.nsbmd", "d_s009.nsbmd"] },
-    { "id": "pc-hand-gear", "rig": "chara_pc", "members": ["p_w024.nsbmd", "p_s009.nsbmd"] },
-    { "id": "pd-hat", "rig": "chara_pd", "members": ["d_m304.nsbmd", "d_h030c.nsbmd", "d_h030a.nsbtx"] },
-    { "id": "pc-torso-gloves", "rig": "chara_pc", "members": ["p_b162.nsbmd", "p_g286.nsbtx"] },
-    { "id": "pc-legwear-footwear", "rig": "chara_pc", "members": ["p_b209.nsbmd", "p_p256.nsbmd", "p_r120.nsbtx"] },
-    { "id": "pd-standing-animation", "rig": "chara_pd", "members": ["md0201m.nsbca", "md0201m.bcfg"] },
-    { "id": "pc-motion-samples", "rig": "chara_pc", "members": ["mp0201n.chr", "mp0201ne.chr", "mp0201be.chr"] },
-    { "id": "cold-start-party-batch", "rig": "chara_pd", "storyCharacterIdentity": "unknown", "members": ["d_b209.nsbmd", "d_p228.nsbmd", "d_f004.nsbmd", "d_h030c.nsbmd", "d_h030a.nsbtx", "d_g029.nsbmd", "d_r303.nsbmd", "d_m304.nsbmd", "d_w026.nsbmd", "d_s190.nsbmd", "md0201m.nsbca", "md0201m.bcfg"] }
-  ],
-  "storyCharacter": { "identified": false, "reason": "The cold-start resource batch is not yet joined to an identified story character by USA data or a controlled runtime record." },
-  "nonVisibleEquipmentChange": { "status": "candidate", "sample": "Strength ring", "evidence": "USA graphic key c000 has no matching p_c000/d_c000 model or texture member. This proves absence from the scanned player archives, not absence of every possible visual effect; no runtime frame-difference trace was captured." }
+﻿{
+    "schemaVersion":  1,
+    "title":  "DQIX character assembly, equipment and animation evidence",
+    "region":  "USA YDQE",
+    "romSha256":  "a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32",
+    "generatedFrom":  [
+                          {
+                              "path":  "data/data/pack_lv5/chara_pd.gp2",
+                              "resourceId":  "fat:6450",
+                              "sha256":  "4a12bb78abbc0e26fbe5a0de5947630dbc565f1ed88de792f264c9a3a5f33f26",
+                              "members":  1385
+                          },
+                          {
+                              "path":  "data/data/pack_lv5/chara_pc.gp2",
+                              "resourceId":  "fat:6449",
+                              "sha256":  "7e1e8d0a417dec5309f393be18188c90b61f921a3d9246cb32cb5ae671791df5",
+                              "members":  1373
+                          },
+                          {
+                              "path":  "data/data/pack_lv5/chara_mp.gp2",
+                              "resourceId":  "fat:6448",
+                              "sha256":  "ea1d09612b462d85e4b1cf3162aae7be1c42b74e642e1776fa391998ae956437",
+                              "members":  137
+                          }
+                      ],
+    "rigs":  [
+                 {
+                     "id":  "chara_pd",
+                     "display":  "standing/menu rig",
+                     "baseMember":  "d_b090.nsbmd",
+                     "nodeCount":  21,
+                     "bodyType":  "unknown",
+                     "gender":  "unknown",
+                     "evidence":  "runtime/decomp plus USA member and skeleton evidence",
+                     "status":  "verified"
+                 },
+                 {
+                     "id":  "chara_pc",
+                     "display":  "field/walking rig",
+                     "baseMember":  "p_b090.nsbmd",
+                     "nodeCount":  14,
+                     "bodyType":  "unknown",
+                     "gender":  "unknown",
+                     "evidence":  "runtime/decomp plus USA member and skeleton evidence",
+                     "status":  "verified"
+                 }
+             ],
+    "skeletonCompatibility":  [
+                                  {
+                                      "source":  "chara_pd",
+                                      "target":  "chara_pd",
+                                      "compatible":  true,
+                                      "status":  "verified",
+                                      "reason":  "21-node native rig and 21-track standing sample"
+                                  },
+                                  {
+                                      "source":  "chara_pc",
+                                      "target":  "chara_pc",
+                                      "compatible":  true,
+                                      "status":  "verified",
+                                      "reason":  "14-node native rig and 14-track standing/walk samples"
+                                  },
+                                  {
+                                      "source":  "chara_pd",
+                                      "target":  "chara_pc",
+                                      "compatible":  false,
+                                      "status":  "verified",
+                                      "reason":  "21 versus 14 nodes; node order also differs"
+                                  },
+                                  {
+                                      "source":  "chara_pc",
+                                      "target":  "chara_pd",
+                                      "compatible":  false,
+                                      "status":  "verified",
+                                      "reason":  "14 versus 21 nodes; node order also differs"
+                                  }
+                              ],
+    "equipment":  [
+                      {
+                          "class":  "weapon",
+                          "sample":  "Rusty Sword",
+                          "resources":  [
+                                            "p_w024.nsbmd"
+                                        ],
+                          "runtimeObjects":  [
+                                                 28
+                                             ],
+                          "effect":  "separate-geometry",
+                          "evidence":  "controlled draw/model-load trace",
+                          "status":  "verified"
+                      },
+                      {
+                          "class":  "shield",
+                          "sample":  "Rusty Shield",
+                          "resources":  [
+                                            "p_s009.nsbmd"
+                                        ],
+                          "runtimeObjects":  [
+                                                 29
+                                             ],
+                          "effect":  "separate-geometry",
+                          "attachment":  {
+                                             "chara_pd":  "weaponL candidate",
+                                             "chara_pc":  "arm1L candidate"
+                                         },
+                          "evidence":  "controlled draw/model-load trace; no shield binding call captured",
+                          "status":  "candidate-attachment"
+                      },
+                      {
+                          "class":  "helmet",
+                          "sample":  "Alefgard helm",
+                          "resources":  [
+                                            "p_h030b.nsbmd",
+                                            "p_h030a.nsbtx",
+                                            "p_m193.nsbmd"
+                                        ],
+                          "runtimeObjects":  [
+                                                 21,
+                                                 22,
+                                                 27
+                                             ],
+                          "effect":  "geometry-and-textures; preview hides hair",
+                          "evidence":  "controlled resource-load trace; item-to-head-slot call not captured",
+                          "status":  "candidate-attachment"
+                      },
+                      {
+                          "class":  "torso",
+                          "sample":  "Dragon warrior armour",
+                          "resources":  [
+                                            "p_b162.nsbmd"
+                                        ],
+                          "runtimeObjects":  [
+                                                 0
+                                             ],
+                          "effect":  "body-draw geometry update/replacement candidate",
+                          "evidence":  "controlled resource-load trace",
+                          "status":  "verified-resource-role"
+                      },
+                      {
+                          "class":  "gloves",
+                          "sample":  "Dragon warrior gloves",
+                          "resources":  [
+                                            "p_g286.nsbtx"
+                                        ],
+                          "runtimeObjects":  [
+                                                 23
+                                             ],
+                          "effect":  "texture/material; no independent geometry in sample",
+                          "evidence":  "controlled resource-load trace",
+                          "status":  "verified-resource-role"
+                      },
+                      {
+                          "class":  "legwear",
+                          "sample":  "Dragon warrior trousers",
+                          "resources":  [
+                                            "p_b209.nsbmd",
+                                            "p_p256.nsbmd"
+                                        ],
+                          "runtimeObjects":  [
+                                                 0,
+                                                 19
+                                             ],
+                          "effect":  "body and legwear geometry",
+                          "evidence":  "controlled resource-load trace",
+                          "status":  "verified-resource-role"
+                      },
+                      {
+                          "class":  "footwear",
+                          "sample":  "Celestial shoes",
+                          "resources":  [
+                                            "p_r120.nsbtx"
+                                        ],
+                          "runtimeObjects":  [
+                                                 25
+                                             ],
+                          "effect":  "texture/material; no independent geometry in sample",
+                          "evidence":  "controlled resource-load trace",
+                          "status":  "verified-resource-role"
+                      },
+                      {
+                          "class":  "accessory",
+                          "sample":  "Strength ring",
+                          "resources":  [
+                                            "c000 (graphic key)",
+                                            "p_c000/d_c000 absent"
+                                        ],
+                          "runtimeObjectFormula":  "partyIndex*12+0x1c (decomp role; not reconciled to controlled draw IDs)",
+                          "effect":  "no player-rig model or texture resource; no 3D change expected",
+                          "evidence":  "USA itemdt_d_en.nat entry 0 and exact chara_pc/chara_pd archive scan; no runtime frame-difference trace",
+                          "status":  "verified-resource-absence"
+                      }
+                  ],
+    "animations":  [
+                       {
+                           "label":  "equipment pose",
+                           "resourceNames":  [
+                                                 "stand_cm"
+                                             ],
+                           "available":  "available",
+                           "compatible":  "unknown",
+                           "associated":  "candidate",
+                           "invoked":  "not-observed",
+                           "named":  "named",
+                           "verified":  "not-verified",
+                           "evidence":  "chara_pd md0201m BCFG; no selection trace"
+                       },
+                       {
+                           "label":  "stand",
+                           "resourceNames":  [
+                                                 "stand"
+                                             ],
+                           "available":  "available",
+                           "compatible":  "compatible",
+                           "associated":  "associated",
+                           "invoked":  "invoked",
+                           "named":  "named",
+                           "verified":  "verified",
+                           "evidence":  "pd and pc standing samples; runtime selection trace"
+                       },
+                       {
+                           "label":  "walk",
+                           "resourceNames":  [
+                                                 "walk"
+                                             ],
+                           "available":  "available",
+                           "compatible":  "compatible",
+                           "associated":  "associated",
+                           "invoked":  "not-observed",
+                           "named":  "named",
+                           "verified":  "verified",
+                           "evidence":  "pc field pack BCFG/BCA and viewer sample; no selection call captured"
+                       },
+                       {
+                           "label":  "run",
+                           "resourceNames":  [
+                                                 "run"
+                                             ],
+                           "available":  "available",
+                           "compatible":  "compatible",
+                           "associated":  "associated",
+                           "invoked":  "invoked",
+                           "named":  "named",
+                           "verified":  "verified",
+                           "evidence":  "pc motion pack and two runtime selection traces"
+                       },
+                       {
+                           "label":  "attack",
+                           "resourceNames":  [
+                                                 "attack1a"
+                                             ],
+                           "available":  "available",
+                           "compatible":  "unknown",
+                           "associated":  "candidate",
+                           "invoked":  "not-observed",
+                           "named":  "named",
+                           "verified":  "not-verified",
+                           "evidence":  "battle pack BCFG and BACT link; no player skeleton compatibility or battle invocation trace"
+                       },
+                       {
+                           "label":  "cast",
+                           "resourceNames":  [
+                                                 "magic"
+                                             ],
+                           "available":  "available",
+                           "compatible":  "unknown",
+                           "associated":  "candidate",
+                           "invoked":  "not-observed",
+                           "named":  "named",
+                           "verified":  "not-verified",
+                           "evidence":  "mp0201bm.chr BCFG magic; candidate semantic crosswalk"
+                       },
+                       {
+                           "label":  "defend",
+                           "resourceNames":  [
+                                                 "guard"
+                                             ],
+                           "available":  "available",
+                           "compatible":  "unknown",
+                           "associated":  "candidate",
+                           "invoked":  "not-observed",
+                           "named":  "named",
+                           "verified":  "not-verified",
+                           "evidence":  "mp0201b.chr BCFG guard; candidate semantic crosswalk"
+                       },
+                       {
+                           "label":  "use item",
+                           "resourceNames":  [
+                                                 "item"
+                                             ],
+                           "available":  "available",
+                           "compatible":  "unknown",
+                           "associated":  "candidate",
+                           "invoked":  "not-observed",
+                           "named":  "named",
+                           "verified":  "not-verified",
+                           "evidence":  "mp0201bi.chr BCFG item; candidate semantic crosswalk"
+                       },
+                       {
+                           "label":  "take damage",
+                           "resourceLabel":  "Hurt",
+                           "resourceNames":  [
+                                                 "damage"
+                                             ],
+                           "available":  "available",
+                           "compatible":  "unknown",
+                           "associated":  "candidate",
+                           "invoked":  "not-observed",
+                           "named":  "named",
+                           "verified":  "not-verified",
+                           "evidence":  "mp0201b.chr BCFG damage; candidate semantic crosswalk"
+                       },
+                       {
+                           "label":  "dodge",
+                           "resourceNames":  [
+                                                 "slip",
+                                                 "sidestep"
+                                             ],
+                           "available":  "available",
+                           "compatible":  "unknown",
+                           "associated":  "candidate",
+                           "invoked":  "not-observed",
+                           "named":  "named",
+                           "verified":  "not-verified",
+                           "evidence":  "mp0201b.chr BCFG slip/sidestep; candidate semantic crosswalk"
+                       },
+                       {
+                           "label":  "die",
+                           "resourceNames":  [
+                                                 "death"
+                                             ],
+                           "available":  "available",
+                           "compatible":  "unknown",
+                           "associated":  "candidate",
+                           "invoked":  "not-observed",
+                           "named":  "named",
+                           "verified":  "not-verified",
+                           "evidence":  "mp0201b.chr BCFG death; candidate semantic crosswalk"
+                       },
+                       {
+                           "label":  "dance",
+                           "resourceNames":  [
+                                                 "dance"
+                                             ],
+                           "available":  "available",
+                           "compatible":  "unknown",
+                           "associated":  "candidate",
+                           "invoked":  "not-observed",
+                           "named":  "named",
+                           "verified":  "not-verified",
+                           "evidence":  "mp0201b.chr BCFG dance; no runtime invocation or pose receipt"
+                       },
+                       {
+                           "label":  "climb",
+                           "resourceLabel":  "Climb a ladder",
+                           "resourceNames":  [
+                                                 "hasigo_in",
+                                                 "hasigo_loop",
+                                                 "hasigo_out"
+                                             ],
+                           "available":  "available",
+                           "compatible":  "unknown",
+                           "associated":  "candidate",
+                           "invoked":  "not-observed",
+                           "named":  "named",
+                           "verified":  "not-verified",
+                           "evidence":  "mp0201ne.chr ladder phase names; candidate semantic crosswalk"
+                       },
+                       {
+                           "label":  "harvest",
+                           "resourceNames":  [
+                                                 "hirou"
+                                             ],
+                           "available":  "available",
+                           "compatible":  "unknown",
+                           "associated":  "candidate",
+                           "invoked":  "not-observed",
+                           "named":  "unknown",
+                           "verified":  "not-verified",
+                           "evidence":  "mp0201ne.chr hirou (pick up/obtain); Harvest meaning not promoted"
+                       },
+                       {
+                           "label":  "open chest",
+                           "resourceNames":  [
+                                                 "takara"
+                                             ],
+                           "available":  "available",
+                           "compatible":  "unknown",
+                           "associated":  "candidate",
+                           "invoked":  "not-observed",
+                           "named":  "unknown",
+                           "verified":  "not-verified",
+                           "evidence":  "mp0201ne.chr takara (treasure); chest meaning not promoted"
+                       },
+                       {
+                           "label":  "battle intro",
+                           "resourceLabel":  "Start of a battle",
+                           "resourceNames":  [
+                                                 "start"
+                                             ],
+                           "available":  "available",
+                           "compatible":  "unknown",
+                           "associated":  "candidate",
+                           "invoked":  "not-observed",
+                           "named":  "unknown",
+                           "verified":  "not-verified",
+                           "evidence":  "mp0201s.chr BCFG start; battle-intro meaning not established"
+                       }
+                   ],
+    "sampleConfigurations":  [
+                                 {
+                                     "id":  "pd-base",
+                                     "rig":  "chara_pd",
+                                     "members":  [
+                                                     "d_b090.nsbmd",
+                                                     "d_p090.nsbmd",
+                                                     "d_a090.nsbmd"
+                                                 ]
+                                 },
+                                 {
+                                     "id":  "pc-base",
+                                     "rig":  "chara_pc",
+                                     "members":  [
+                                                     "p_b090.nsbmd",
+                                                     "p_p090.nsbmd"
+                                                 ]
+                                 },
+                                 {
+                                     "id":  "pd-head",
+                                     "rig":  "chara_pd",
+                                     "members":  [
+                                                     "d_f004.nsbmd",
+                                                     "d_h030c.nsbmd",
+                                                     "d_h030a.nsbtx"
+                                                 ]
+                                 },
+                                 {
+                                     "id":  "pc-head",
+                                     "rig":  "chara_pc",
+                                     "members":  [
+                                                     "p_f004.nsbmd",
+                                                     "p_h030c.nsbmd",
+                                                     "p_h030a.nsbtx"
+                                                 ]
+                                 },
+                                 {
+                                     "id":  "pd-hand-gear",
+                                     "rig":  "chara_pd",
+                                     "members":  [
+                                                     "d_w024.nsbmd",
+                                                     "d_s009.nsbmd"
+                                                 ]
+                                 },
+                                 {
+                                     "id":  "pc-hand-gear",
+                                     "rig":  "chara_pc",
+                                     "members":  [
+                                                     "p_w024.nsbmd",
+                                                     "p_s009.nsbmd"
+                                                 ]
+                                 },
+                                 {
+                                     "id":  "pd-hat",
+                                     "rig":  "chara_pd",
+                                     "members":  [
+                                                     "d_m304.nsbmd",
+                                                     "d_h030c.nsbmd",
+                                                     "d_h030a.nsbtx"
+                                                 ]
+                                 },
+                                 {
+                                     "id":  "pc-torso-gloves",
+                                     "rig":  "chara_pc",
+                                     "members":  [
+                                                     "p_b162.nsbmd",
+                                                     "p_g286.nsbtx"
+                                                 ]
+                                 },
+                                 {
+                                     "id":  "pc-legwear-footwear",
+                                     "rig":  "chara_pc",
+                                     "members":  [
+                                                     "p_b209.nsbmd",
+                                                     "p_p256.nsbmd",
+                                                     "p_r120.nsbtx"
+                                                 ]
+                                 },
+                                 {
+                                     "id":  "pd-standing-animation",
+                                     "rig":  "chara_pd",
+                                     "members":  [
+                                                     "md0201m.nsbca",
+                                                     "md0201m.bcfg"
+                                                 ]
+                                 },
+                                 {
+                                     "id":  "pc-motion-samples",
+                                     "rig":  "chara_pc",
+                                     "members":  [
+                                                     "mp0201n.chr",
+                                                     "mp0201ne.chr",
+                                                     "mp0201be.chr"
+                                                 ]
+                                 },
+                                 {
+                                     "id":  "cold-start-party-batch",
+                                     "rig":  "chara_pd",
+                                     "storyCharacterIdentity":  "unknown",
+                                     "members":  [
+                                                     "d_b209.nsbmd",
+                                                     "d_p228.nsbmd",
+                                                     "d_f004.nsbmd",
+                                                     "d_h030c.nsbmd",
+                                                     "d_h030a.nsbtx",
+                                                     "d_g029.nsbmd",
+                                                     "d_r303.nsbmd",
+                                                     "d_m304.nsbmd",
+                                                     "d_w026.nsbmd",
+                                                     "d_s190.nsbmd",
+                                                     "md0201m.nsbca",
+                                                     "md0201m.bcfg"
+                                                 ]
+                                 },
+                                 {
+                                     "id":  "hero-role-motion-set-candidate",
+                                     "rig":  "chara_pc",
+                                     "identity":  "Hero role label; fixed story identity unknown",
+                                     "members":  [
+                                                     "mp0200n.chr",
+                                                     "mp0200b.chr",
+                                                     "mp0200be.chr"
+                                                 ],
+                                     "status":  "verified-motion-set-only"
+                                 }
+                             ],
+    "storyCharacter":  {
+                           "identified":  false,
+                           "displayLabel":  "Hero (role label; not a fixed proper name)",
+                           "candidateMotionPacks":  [
+                                                        "mp0200n.chr",
+                                                        "mp0200b.chr",
+                                                        "mp0200be.chr"
+                                                    ],
+                           "reason":  "USA data contains the Hero-role mp0200 battle/action set, but no decoded USA preset/runtime record joins a proper story-character name to exact chara_pc/chara_pd model and part members."
+                       },
+    "nonVisibleEquipmentChange":  {
+                                      "status":  "candidate",
+                                      "sample":  "Strength ring",
+                                      "evidence":  "USA graphic key c000 has no matching p_c000/d_c000 model or texture member. This proves absence from the scanned player archives, not absence of every possible visual effect; no runtime frame-difference trace was captured."
+                                  },
+    "bodyTypeFinding":  {
+                            "status":  "unknown",
+                            "rigForms":  [
+                                             "chara_pd",
+                                             "chara_pc"
+                                         ],
+                            "evidence":  "d_/p_ are standing/field archive namespaces; md0200m/md0200w are animation suffix variants; male/female equipment restrictions exist, but no USA mapping joins either rig form to those body/gender categories."
+                        },
+    "attachmentEvidence":  {
+                               "verifiedNamedBoneAttachments":  [
+
+                                                                ],
+                               "shield":  {
+                                              "resource":  "p_s009.nsbmd",
+                                              "runtimeObject":  29,
+                                              "bone":  "unknown",
+                                              "candidates":  [
+                                                                 "weaponL",
+                                                                 "arm1L"
+                                                             ],
+                                              "evidence":  "runtime resource/object trace; shield is absent from wpnpos.bin; no context-to-base-model/bone query join"
+                                          },
+                               "helmet":  {
+                                              "resources":  [
+                                                                "p_h030b.nsbmd",
+                                                                "p_h030a.nsbtx",
+                                                                "p_m193.nsbmd"
+                                                            ],
+                                              "runtimeObjects":  [
+                                                                     21,
+                                                                     22,
+                                                                     27
+                                                                 ],
+                                              "bone":  "unknown",
+                                              "candidate":  "head",
+                                              "evidence":  "runtime resource/object trace and head slot lookup; draw-local object names conflict with load-kind indices; attachment call not captured"
+                                          }
+                           },
+    "companionSandbox":  {
+                             "httpStatus":  200,
+                             "interactiveCatalog":  "unavailable",
+                             "evidence":  "retry returned 1448-byte client-rendered shell; catalog API returned 401; no live selector values treated as observed"
+                         }
 }
