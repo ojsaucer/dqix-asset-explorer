@@ -1,0 +1,975 @@
+// Read-only item, recipe, recipe-book, shop and equipment-stat decoder for Dragon Quest IX (USA).
+// It reads the retail ROM at the fixed container offsets recorded in the universal inventory,
+// decodes the GPC2 members itself (methods 0 and 1 only), asserts the fields verified in
+// docs/specs/item-recipes-verified-2026-12-29.md, and writes a deterministic numeric index.
+// No ROM text (item names, plurals, descriptions, book text) is written into the index; names are
+// used only as keys for assertions.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+
+public sealed class DqixIrItem
+{
+    public int Id, RecordIndex, RecordOffset, Sell, Code, Buy = -1;
+    public string Cat = "";
+    public int SortCategory = -1, Subtype = -1, BagOrder = -1, AlphaRank = -1;
+    public bool HasStats;
+    public int Attack = -1, Defence = -1, Block = -1, Evasion = -1, Critical = -1;
+    public int Deftness = -1, Agility = -1, MagicalMight = -1, WeaponKind = -1, Vocations = -1, Coup = -1;
+    public bool Male, Female;
+}
+
+public sealed class DqixIrRecipe
+{
+    public int Number, Result;
+    public int[] Ing = new int[3];
+    public int[] Count = new int[3];
+    public int V8, Success, V10, V11, V12, V13, Category, Subtype, Alchem = -1, Fallback = -1, RankType, RankName;
+}
+
+public sealed class DqixIrBook
+{
+    public string File = "";
+    public int Map, CaseNo, BookNo;
+    public List<int> Recipes = new List<int>();
+}
+
+public sealed class DqixIrShop
+{
+    public int Order, Number, Value1, Rate, Kind;
+    public List<int> Items = new List<int>();
+}
+
+public static class DqixItemRecipeIndex
+{
+    public const string ExpectedRomSha256 = "a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32";
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+    static int checks;
+    static readonly StringBuilder Log = new StringBuilder();
+
+    sealed class TagRec
+    {
+        public int Tag, Offset;
+        public long[] Values;
+    }
+
+    sealed class MemberInfo
+    {
+        public string Name;
+        public byte[] Data;
+        public int Offset, StoredLength, Index;
+    }
+
+    static void Check(bool ok, string message)
+    {
+        checks++;
+        if (!ok) throw new InvalidDataException("ASSERT FAILED: " + message);
+        Log.AppendLine("PASS " + message);
+    }
+
+    static void Note(string message) { Log.AppendLine(message); }
+
+    // ---- byte helpers -------------------------------------------------------------------------
+    static int U16(byte[] b, int p) { Bounds(b, p, 2); return b[p] | b[p + 1] << 8; }
+    static long U32(byte[] b, int p) { Bounds(b, p, 4); return (long)(uint)(b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24); }
+    static uint U32u(byte[] b, int p) { Bounds(b, p, 4); return (uint)(b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24); }
+    static void Bounds(byte[] b, int p, int n)
+    {
+        if (p < 0 || p > b.Length - n) throw new InvalidDataException("read outside buffer at " + p + " length " + n + " of " + b.Length);
+    }
+    static byte[] Slice(byte[] b, int offset, int length)
+    {
+        Bounds(b, offset, length);
+        byte[] part = new byte[length];
+        Buffer.BlockCopy(b, offset, part, 0, length);
+        return part;
+    }
+    static string CString(byte[] b, int at)
+    {
+        if (at < 0 || at >= b.Length) return "";
+        int end = at;
+        while (end < b.Length && b[end] != 0) end++;
+        return Encoding.UTF8.GetString(b, at, end - at);
+    }
+    static string Clean(string name) { return name.Replace("<1>", "'"); }
+    static string Hex(uint value) { return "0x" + value.ToString("X8", Inv); }
+
+    // ---- ROM access ---------------------------------------------------------------------------
+    static string Sha256(string path)
+    {
+        using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (SHA256 sha = SHA256.Create())
+        {
+            byte[] hash = sha.ComputeHash(stream);
+            StringBuilder sb = new StringBuilder();
+            foreach (byte x in hash) sb.Append(x.ToString("x2", Inv));
+            return sb.ToString();
+        }
+    }
+
+    static byte[] ReadAt(string romPath, long offset, int size)
+    {
+        byte[] buffer = new byte[size];
+        using (FileStream stream = new FileStream(romPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            stream.Seek(offset, SeekOrigin.Begin);
+            int read = 0;
+            while (read < size)
+            {
+                int n = stream.Read(buffer, read, size - read);
+                if (n <= 0) throw new InvalidDataException("ROM ends before " + size + " bytes at " + offset);
+                read += n;
+            }
+        }
+        return buffer;
+    }
+
+    // ---- GPC1/GPC2 (methods 0 and 1 only; all tables read here use them) ---------------------
+    static List<MemberInfo> GpcRead(byte[] b)
+    {
+        if (b.Length < 20) throw new InvalidDataException("container shorter than header");
+        string sig = Encoding.ASCII.GetString(b, 0, 4);
+        if (sig != "GPC1" && sig != "GPC2") throw new InvalidDataException("not a GPC container: " + sig);
+        int count = U16(b, 4) & 4095, tableOffset = U16(b, 6) * 4;
+        int namesOffset = U16(b, 8) * 4, dataOffset = U16(b, 10) * 4;
+        uint flags = U32u(b, 16);
+        if (tableOffset != 20 || namesOffset < tableOffset || dataOffset < namesOffset || dataOffset > b.Length)
+            throw new InvalidDataException("invalid GPC header boundaries");
+        byte[] table = sig == "GPC2" ? GpcDecode(Slice(b, tableOffset, namesOffset - tableOffset)) : Slice(b, tableOffset, namesOffset - tableOffset);
+        byte[] names = sig == "GPC2" ? GpcDecode(Slice(b, namesOffset, dataOffset - namesOffset)) : Slice(b, namesOffset, dataOffset - namesOffset);
+        if (table.Length != count * 12) throw new InvalidDataException("GPC member table size mismatch");
+        bool uncompressed = sig == "GPC1" || (flags & 0x10000000) != 0;
+        List<MemberInfo> members = new List<MemberInfo>();
+        for (int i = 0; i < count; i++)
+        {
+            MemberInfo m = new MemberInfo();
+            m.Index = i;
+            m.Offset = checked(dataOffset + (int)(U32(table, i * 12 + 4) & 0xFFFFFF) * 4);
+            m.StoredLength = (int)(U32(table, i * 12 + 8) & 0xFFFFFF);
+            Bounds(b, m.Offset, m.StoredLength);
+            members.Add(m);
+        }
+        List<MemberInfo> physical = new List<MemberInfo>(members);
+        physical.Sort(delegate (MemberInfo a, MemberInfo c) { return a.Offset.CompareTo(c.Offset); });
+        int nameAt = 0, previousEnd = dataOffset;
+        foreach (MemberInfo m in physical)
+        {
+            if (m.Offset < previousEnd) throw new InvalidDataException("overlapping GPC members");
+            previousEnd = m.Offset + m.StoredLength;
+            int end = nameAt;
+            while (end < names.Length && names[end] != 0) end++;
+            if (end <= nameAt || end >= names.Length) throw new InvalidDataException("bad GPC member name");
+            m.Name = Encoding.ASCII.GetString(names, nameAt, end - nameAt);
+            nameAt = end + 1;
+            byte[] stored = Slice(b, m.Offset, m.StoredLength);
+            m.Data = uncompressed ? stored : GpcDecode(stored);
+        }
+        return members;
+    }
+
+    static byte[] GpcDecode(byte[] bytes)
+    {
+        if (bytes.Length < 4) throw new InvalidDataException("compressed member shorter than prefix");
+        uint prefix = U32u(bytes, 0);
+        int method = (int)(prefix & 7), length = (int)(prefix >> 3);
+        if (method > 1 || length <= 0 || length > 8 * 1024 * 1024) throw new InvalidDataException("unsupported GPC method " + method + " or size " + length);
+        byte[] output = new byte[length];
+        int source = 4, target = 0;
+        if (method == 0)
+        {
+            if (length != bytes.Length - 4) throw new InvalidDataException("stored GPC length mismatch");
+            Buffer.BlockCopy(bytes, 4, output, 0, length);
+            return output;
+        }
+        while (target < length)
+        {
+            Bounds(bytes, source, 1);
+            int flags = bytes[source++];
+            for (int bit = 7; bit >= 0 && target < length; bit--)
+            {
+                if ((flags & (1 << bit)) == 0)
+                {
+                    Bounds(bytes, source, 1);
+                    output[target++] = bytes[source++];
+                }
+                else
+                {
+                    Bounds(bytes, source, 2);
+                    int first = bytes[source++], second = bytes[source++];
+                    int run = (first >> 4) + 3, distance = ((first & 15) << 8 | second) + 1;
+                    if (distance > target || run > length - target) throw new InvalidDataException("bad GPC backreference");
+                    for (int i = 0; i < run; i++) { output[target] = output[target - distance]; target++; }
+                }
+            }
+        }
+        return output;
+    }
+
+    static byte[] Member(string romPath, long containerOffset, int containerSize, string namePart)
+    {
+        List<MemberInfo> members = GpcRead(ReadAt(romPath, containerOffset, containerSize));
+        foreach (MemberInfo m in members)
+            if (m.Name.IndexOf(namePart, StringComparison.Ordinal) >= 0) return m.Data;
+        throw new InvalidDataException("member " + namePart + " not found");
+    }
+
+    // ---- tagged data table --------------------------------------------------------------------
+    static List<TagRec> Tagged(byte[] data)
+    {
+        if (data.Length < 16) throw new InvalidDataException("tagged table shorter than header");
+        long stop = U32(data, 4);
+        if (stop <= 0 || stop > data.Length) stop = data.Length;
+        List<TagRec> recs = new List<TagRec>();
+        int at = 16;
+        while (at + 4 <= stop)
+        {
+            if (U16(data, at) == 0xFFFF && data[at + 3] == 0xFF) { at += 4; continue; }
+            int tag = U16(data, at), values = data[at + 2];
+            if (values > 64) throw new InvalidDataException("tagged record at " + at + " declares " + values + " values");
+            int typeBytes = (values + 3) / 4;
+            int valuesAt = (at + 3 + typeBytes + 3) & ~3;
+            if (valuesAt + values * 4 > stop) throw new InvalidDataException("tagged record at " + at + " runs past string table");
+            TagRec rec = new TagRec();
+            rec.Tag = tag; rec.Offset = at; rec.Values = new long[values];
+            for (int i = 0; i < values; i++) rec.Values[i] = U32(data, valuesAt + i * 4);
+            recs.Add(rec);
+            at = valuesAt + values * 4;
+        }
+        if (at != stop) throw new InvalidDataException("tagged stream ends at " + at + ", string table at " + stop);
+        return recs;
+    }
+
+    // ---- item names ---------------------------------------------------------------------------
+    static Dictionary<int, string> ReadItemNames(byte[] data, out Dictionary<int, string> rawNames, out List<int> order)
+    {
+        int count = U16(data, 0);
+        Check(count == 1178, "itemname_en: u16 +0x00 = 1178");
+        Check(U16(data, 2) == 2369, "itemname_en: u16 +0x02 = 2369 (raw header word)");
+        int pool = 4 + count * 16;
+        Check(pool == 18852 && data.Length == 56756, "itemname_en: string pool at 18,852 and decoded length 56,756");
+        Dictionary<int, string> clean = new Dictionary<int, string>();
+        rawNames = new Dictionary<int, string>();
+        order = new List<int>();
+        long previousId = -1;
+        int emptyPlurals = 0;
+        for (int i = 0; i < count; i++)
+        {
+            int rec = 4 + i * 16;
+            long sing = U32(data, rec), plur = U32(data, rec + 4);
+            long grammar = U32(data, rec + 8);
+            int id = U16(data, rec + 12);
+            if (U16(data, rec + 14) != 0) throw new InvalidDataException("itemname id high half not zero");
+            if (sing < 0 || sing >= data.Length - pool) throw new InvalidDataException("name offset out of range");
+            if (plur < 0 || plur >= data.Length - pool) throw new InvalidDataException("plural offset out of range");
+            string name = CString(data, pool + (int)sing);
+            string plural = CString(data, pool + (int)plur);
+            if (name.Length == 0) throw new InvalidDataException("empty item name at " + i);
+            if (plural.Length == 0) emptyPlurals++;
+            if (clean.ContainsKey(id)) throw new InvalidDataException("duplicate item name id " + id);
+            rawNames[id] = name; clean[id] = Clean(name); order.Add(id);
+            if (id <= previousId) throw new InvalidDataException("itemname ids not strictly ascending");
+            previousId = id;
+            if (i == 0) { Check(id == 12170 && name == "wonder helm" && plural == "wonder helms", "itemname record 0 = wonder helm / wonder helms id 12170"); }
+            if (i == 1) { Check(id == 12171 && name == "heavenly helm", "itemname record 1 = heavenly helm id 12171"); }
+            if (i == count - 1) { Check(id == 22290, "itemname last id = 22290"); }
+        }
+        Check(clean.Count == 1178, "itemname: 1,178 distinct ids, 12170..22290");
+        Check(emptyPlurals == 67, "itemname: 67 records have an empty plural string (e.g. id 12192 Ragnar's helm)");
+        return clean;
+    }
+
+    // ---- item tables --------------------------------------------------------------------------
+    static int BuyFromCode(int sell, int code)
+    {
+        if (code == 0xFFFF) return sell * 2;
+        if (code == 0xFFFE) return sell * 2 + 1;
+        if (code == 0xFFFD) return sell * 2 - 1;
+        if (code == 0xFFFC) return sell * 10;
+        if (code == 0) return -1;
+        return code;
+    }
+
+    static List<string> NamesBlock(byte[] d, int at, int length)
+    {
+        byte[] block = Slice(d, at, length);
+        List<string> names = new List<string>();
+        int pos = 0;
+        while (pos < block.Length)
+        {
+            int end = pos;
+            while (end < block.Length && block[end] != 0) end++;
+            if (end <= pos) throw new InvalidDataException("empty name in names block");
+            names.Add(Clean(Encoding.UTF8.GetString(block, pos, end - pos)));
+            pos = end + 1;
+        }
+        return names;
+    }
+
+    static int RecordOffset(byte[] table, int count, int itemId)
+    {
+        for (int i = 0; i < count; i++)
+            if (U16(table, 32 + 32 * i + 4) == itemId) return 32 + 32 * i;
+        return -1;
+    }
+
+    static DqixIrItem Item(Dictionary<int, DqixIrItem> map, int id) { DqixIrItem it; if (!map.TryGetValue(id, out it)) throw new InvalidDataException("missing item " + id); return it; }
+
+    // ---- index JSON ---------------------------------------------------------------------------
+    static void Num(StringBuilder sb, int v) { sb.Append(v.ToString(Inv)); }
+    static void JsonKey(StringBuilder sb, string key) { sb.Append('"').Append(key).Append("\":"); }
+    static void JsonStr(StringBuilder sb, string s)
+    {
+        sb.Append('"');
+        foreach (char c in s)
+        {
+            if (c == '"' || c == '\\') sb.Append('\\').Append(c);
+            else if (c == '\n') sb.Append("\\n");
+            else if (c == '\r') sb.Append("\\r");
+            else if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4", Inv));
+            else sb.Append(c);
+        }
+        sb.Append('"');
+    }
+
+    public static string Run(string romPath, string outDir, string indexPath, bool writeIndex)
+    {
+        checks = 0; Log.Length = 0;
+        string fullRom = Path.GetFullPath(romPath);
+        Directory.CreateDirectory(outDir);
+        string sha = Sha256(fullRom);
+        Check(sha == ExpectedRomSha256, "ROM SHA-256 = a5bbe96f...5599b32");
+        Note("ROM " + fullRom + " SHA-256 " + sha);
+
+        // Container locations from the canonical universal inventory (layer=rom).
+        Dictionary<int, string> cleanNames; Dictionary<int, string> rawNames; List<int> nameOrder;
+        byte[] nameData = Member(fullRom, 227119616L, 129876, "itemname_en");
+        cleanNames = ReadItemNames(nameData, out rawNames, out nameOrder);
+
+        string[] cats = new string[] { "w", "s", "b", "u", "h", "a", "l", "d", "t" };
+        int[] expect = new int[] { 268, 45, 183, 85, 132, 78, 101, 52, 234 };
+        long[] tabOff = new long[] { 226589696L, 226527232L, 226420736L, 226570752L, 226476032L, 226403328L, 226505216L, 226460672L, 226537984L };
+        int[] tabSize = new int[] { 53640, 10244, 39784, 18588, 28860, 17296, 21596, 11192, 32752 };
+        string[] tabName = new string[] { "weapon", "shield", "body", "legwear", "head", "gloves", "footwear", "accessory", "tools" };
+
+        Dictionary<int, DqixIrItem> itemsById = new Dictionary<int, DqixIrItem>();
+        List<DqixIrItem> items = new List<DqixIrItem>();
+        Dictionary<string, byte[]> tableData = new Dictionary<string, byte[]>();
+        Dictionary<string, List<string>> tableNames = new Dictionary<string, List<string>>();
+        Dictionary<string, int> tableCounts = new Dictionary<string, int>();
+        Dictionary<int, byte[]> recordFirst12 = new Dictionary<int, byte[]>();
+        Dictionary<int, int> codeCounts = new Dictionary<int, int>();
+        int recordsTotal = 0, sellZero = 0, priced = 0;
+        for (int ci = 0; ci < cats.Length; ci++)
+        {
+            string ch = cats[ci];
+            byte[] d = Member(fullRom, tabOff[ci], tabSize[ci], "itemdt_" + ch + "_en");
+            int n = U16(d, 0) & 0xFFF;
+            int L = (int)U32(d, 8);
+            int namesAt = (ch == "t" ? 32 : 64) * n + 100;
+            Check(n == expect[ci], "itemdt_" + ch + ": head count " + n + " = " + expect[ci]);
+            Check(namesAt + L == d.Length, "itemdt_" + ch + ": 64N+100+L == length (tools use 32N+100+L)");
+            List<string> names = NamesBlock(d, namesAt, L);
+            Check(names.Count == n, "itemdt_" + ch + ": names block holds N names (" + n + ")");
+            tableData[ch] = d; tableNames[ch] = names; tableCounts[ch] = n;
+            for (int i = 0; i < n; i++)
+            {
+                int p = 32 + 32 * i;
+                int id = U16(d, p + 4), sell = U16(d, p + 6), code = U16(d, p + 8);
+                if (!cleanNames.ContainsKey(id)) throw new InvalidDataException("itemdt_" + ch + " id " + id + " has no name");
+                if (itemsById.ContainsKey(id)) throw new InvalidDataException("duplicate item id " + id);
+                DqixIrItem it = new DqixIrItem();
+                it.Id = id; it.Cat = ch; it.RecordIndex = i; it.RecordOffset = p;
+                it.Sell = sell; it.Code = code; it.Buy = BuyFromCode(sell, code);
+                if (it.Buy >= 0) priced++;
+                if (sell == 0) sellZero++;
+                if (code == 0 && sell == 0) { }
+                int seen; codeCounts.TryGetValue(code, out seen); codeCounts[code] = seen + 1;
+                itemsById[id] = it; items.Add(it);
+                byte[] head = new byte[12];
+                Buffer.BlockCopy(d, p, head, 0, 12);
+                recordFirst12[id] = head;
+                recordsTotal++;
+            }
+        }
+        Check(recordsTotal == 1178 && itemsById.Count == 1178, "nine item tables hold 1,178 unique records joining itemname");
+        foreach (int id in nameOrder) if (!itemsById.ContainsKey(id)) throw new InvalidDataException("itemname id " + id + " has no item record");
+        Check(itemsById.ContainsKey(22000) && itemsById[22000].Cat == "t" && itemsById[22000].Sell == 4 && itemsById[22000].Code == 0xFFFF && itemsById[22000].Buy == 8, "medicinal herb 22000 sell 4, code 0xFFFF, buy 8");
+        Check(itemsById[20004].Sell == 15 && itemsById[20004].Code == 0xFFFC && itemsById[20004].Buy == 150, "copper sword 20004 sell 15, code 0xFFFC, buy 150 (disproves sell=buy/2=75)");
+        Check(itemsById[20005].Sell == 120 && itemsById[20005].Buy == 240, "soldier's sword 20005 sell 120, buy 240");
+        Check(itemsById[20000].Sell == 3700 && itemsById[20000].Buy == 7400, "warrior's sword 20000 sell 3700, buy 7400");
+        Check(itemsById[20007].Sell == 1900 && itemsById[20007].Buy == 3800, "steel broadsword 20007 sell 1900, buy 3800");
+        Check(itemsById[20008].Sell == 3450 && itemsById[20008].Buy == 6900, "gigasteel broadsword 20008 sell 3450, buy 6900");
+        Check(itemsById[12170].Sell == 26000 && itemsById[12170].Code == 0 && itemsById[12170].Buy == -1, "wonder helm 12170 sell 26000, code 0, no shop buy price");
+        Check(itemsById[20500].Sell == 8 && itemsById[20500].Code == 85 && itemsById[20500].Buy == 85, "bamboo lance 20500 sell 8, literal buy 85 (disproves sell=buy/2=42)");
+        Check(itemsById[20512].Sell == 6600 && itemsById[20512].Buy == 11200, "halberd 20512 sell 6600, literal buy 11200");
+        Check(itemsById[20516].Sell == 18000 && itemsById[20516].Buy == 39000, "hero spear 20516 sell 18000, literal buy 39000");
+        Check(itemsById[20407].Sell == 7800 && itemsById[20407].Buy == 15800, "lightning conductor 20407 sell 7800, literal buy 15800");
+        Check(itemsById[20403].Sell == 12 && itemsById[20403].Buy == 120, "oak staff 20403 sell 12, code 0xFFFC, buy 120");
+        Check(itemsById[20300].Sell == 48 && itemsById[20300].Code == 0xFFFD && itemsById[20300].Buy == 95, "leather whip 20300 sell 48, code 0xFFFD, buy 95");
+        int cFFFF, cFFFE, cFFFD, cFFFC, cZero, cLit;
+        codeCounts.TryGetValue(0xFFFF, out cFFFF); codeCounts.TryGetValue(0xFFFE, out cFFFE); codeCounts.TryGetValue(0xFFFD, out cFFFD);
+        codeCounts.TryGetValue(0xFFFC, out cFFFC); codeCounts.TryGetValue(0, out cZero);
+        cLit = 0; foreach (KeyValuePair<int, int> kv in codeCounts) if (kv.Key != 0 && kv.Key != 0xFFFF && kv.Key != 0xFFFE && kv.Key != 0xFFFD && kv.Key != 0xFFFC) cLit += kv.Value;
+        Check(cFFFF == 731 && cFFFE == 4 && cFFFD == 2 && cFFFC == 108 && cZero == 329 && cLit == 4, "price codes: 0xFFFF 731, 0xFFFE 4, 0xFFFD 2, 0xFFFC 108, literal 4, zero 329");
+        Check(sellZero == 140 && priced == 849, "sell word 0 on 140 items; priced (code != 0) 849 of 1,178");
+        // action words on tools and weapons
+        byte[] tdata = tableData["t"];
+        int atHerb = RecordOffset(tdata, 234, 22000);
+        Check(U16(tdata, atHerb) == 255 && U16(tdata, atHerb + 2) == 255, "medicinal herb actions = 255,255");
+        int atWing = RecordOffset(tdata, 234, 22019);
+        Check(U16(tdata, atWing) == 261 && U16(tdata, atWing + 2) == 252, "chimaera wing actions = 261,252");
+        int atCopper = RecordOffset(tableData["w"], 268, 20004);
+        Check(U16(tableData["w"], atCopper) == 252 && U16(tableData["w"], atCopper + 2) == 252, "copper sword actions = 252,252");
+        int act252 = 0;
+        for (int i = 0; i < 234; i++) { int p = 32 + 32 * i; if (U16(tdata, p) == 252 && U16(tdata, p + 2) == 252) act252++; }
+        Check(act252 == 159, "159 of 234 tools carry actions 252,252");
+
+        // ---- equipment stats ----------------------------------------------------------------
+        Dictionary<string, int[]> statsAnchors = new Dictionary<string, int[]>();
+        // category -> [nameIndex? handled separately]. Read rows and verify anchors.
+        for (int ci = 0; ci < 8; ci++)
+        {
+            string ch = cats[ci];
+            byte[] d = tableData[ch];
+            int n = tableCounts[ch];
+            List<string> names = tableNames[ch];
+            Dictionary<string, int> rowByName = new Dictionary<string, int>();
+            for (int k = 0; k < n; k++) if (!rowByName.ContainsKey(names[k])) rowByName[names[k]] = k;
+            uint[] rows = new uint[n * 8];
+            for (int k = 0; k < n; k++)
+            {
+                int at = 32 * n + 32 * k;
+                uint w0 = U32u(d, at), w1 = U32u(d, at + 4), w2 = U32u(d, at + 8), w3 = U32u(d, at + 12);
+                uint w4 = U32u(d, at + 16), w5 = U32u(d, at + 20), w6 = U32u(d, at + 24), w7 = U32u(d, at + 28);
+                rows[k * 8] = w0; rows[k * 8 + 1] = w1; rows[k * 8 + 2] = w2; rows[k * 8 + 3] = w3;
+                rows[k * 8 + 4] = w4; rows[k * 8 + 5] = w5; rows[k * 8 + 6] = w6; rows[k * 8 + 7] = w7;
+                int kind = (int)((w3 >> 7) & 0xF);
+                if (ch == "w") { if (kind < 1 || kind > 12) throw new InvalidDataException("weapon kind out of range on row " + k); }
+                if (ch == "s" && kind != 13) throw new InvalidDataException("shield kind not 13 on row " + k);
+                string nm = names[k];
+                DqixIrItem mapped = null;
+                foreach (int id in nameOrder) if (cleanNames[id] == nm) { mapped = itemsById[id]; break; }
+                if (mapped == null || mapped.Cat != ch) throw new InvalidDataException("stats row " + k + " of " + ch + " has no item record: " + nm);
+                if (mapped.HasStats) throw new InvalidDataException("item " + mapped.Id + " assigned stats twice");
+                mapped.HasStats = true;
+                mapped.Attack = (int)(w5 & 0x3FF); mapped.Defence = (int)((w5 >> 10) & 0x3FF);
+                mapped.Block = (int)(w6 & 0x3FF); mapped.Evasion = (int)((w6 >> 10) & 0x3FF); mapped.Critical = (int)((w6 >> 20) & 0x3FF);
+                mapped.Deftness = (int)(w7 & 0x3FF); mapped.Agility = (int)((w7 >> 10) & 0x3FF); mapped.MagicalMight = (int)((w7 >> 20) & 0x3FF);
+                mapped.WeaponKind = kind; mapped.Vocations = (int)(w4 & 0xFFF); mapped.Coup = (int)((w4 >> 20) & 0x7F);
+                mapped.Male = (w4 & (1u << 27)) != 0; mapped.Female = (w4 & (1u << 28)) != 0;
+                statsAnchors[ch + ":" + nm] = new int[] { k, mapped.Id };
+            }
+            if (ch == "w")
+            {
+                Check(Attack(rows, rowByName, "copper sword") == 7, "attack copper sword = 7 (weapons stats row 0)");
+                Check(Attack(rows, rowByName, "soldier's sword") == 13, "attack soldier's sword = 13 (row 1)");
+                Check(Attack(rows, rowByName, "warrior's sword") == 63, "attack warrior's sword = 63 (row 2)");
+                Check(Attack(rows, rowByName, "steel broadsword") == 45, "attack steel broadsword = 45 (row 6)");
+                Check(Attack(rows, rowByName, "gigasteel broadsword") == 62, "attack gigasteel broadsword = 62 (row 7)");
+            }
+            if (ch == "b")
+            {
+                Check(Defence(rows, rowByName, "leather armour") == 6, "defence leather armour = 6");
+                Check(Defence(rows, rowByName, "heavy armour") == 35, "defence heavy armour = 35");
+            }
+            if (ch == "h")
+            {
+                Check(Defence(rows, rowByName, "iron helmet") == 11, "defence iron helmet = 11");
+                Check(Defence(rows, rowByName, "gigasteel helmet") == 19, "defence gigasteel helmet = 19");
+            }
+            if (ch == "s")
+            {
+                Check(Defence(rows, rowByName, "pot lid") == 1 && Block(rows, rowByName, "bronze shield") == 5 && Block(rows, rowByName, "silver platter") == 10 && Block(rows, rowByName, "gold platter") == 20,
+                    "shield defence pot lid = 1; block bronze 5, silver platter 10, gold platter 20");
+            }
+        }
+        int withStats = 0; foreach (DqixIrItem it in items) if (it.HasStats) withStats++;
+        Check(withStats == 944, "944 of 1,178 items have a stats entry (all equipment); 234 tools do not");
+
+        // ---- itemsort -----------------------------------------------------------------------
+        byte[] sortData = Member(fullRom, 227249664L, 63032, "itemsort_en");
+        List<TagRec> sortRecs = Tagged(sortData);
+        Check(U32(sortData, 0) == 1181, "itemsort header count = 1,181 (3 meta + 1,178 records)");
+        Dictionary<int, long[]> sortById = new Dictionary<int, long[]>();
+        int sortTag67 = 0;
+        foreach (TagRec r in sortRecs)
+        {
+            if (r.Tag != 0x67) continue;
+            sortTag67++;
+            if (r.Values.Length != 5) throw new InvalidDataException("itemsort record with " + r.Values.Length + " values");
+            sortById[(int)r.Values[0]] = r.Values;
+        }
+        Check(sortTag67 == 1178 && sortById.Count == 1178, "itemsort: 1,178 tag-0x67 5-value records");
+        Dictionary<int, int> sortCatCounts = new Dictionary<int, int>();
+        HashSet<int> bag = new HashSet<int>(), alpha = new HashSet<int>();
+        foreach (KeyValuePair<int, long[]> kv in sortById)
+        {
+            int id = kv.Key; long[] v = kv.Value;
+            if (!itemsById.ContainsKey(id)) throw new InvalidDataException("itemsort id " + id + " has no item");
+            DqixIrItem it = itemsById[id];
+            it.BagOrder = (int)v[1]; it.AlphaRank = (int)v[2]; it.SortCategory = (int)v[3]; it.Subtype = (int)v[4];
+            bag.Add(it.BagOrder); alpha.Add(it.AlphaRank);
+            int seen; sortCatCounts.TryGetValue(it.SortCategory, out seen); sortCatCounts[it.SortCategory] = seen + 1;
+            int expectedSortCat = it.Cat == "t" ? (it.SortCategory == 8 || it.SortCategory == 9 ? it.SortCategory : -1) : Array.IndexOf(cats, it.Cat);
+            if (expectedSortCat != it.SortCategory) throw new InvalidDataException("itemsort category " + it.SortCategory + " mismatches item table " + it.Cat + " for " + id);
+        }
+        Check(bag.Count == 1178 && !bag.Contains(727) && !bag.Contains(728) && bag.Contains(9998) && bag.Contains(9999), "itemsort bag order: 1..1178 except 727,728, plus 9998 and 9999");
+        Check(itemsById[22125].BagOrder == 9998 && itemsById[22126].BagOrder == 9999, "itemsort bag order 9998 = mimic stone 22125, 9999 = blarney stone 22126");
+        Check(alpha.Count == 1178 && alpha.Contains(1) && alpha.Contains(1178), "itemsort alpha rank is a permutation of 1..1178");
+        Check(sortCatCounts.Count == 10 && sortCatCounts[0] == 268 && sortCatCounts[1] == 45 && sortCatCounts[2] == 183 && sortCatCounts[3] == 85 && sortCatCounts[4] == 132 && sortCatCounts[5] == 78 && sortCatCounts[6] == 101 && sortCatCounts[7] == 52 && sortCatCounts[8] == 146 && sortCatCounts[9] == 88,
+            "itemsort category counts 268,45,183,85,132,78,101,52,146,88");
+
+        // ---- itemexpl -----------------------------------------------------------------------
+        byte[] explData = Member(fullRom, 226643456L, 186876, "itemexpl_en");
+        int explCount = (int)(U32(explData, 0) & 0xFFF);
+        int explPool = 4 + explCount * 8;
+        Check(explCount == 1178 && explPool == 9428 && explData.Length == 75233, "itemexpl_en: 1,178 records, text pool at 9,428, length 75,233");
+        List<int> explIds = new List<int>();
+        int nonempty = 0, maxAbs = 0;
+        for (int i = 0; i < explCount; i++)
+        {
+            int id = (int)U32(explData, 4 + i * 8);
+            long off = U32(explData, 4 + i * 8 + 4);
+            explIds.Add(id);
+            if (!cleanNames.ContainsKey(id)) throw new InvalidDataException("itemexpl id " + id + " not in itemname");
+            long abs = explPool + off;
+            if (abs < explPool || abs >= explData.Length) throw new InvalidDataException("itemexpl text offset out of range");
+            int at = (int)abs, end = at;
+            while (end < explData.Length && explData[end] != 0) end++;
+            if (end == at) throw new InvalidDataException("empty itemexpl description for " + id);
+            nonempty++;
+            if (at + (end - at) > maxAbs) maxAbs = at + (end - at);
+            if (id == 12170) Check(Encoding.UTF8.GetString(explData, at, end - at).StartsWith("A holy helm that holds off confusion"), "itemexpl 12170 description starts 'A holy helm that holds off confusion'");
+            if (id == 12180) Check(Encoding.UTF8.GetString(explData, at, end - at).StartsWith("Horned headgear for the wild at heart."), "itemexpl 12180 description starts 'Horned headgear for the wild at heart.'");
+        }
+        bool explSorted = true;
+        for (int i = 0; i < explIds.Count; i++) if (explIds[i] != nameOrder[i]) { explSorted = false; break; }
+        Check(explSorted && nonempty == 1178 && maxAbs <= explData.Length, "itemexpl: 1,178 records in itemname id order, all 1,178 descriptions non-empty");
+
+        // ---- combined itemdt and itemdt_def -------------------------------------------------
+        byte[] comb = Member(fullRom, 226167808L, 235128, "itemdt_en");
+        int combN = U16(comb, 0) & 0xFFF;
+        Check(combN == 1423 && comb.Length == 101500, "combined itemdt_en: 1,423 32-byte records, length 101,500");
+        HashSet<int> combIds = new HashSet<int>();
+        List<int> extraIds = new List<int>();
+        int combJoined = 0, combSameHead = 0;
+        for (int i = 0; i < combN; i++)
+        {
+            int p = 32 + 32 * i;
+            int id = U16(comb, p + 4);
+            if (!combIds.Add(id)) throw new InvalidDataException("duplicate combined item id " + id);
+            if (itemsById.ContainsKey(id))
+            {
+                combJoined++;
+                byte[] head = recordFirst12[id];
+                bool same = true;
+                for (int j = 0; j < 12; j++) if (comb[p + j] != head[j]) { same = false; break; }
+                if (same) combSameHead++;
+            }
+            else extraIds.Add(id);
+        }
+        int combL = (int)U32(comb, 8);
+        int combNamesAt = comb.Length - combL;
+        Check(combJoined == 1178 && extraIds.Count == 245 && combSameHead == 1178, "combined itemdt_en: 1,178 named records with identical first 12 bytes + 245 unnamed records");
+        Check(combL == 17816 && combNamesAt == 83684, "combined itemdt_en: names block 17,816 bytes at 83,684");
+        Check(NamesBlock(comb, combNamesAt, combL).Count == 1178, "combined itemdt_en: names block holds 1,178 names");
+        Check(combNamesAt == 32 + 32 * combN + 944 * 32 + 100 + 245 * 32 - 32, "combined layout: head+records+944 stats+100 gap+245 extra entries-32 overlap+names = length");
+        byte[] wData = tableData["w"];
+        int wN = tableCounts["w"];
+        bool statsDup = true;
+        for (int i = 32; i < wN * 32; i++) if (comb[32 * combN + i] != wData[32 * wN + i]) { statsDup = false; break; }
+        Check(statsDup && U32u(comb, 32 * combN + 20) == U32u(wData, 32 * wN + 20), "combined itemdt_en: weapon stats entries 1..267 at 45,568 duplicate itemdt_w, and row 0 carries attack 7");
+        byte[] def = Member(fullRom, 226471936L, 3632, "itemdt_def");
+        int defN = U16(def, 0) & 0xFFF;
+        Check(defN == 245 && def.Length == 15780 && U32(def, 8) == 0 && 64 * defN + 100 == def.Length, "itemdt_def: 245 records, 64N+100 == 15,780, names length 0");
+        HashSet<int> defIds = new HashSet<int>();
+        int defDiffId994 = 0, defDiffs = 0;
+        for (int i = 0; i < defN; i++)
+        {
+            int p = 32 + 32 * i;
+            int id = U16(def, p + 4);
+            defIds.Add(id);
+            if (cleanNames.ContainsKey(id)) throw new InvalidDataException("itemdt_def id joins itemname: " + id);
+            int cp = -1;
+            for (int j = 0; j < combN; j++) if (U16(comb, 32 + 32 * j + 4) == id) { cp = 32 + 32 * j; break; }
+            if (cp < 0) throw new InvalidDataException("itemdt_def id " + id + " not in combined");
+            bool diff = false;
+            for (int j = 0; j < 32; j++) if (def[p + j] != comb[cp + j]) { diff = true; break; }
+            if (diff) defDiffs++;
+            if (id == 994) { defDiffId994 = 1; Check(U32(def, p + 12) == 159 && U32(comb, cp + 12) == 1103, "itemdt_def id 994 word +0x0C = 159 (combined 1103)"); }
+        }
+        Check(defIds.SetEquals(new HashSet<int>(extraIds)) && defDiffs == 245 && defDiffId994 == 1, "itemdt_def ids equal the 245 unnamed combined ids; all 245 records differ from combined");
+
+        // ---- recipe table -------------------------------------------------------------------
+        byte[] recipeData = Member(fullRom, 78144512L, 58124, "recipe_en");
+        List<TagRec> recs = Tagged(recipeData);
+        int tag66 = 0, tag67 = 0; long tag66Value = -1;
+        List<DqixIrRecipe> recipes = new List<DqixIrRecipe>();
+        Dictionary<int, DqixIrRecipe> recipeByNumber = new Dictionary<int, DqixIrRecipe>();
+        foreach (TagRec r in recs)
+        {
+            if (r.Tag == 0x66) { tag66++; tag66Value = r.Values[0]; }
+            else if (r.Tag == 0x67)
+            {
+                tag67++;
+                if (r.Values.Length != 20) throw new InvalidDataException("recipe record with " + r.Values.Length + " values");
+                long[] v = r.Values;
+                DqixIrRecipe rr = new DqixIrRecipe();
+                rr.Number = (int)v[0]; rr.Result = (int)v[1];
+                rr.Ing[0] = (int)v[2]; rr.Count[0] = (int)v[3]; rr.Ing[1] = (int)v[4]; rr.Count[1] = (int)v[5]; rr.Ing[2] = (int)v[6]; rr.Count[2] = (int)v[7];
+                rr.V8 = (int)v[8]; rr.Success = (int)v[9]; rr.V10 = (int)v[10]; rr.V11 = (int)v[11]; rr.V12 = (int)v[12]; rr.V13 = (int)v[13];
+                rr.Category = (int)v[14]; rr.Subtype = (int)v[15];
+                rr.Alchem = v[16] == 0xFFFFFFFF ? -1 : (int)v[16]; rr.Fallback = v[17] == 0xFFFFFFFF ? -1 : (int)v[17];
+                rr.RankType = (int)v[18]; rr.RankName = (int)v[19];
+                recipes.Add(rr); recipeByNumber[rr.Number] = rr;
+            }
+            else throw new InvalidDataException("unexpected tag in recipe table");
+        }
+        Check(recipeData.Length == 41392 && U32(recipeData, 0) == 471 && tag66 == 1 && tag66Value == 470 && tag67 == 470 && recipes.Count == 470, "recipe_en: 41,392 B, header 471 = 1 tag-0x66 (470) + 470 tag-0x67 recipes");
+        bool[] numbersSeen = new bool[472];
+        HashSet<int> results = new HashSet<int>();
+        Dictionary<int, int> succ = new Dictionary<int, int>(), v8c = new Dictionary<int, int>(), v10c = new Dictionary<int, int>(), v11c = new Dictionary<int, int>(), v12c = new Dictionary<int, int>(), v13c = new Dictionary<int, int>();
+        int catMatches = 0, subMatches = 0, ingredientLinks = 0, emptyTrailingOk = 0;
+        foreach (DqixIrRecipe rr in recipes)
+        {
+            if (rr.Number < 1 || rr.Number > 471 || numbersSeen[rr.Number]) throw new InvalidDataException("bad/duplicate recipe number " + rr.Number);
+            numbersSeen[rr.Number] = true;
+            if (!cleanNames.ContainsKey(rr.Result)) throw new InvalidDataException("recipe result without name " + rr.Result);
+            if (!results.Add(rr.Result)) throw new InvalidDataException("duplicate recipe result " + rr.Result);
+            bool sawEmpty = false;
+            for (int j = 0; j < 3; j++)
+            {
+                if (rr.Ing[j] == 0) { sawEmpty = true; continue; }
+                if (sawEmpty) throw new InvalidDataException("recipe " + rr.Number + " has non-empty slot after empty slot");
+                if (!cleanNames.ContainsKey(rr.Ing[j])) throw new InvalidDataException("recipe ingredient without name " + rr.Ing[j]);
+                if (rr.Count[j] < 1) throw new InvalidDataException("recipe ingredient count < 1");
+                ingredientLinks++;
+            }
+            emptyTrailingOk++;
+            DqixIrItem resItem = itemsById[rr.Result];
+            if (sortById.ContainsKey(rr.Result) && sortById[rr.Result][3] == rr.Category) catMatches++;
+            if (sortById.ContainsKey(rr.Result) && sortById[rr.Result][4] == rr.Subtype) subMatches++;
+            Inc(succ, rr.Success); Inc(v8c, rr.V8); Inc(v10c, rr.V10); Inc(v11c, rr.V11); Inc(v12c, rr.V12); Inc(v13c, rr.V13);
+        }
+        int missingNumbers = 0, onlyGap = 0;
+        for (int i = 1; i <= 471; i++) { if (!numbersSeen[i]) { missingNumbers++; if (i == 359) onlyGap = 1; } }
+        Check(recipes.Count == 470 && missingNumbers == 1 && onlyGap == 1, "recipe numbers: 470 distinct, 1..471 with 359 the only gap");
+        Check(results.Count == 470, "470 distinct recipe result ids, all joined to itemname");
+        Check(ingredientLinks > 0 && emptyTrailingOk == 470, "all recipe ingredient ids join itemname; empty slots are trailing on all 470 rows");
+        Check(Get(succ, 100) == 448 && Get(succ, 10) == 17 && Get(succ, 20) == 5, "success rate: 448 x 100, 17 x 10, 5 x 20");
+        Check(catMatches == 470 && subMatches == 469, "recipe category matches itemsort category 470/470; subtype 469/470");
+        DqixIrRecipe kilt = recipeByNumber[285];
+        Check(kilt.Result == 16095 && kilt.Category == 3 && kilt.Subtype == 16 && sortById[16095][3] == 3 && sortById[16095][4] == 17, "subtype mismatch: recipe 285 leather kilt id 16095 recipe subtype 16, itemsort subtype 17");
+        Check(v8c.Count == 8 && Get(v8c, 0) == 448 && Get(v10c, 100) == 448 && Get(v11c, 0) == 448 && Get(v12c, 0) == 448, "recipe unknown fields: v8=0 and v10=100 and v11=0 and v12=0 on 448 rows");
+        Check(Get(v11c, 300) == 22 && Get(v10c, 40) == 12 && Get(v10c, 50) == 10 && Get(v12c, 999) == 17 && Get(v12c, 700) == 5 && Get(v13c, 1) == 339 && Get(v13c, 0) == 131, "recipe unknown fields: v10/v11/v12/v13 distributions");
+        DqixIrRecipe r1 = recipeByNumber[1], r2 = recipeByNumber[2], r3 = recipeByNumber[3];
+        Check(r1.Result == 20000 && r1.Ing[0] == 20005 && r1.Count[0] == 1 && r1.Ing[1] == 18002 && r1.Count[1] == 1 && r1.Ing[2] == 12400 && r1.Count[2] == 1 && r1.Success == 100, "recipe 1 warrior's sword = soldier's sword x1 + raging ruby x1 + warrior's helm x1");
+        Check(r2.Result == 20007 && r2.Ing[0] == 20006 && r2.Count[0] == 1 && r2.Ing[1] == 22071 && r2.Count[1] == 1 && r2.Ing[2] == 22093 && r2.Count[2] == 1 && r2.Success == 100, "recipe 2 steel broadsword = iron broadsword x1 + iron ore x1 + lava lump x1, 100%");
+        Check(r3.Result == 20008 && r3.Ing[0] == 20007 && r3.Count[0] == 1 && r3.Ing[1] == 22071 && r3.Count[1] == 2 && r3.Ing[2] == 22077 && r3.Count[2] == 1 && r3.Success == 100, "recipe 3 gigasteel broadsword = steel broadsword x1 + iron ore x2 + Hephaestus' flame x1");
+        int steelUse = 0, ironOreUse = 0, lavaUse = 0, ironBroadUse = 0;
+        foreach (DqixIrRecipe rr in recipes)
+        {
+            bool steel = false, ore = false, lava = false, broad = false;
+            for (int j = 0; j < 3; j++)
+            {
+                if (rr.Ing[j] == 20007) steel = true;
+                if (rr.Ing[j] == 22071) ore = true;
+                if (rr.Ing[j] == 22093) lava = true;
+                if (rr.Ing[j] == 20006) broad = true;
+            }
+            if (steel) steelUse++; if (ore) ironOreUse++; if (lava) lavaUse++; if (broad) ironBroadUse++;
+        }
+        Check(steelUse == 1 && recipeByNumber[3].Ing[0] == 20007, "steel broadsword used as ingredient only in recipe 3 (gigasteel broadsword)");
+        Check(ironOreUse == 29 && lavaUse == 13 && ironBroadUse == 2, "iron ore in 29 recipes; lava lump in 13; iron broadsword in 2 (#2, #6)");
+        int f16 = 0, f17 = 0, badLinks = 0;
+        foreach (DqixIrRecipe rr in recipes)
+        {
+            if (rr.Alchem != -1) { f16++; DqixIrRecipe t; if (!recipeByNumber.TryGetValue(rr.Alchem, out t) || t.Fallback != rr.Number) badLinks++; }
+            if (rr.Fallback != -1) { f17++; DqixIrRecipe t; if (!recipeByNumber.TryGetValue(rr.Fallback, out t) || t.Alchem != rr.Number) badLinks++; }
+        }
+        Check(f16 == 22 && f17 == 22 && badLinks == 0, "recipe fields 16/17: 22 alchemiracle links each way, all 44 reciprocal");
+        Check(recipeByNumber[17].Alchem == 18 && recipeByNumber[18].Fallback == 17 && recipeByNumber[18].Success == 10 && recipeByNumber[329].Alchem == 330 && recipeByNumber[330].Fallback == 329, "alchemiracle pairs: 17->18 (hypernova sword, 10%), 329->330 (heavenly helm)");
+        // ranks 18/19 and rank19 order == itemsort alphabetical order of results
+        HashSet<int> rt = new HashSet<int>(), rn = new HashSet<int>();
+        List<DqixIrRecipe> byRankName = new List<DqixIrRecipe>(recipes);
+        byRankName.Sort(delegate (DqixIrRecipe a, DqixIrRecipe b) { return a.RankName.CompareTo(b.RankName); });
+        bool nameOrderOk = true;
+        for (int i = 1; i < byRankName.Count; i++) if (sortById[byRankName[i - 1].Result][2] > sortById[byRankName[i].Result][2]) { nameOrderOk = false; break; }
+        foreach (DqixIrRecipe rr in recipes) { rt.Add(rr.RankType); rn.Add(rr.RankName); }
+        Check(rt.Count == 470 && rn.Count == 470 && rt.Contains(1) && rt.Contains(471) && rn.Contains(1) && rn.Contains(471) && !rt.Contains(337) && !rn.Contains(233), "recipe ranks 18/19: 470 distinct values each in 1..471, missing 337 / 233");
+        Check(nameOrderOk, "recipe field 19 order equals itemsort alphabetical rank order of result ids (470/470)");
+
+        // ---- recipe books (htana) -----------------------------------------------------------
+        string[] hLetters = new string[] { "C", "D", "H", "M", "R", "S", "X" };
+        long[] hOff = new long[] { 201879552L, 201894912L, 201907712L, 201921536L, 201972736L, 201985536L, 201992192L };
+        int[] hSize = new int[] { 15220, 12432, 13792, 50916, 12424, 6332, 7808 };
+        List<DqixIrBook> books = new List<DqixIrBook>();
+        int plainBooks = 0, bookRecordTotal = 0;
+        Dictionary<int, List<DqixIrBook>> byBookNo = new Dictionary<int, List<DqixIrBook>>();
+        for (int hi = 0; hi < hLetters.Length; hi++)
+        {
+            byte[] hd = Member(fullRom, hOff[hi], hSize[hi], "htana" + hLetters[hi] + "_en");
+            List<TagRec> hr = Tagged(hd);
+            int pool = (int)U32(hd, 4);
+            foreach (TagRec rec in hr)
+            {
+                if (rec.Tag != 0x66) continue;
+                bookRecordTotal++;
+                if (rec.Values.Length < 7) throw new InvalidDataException("htana record with fewer than 7 values");
+                long[] v = rec.Values;
+                if (v[2] == 0)
+                {
+                    plainBooks++;
+                    if (rec.Values.Length != 7) throw new InvalidDataException("plain book with recipe values");
+                    continue;
+                }
+                if (v[2] != 1) throw new InvalidDataException("htana value 2 not 0/1");
+                DqixIrBook bk = new DqixIrBook();
+                bk.File = hLetters[hi]; bk.Map = (int)v[0]; bk.CaseNo = (int)v[1]; bk.BookNo = (int)v[3];
+                for (int j = 7; j < rec.Values.Length; j++)
+                {
+                    int rn2 = (int)v[j];
+                    if (!recipeByNumber.ContainsKey(rn2)) throw new InvalidDataException("book teaches unknown recipe " + rn2);
+                    bk.Recipes.Add(rn2);
+                }
+                if (bk.Recipes.Count == 0) throw new InvalidDataException("recipe book with no recipes");
+                books.Add(bk);
+                List<DqixIrBook> lst; if (!byBookNo.TryGetValue(bk.BookNo, out lst)) { lst = new List<DqixIrBook>(); byBookNo[bk.BookNo] = lst; }
+                lst.Add(bk);
+                if (bk.File == "X" && bk.BookNo == 7)
+                {
+                    string text1 = "";
+                    long off = v[5];
+                    if (off != 0xFFFFFFFF && pool + (int)off < hd.Length) text1 = CString(hd, pool + (int)off);
+                    Check(bk.Map == 4202 && bk.CaseNo == 1 && text1.IndexOf("Encyclopaedia of Steel Weapons", StringComparison.Ordinal) >= 0, "book 7 'An Encyclopaedia of Steel Weapons' (htanaX map 4202 case 1)");
+                    bool exact = bk.Recipes.Count == 7 && bk.Recipes[0] == 2 && bk.Recipes[1] == 19 && bk.Recipes[2] == 70 && bk.Recipes[3] == 82 && bk.Recipes[4] == 96 && bk.Recipes[5] == 111 && bk.Recipes[6] == 130;
+                    Check(exact, "book 7 teaches recipe 2 (steel broadsword) and 6 others: 2,19,70,82,96,111,130");
+                }
+            }
+        }
+        HashSet<int> taught = new HashSet<int>();
+        int placements = 0;
+        foreach (DqixIrBook bk in books) { placements += bk.Recipes.Count; foreach (int rn2 in bk.Recipes) taught.Add(rn2); }
+        List<int> dupBooks = new List<int>();
+        foreach (KeyValuePair<int, List<DqixIrBook>> kv in byBookNo) if (kv.Value.Count > 1) dupBooks.Add(kv.Key);
+        dupBooks.Sort();
+        Check(bookRecordTotal == 163 && books.Count == 58 && plainBooks == 105, "htana recipe books: 163 records = 58 recipe-book shelves + 105 plain books");
+        Check(byBookNo.Count == 54 && dupBooks.Count == 4 && dupBooks[0] == 2 && dupBooks[1] == 26 && dupBooks[2] == 39 && dupBooks[3] == 54 && !byBookNo.ContainsKey(8), "recipe books: 54 distinct numbers 1..55 missing 8; books 2,26,39,54 each stand on two shelves");
+        foreach (int dn in dupBooks) { DqixIrBook a = byBookNo[dn][0], b = byBookNo[dn][1]; Check(a.Map == 50306 && b.Map == 50406, "book " + dn + " duplicated on maps 50306 and 50406"); }
+        Check(taught.Count == 327 && placements == 345, "recipe books teach 327 distinct recipes in 345 placements");
+        int notTaught = 0; foreach (DqixIrRecipe rr in recipes) if (!taught.Contains(rr.Number)) notTaught++;
+        Check(notTaught == 143 && taught.Count + notTaught == 470, "143 of 470 recipes are not taught by any recipe book");
+
+        // ---- shops --------------------------------------------------------------------------
+        byte[] shopData = ReadAt(fullRom, 203433472L, 3776);
+        List<TagRec> shopRecs = Tagged(shopData);
+        Check(shopData.Length == 3776 && U32(shopData, 0) == 40 && U32(shopData, 4) == 3744, "shopdata1.bin: 3,776 B, header 40 records, pool at 3,744");
+        int tag65 = 0, tag64 = 0, tag66s = 0, shopTag67 = 0;
+        long meta65 = -1, meta64 = -1, meta66 = -1;
+        List<DqixIrShop> shops = new List<DqixIrShop>();
+        foreach (TagRec r in shopRecs)
+        {
+            if (r.Tag == 0x65) { tag65++; meta65 = r.Values[0]; }
+            else if (r.Tag == 0x64) { tag64++; meta64 = r.Values[0]; }
+            else if (r.Tag == 0x66) { tag66s++; meta66 = r.Values[0]; }
+            else if (r.Tag == 0x67)
+            {
+                shopTag67++;
+                if (r.Values.Length != 22) throw new InvalidDataException("shop record with " + r.Values.Length + " values");
+                DqixIrShop sh = new DqixIrShop();
+                sh.Order = shopTag67 - 1; sh.Number = (int)r.Values[0]; sh.Value1 = (int)r.Values[1];
+                sh.Rate = (int)r.Values[20]; sh.Kind = (int)r.Values[21];
+                bool sawEmpty = false;
+                for (int j = 2; j <= 19; j++)
+                {
+                    int iid = (int)r.Values[j];
+                    if (iid == 0) { sawEmpty = true; continue; }
+                    if (sawEmpty) throw new InvalidDataException("shop " + sh.Number + " has an item after an empty slot");
+                    if (!itemsById.ContainsKey(iid)) throw new InvalidDataException("shop " + sh.Number + " sells unknown item " + iid);
+                    DqixIrItem it = itemsById[iid];
+                    if (it.Buy < 0) throw new InvalidDataException("shop " + sh.Number + " sells item without buy price " + iid);
+                    if (it.Sell == 0) throw new InvalidDataException("shop " + sh.Number + " sells sell-word-zero item " + iid);
+                    sh.Items.Add(iid);
+                }
+                shops.Add(sh);
+            }
+            else throw new InvalidDataException("unexpected shop tag 0x" + r.Tag.ToString("X2", Inv));
+        }
+        Check(tag65 == 1 && tag64 == 1 && tag66s == 1 && meta65 == 0 && meta64 == 20 && meta66 == 37 && shopTag67 == 37 && shops.Count == 37, "shopdata1.bin: meta tags 0x65[0], 0x64[20], 0x66[37] + 37 tag-0x67 shop records");
+        HashSet<int> shopNumbers = new HashSet<int>(), sold = new HashSet<int>();
+        Dictionary<int, int> rateCounts = new Dictionary<int, int>(), kindCounts = new Dictionary<int, int>(), v1Counts = new Dictionary<int, int>();
+        int slots = 0, emptySlots = 0;
+        foreach (DqixIrShop sh in shops)
+        {
+            shopNumbers.Add(sh.Number); Inc(rateCounts, sh.Rate); Inc(kindCounts, sh.Kind); Inc(v1Counts, sh.Value1);
+            slots += sh.Items.Count; emptySlots += 18 - sh.Items.Count;
+            foreach (int id in sh.Items)
+            {
+                sold.Add(id);
+                DqixIrItem it = itemsById[id];
+                if (sh.Kind == 0 && it.SortCategory != 0) throw new InvalidDataException("kind 0 shop has non-weapon");
+                if (sh.Kind == 1 && (it.SortCategory < 1 || it.SortCategory > 6)) throw new InvalidDataException("kind 1 shop has non-armour");
+                if (sh.Kind == 2 && !(it.SortCategory == 7 || it.SortCategory == 8)) throw new InvalidDataException("kind 2 shop has non-tool/accessory");
+                if (sh.Kind == 3 && (it.SortCategory > 8)) throw new InvalidDataException("kind 3 shop has key item");
+                if (sh.Kind == 4 && it.SortCategory > 6) throw new InvalidDataException("kind 4 shop has tool/accessory");
+                if (sh.Kind == 5 && !(it.SortCategory == 0 || it.SortCategory == 2 || it.SortCategory == 3 || it.SortCategory == 4 || it.SortCategory == 6 || it.SortCategory == 8)) throw new InvalidDataException("kind 5 shop category unexpected");
+            }
+        }
+        Check(shopNumbers.Count == 37 && !shopNumbers.Contains(31) && shopNumbers.Contains(0) && shopNumbers.Contains(37), "shop numbers: 37 distinct values 0..30,32..37; 31 absent");
+        Check(shops[0].Number == 32 && shops[1].Number == 0 && shops[2].Number == 1 && shops[3].Number == 36, "shop records are not sorted by shop number: first numbers [32,0,1,36,...]");
+        Check(slots == 559 && emptySlots == 107 && slots + emptySlots == 37 * 18, "shop slots: 559 non-empty, 107 empty of 666 (37 x 18)");
+        Check(sold.Count == 330, "shop items: 330 distinct item ids, all joined to itemname and all priced");
+        Check(Get(rateCounts, 100) == 35 && Get(rateCounts, 500) == 2, "shop rate value 20: 100 on 35 shops, 500 on 2 shops");
+        Check(Get(kindCounts, 0) == 8 && Get(kindCounts, 1) == 10 && Get(kindCounts, 2) == 10 && Get(kindCounts, 3) == 6 && Get(kindCounts, 4) == 2 && Get(kindCounts, 5) == 1, "shop kind value 21: counts 8,10,10,6,2,1");
+        Check(Get(v1Counts, 1) == 11 && Get(v1Counts, 2) == 6 && Get(v1Counts, 3) == 11 && Get(v1Counts, 4) == 8 && Get(v1Counts, 5) == 1, "shop value 1 distribution: 11,6,11,8,1");
+        DqixIrShop sh32 = null, sh0 = null, sh24 = null, sh12 = null, sh34 = null;
+        foreach (DqixIrShop sh in shops) { if (sh.Number == 32) sh32 = sh; if (sh.Number == 0) sh0 = sh; if (sh.Number == 24) sh24 = sh; if (sh.Number == 12) sh12 = sh; if (sh.Number == 34) sh34 = sh; }
+        Check(sh32 != null && sh32.Items.Count == 18 && sh32.Items.Contains(20004), "shop number 32: 18 items including copper sword (corroborates Angel Falls)");
+        Check(sh0 != null && sh0.Items.Count == 18 && sh0.Items.Contains(20004), "shop number 0: 18 items including copper sword (corroborates Stornway weapons)");
+        Check(sh24 != null && sh24.Items.Contains(20512), "shop number 24 (record index 27) sells halberd 20512");
+        Check(sh12 != null && sh12.Rate == 500 && sh12.Items.Count == 12 && sh34 != null && sh34.Rate == 500 && sh34.Items.Count == 6, "500% shops: number 12 (12 items) and number 34 (6 items)");
+        Check(sold.IsSubsetOf(new HashSet<int>(itemsById.Keys)) && sold.Count == 330 && itemsById.Count == 1178, "330 sold items are a subset of the 1,178 identified items");
+        Note("shops: 559 item links; 330 distinct items; 37 shop records");
+
+        // ---- build index and verify/write ---------------------------------------------------
+        StringBuilder sb = new StringBuilder();
+        sb.Append("{\n");
+        sb.Append("  \"schema\":\"dqix-item-recipes-index-1\",\n");
+        sb.Append("  \"generated\":\"2026-12-29\",\n");
+        sb.Append("  \"branch\":\"work/agent4-items-2026-12-29\",\n");
+        sb.Append("  \"rom_sha256\":\"").Append(ExpectedRomSha256).Append("\",\n");
+        sb.Append("  \"note\":\"Numeric IDs and verified fields only. Names, plurals, descriptions and book text stay in the ROM; join item IDs to itemname_en at run time.\",\n");
+        sb.Append("  \"counts\":{");
+        JsonKey(sb, "item_names"); Num(sb, 1178); sb.Append(',');
+        JsonKey(sb, "equipment"); Num(sb, 944); sb.Append(',');
+        JsonKey(sb, "tools"); Num(sb, 234); sb.Append(',');
+        JsonKey(sb, "combined_records"); Num(sb, 1423); sb.Append(',');
+        JsonKey(sb, "combined_unnamed"); Num(sb, 245); sb.Append(',');
+        JsonKey(sb, "itemsort_records"); Num(sb, 1178); sb.Append(',');
+        JsonKey(sb, "descriptions"); Num(sb, 1178); sb.Append(',');
+        JsonKey(sb, "recipes"); Num(sb, 470); sb.Append(',');
+        JsonKey(sb, "recipe_numbers_missing"); JsonStr(sb, "359"); sb.Append(',');
+        JsonKey(sb, "recipe_books"); Num(sb, 54); sb.Append(',');
+        JsonKey(sb, "recipe_book_shelves"); Num(sb, 58); sb.Append(',');
+        JsonKey(sb, "plain_books"); Num(sb, 105); sb.Append(',');
+        JsonKey(sb, "recipes_taught"); Num(sb, 327); sb.Append(',');
+        JsonKey(sb, "recipes_untaught"); Num(sb, 143); sb.Append(',');
+        JsonKey(sb, "shops"); Num(sb, 37); sb.Append(',');
+        JsonKey(sb, "shop_slots"); Num(sb, 559); sb.Append(',');
+        JsonKey(sb, "shop_items_distinct"); Num(sb, 330); sb.Append(',');
+        JsonKey(sb, "shop_rate_500_shops"); Num(sb, 2); sb.Append(',');
+        JsonKey(sb, "sell_word_zero"); Num(sb, 140); sb.Append(',');
+        JsonKey(sb, "priced"); Num(sb, 849); sb.Append(',');
+        JsonKey(sb, "literal_buy_rows"); Num(sb, 4); sb.Append(',');
+        JsonKey(sb, "assertions_passed"); Num(sb, checks);
+        sb.Append("},\n");
+        sb.Append("  \"categories\":[");
+        for (int ci = 0; ci < cats.Length; ci++)
+        {
+            if (ci > 0) sb.Append(',');
+            sb.Append("{\"letter\":"); JsonStr(sb, cats[ci]); sb.Append(",\"name\":"); JsonStr(sb, tabName[ci]); sb.Append(",\"count\":"); Num(sb, tableCounts[cats[ci]]); sb.Append(",\"table_offset\":"); Num(sb, (int)tabOff[ci]); sb.Append(",\"table_size\":"); Num(sb, tabSize[ci]); sb.Append(",\"member\":");
+            JsonStr(sb, "itemdt_" + cats[ci] + "_en"); sb.Append('}');
+        }
+        sb.Append("],\n");
+        sb.Append("  \"items\":[\n");
+        for (int i = 0; i < items.Count; i++)
+        {
+            DqixIrItem it = items[i];
+            sb.Append("    {\"id\":"); Num(sb, it.Id); sb.Append(",\"cat\":"); JsonStr(sb, it.Cat); sb.Append(",\"record\":"); Num(sb, it.RecordIndex);
+            sb.Append(",\"sell\":"); Num(sb, it.Sell); sb.Append(",\"code\":"); Num(sb, it.Code); sb.Append(",\"buy\":"); Num(sb, it.Buy);
+            sb.Append(",\"sort_category\":"); Num(sb, it.SortCategory); sb.Append(",\"subtype\":"); Num(sb, it.Subtype);
+            sb.Append(",\"bag_order\":"); Num(sb, it.BagOrder); sb.Append(",\"alpha_rank\":"); Num(sb, it.AlphaRank);
+            sb.Append(",\"attack\":"); Num(sb, it.Attack); sb.Append(",\"defence\":"); Num(sb, it.Defence);
+            sb.Append(",\"block\":"); Num(sb, it.Block); sb.Append(",\"evasion\":"); Num(sb, it.Evasion); sb.Append(",\"critical\":"); Num(sb, it.Critical);
+            sb.Append(",\"deftness\":"); Num(sb, it.Deftness); sb.Append(",\"agility\":"); Num(sb, it.Agility); sb.Append(",\"magical_might\":"); Num(sb, it.MagicalMight);
+            sb.Append(",\"weapon_kind\":"); Num(sb, it.WeaponKind); sb.Append(",\"vocations_mask\":"); Num(sb, it.Vocations); sb.Append(",\"coup_bonus\":"); Num(sb, it.Coup);
+            sb.Append(",\"male\":"); sb.Append(it.Male ? "true" : "false"); sb.Append(",\"female\":"); sb.Append(it.Female ? "true" : "false"); sb.Append('}');
+            sb.Append(i + 1 < items.Count ? ",\n" : "\n");
+        }
+        sb.Append("  ],\n");
+        sb.Append("  \"recipes\":[\n");
+        recipes.Sort(delegate (DqixIrRecipe a, DqixIrRecipe b) { return a.Number.CompareTo(b.Number); });
+        for (int i = 0; i < recipes.Count; i++)
+        {
+            DqixIrRecipe rr = recipes[i];
+            sb.Append("    {\"number\":"); Num(sb, rr.Number); sb.Append(",\"result\":"); Num(sb, rr.Result); sb.Append(",\"ingredients\":[");
+            bool firstIng = true;
+            for (int j = 0; j < 3; j++)
+            {
+                if (rr.Ing[j] == 0) continue;
+                if (!firstIng) sb.Append(',');
+                firstIng = false;
+                sb.Append('['); Num(sb, rr.Ing[j]); sb.Append(','); Num(sb, rr.Count[j]); sb.Append(']');
+            }
+            sb.Append("],\"success\":"); Num(sb, rr.Success); sb.Append(",\"category\":"); Num(sb, rr.Category); sb.Append(",\"subtype\":"); Num(sb, rr.Subtype);
+            sb.Append(",\"alchemiracle\":"); Num(sb, rr.Alchem); sb.Append(",\"fallback\":"); Num(sb, rr.Fallback);
+            sb.Append(",\"rank_by_type\":"); Num(sb, rr.RankType); sb.Append(",\"rank_by_name\":"); Num(sb, rr.RankName);
+            sb.Append(",\"unknown\":{"); JsonKey(sb, "v8"); Num(sb, rr.V8); sb.Append(','); JsonKey(sb, "v10"); Num(sb, rr.V10); sb.Append(','); JsonKey(sb, "v11"); Num(sb, rr.V11); sb.Append(','); JsonKey(sb, "v12"); Num(sb, rr.V12); sb.Append(','); JsonKey(sb, "v13"); Num(sb, rr.V13); sb.Append("}}");
+            sb.Append(i + 1 < recipes.Count ? ",\n" : "\n");
+        }
+        sb.Append("  ],\n");
+        sb.Append("  \"recipe_books\":[\n");
+        for (int i = 0; i < books.Count; i++)
+        {
+            DqixIrBook bk = books[i];
+            sb.Append("    {\"book\":"); Num(sb, bk.BookNo); sb.Append(",\"file\":"); JsonStr(sb, bk.File); sb.Append(",\"map\":"); Num(sb, bk.Map); sb.Append(",\"case\":"); Num(sb, bk.CaseNo); sb.Append(",\"recipes\":[");
+            for (int j = 0; j < bk.Recipes.Count; j++) { if (j > 0) sb.Append(','); Num(sb, bk.Recipes[j]); }
+            sb.Append("]}"); sb.Append(i + 1 < books.Count ? ",\n" : "\n");
+        }
+        sb.Append("  ],\n");
+        sb.Append("  \"shops\":[\n");
+        for (int i = 0; i < shops.Count; i++)
+        {
+            DqixIrShop sh = shops[i];
+            sb.Append("    {\"order\":"); Num(sb, sh.Order); sb.Append(",\"number\":"); Num(sb, sh.Number); sb.Append(",\"value1\":"); Num(sb, sh.Value1); sb.Append(",\"rate\":"); Num(sb, sh.Rate); sb.Append(",\"kind\":"); Num(sb, sh.Kind); sb.Append(",\"items\":[");
+            for (int j = 0; j < sh.Items.Count; j++) { if (j > 0) sb.Append(','); Num(sb, sh.Items[j]); }
+            sb.Append("]}"); sb.Append(i + 1 < shops.Count ? ",\n" : "\n");
+        }
+        sb.Append("  ],\n");
+        sb.Append("  \"validation\":{\"attacks\":{\"20004\":7,\"20005\":13,\"20000\":63,\"20007\":45,\"20008\":62},\"steel_recipe\":{\"number\":2,\"result\":20007,\"ingredients\":[[20006,1],[22071,1],[22093,1]],\"success\":100,\"book\":7,\"used_in_recipe\":3},\"counts\":{\"recipe_2_taught_by_book_7\":true,\"result_20007_used_only_in_recipe_3\":true,\"iron_ore_recipes\":29,\"lava_lump_recipes\":13}}\n");
+        sb.Append("}\n");
+        string indexText = sb.ToString();
+
+        if (writeIndex)
+        {
+            string parent = Path.GetDirectoryName(Path.GetFullPath(indexPath));
+            if (!String.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+            File.WriteAllText(indexPath, indexText, new UTF8Encoding(false));
+            Note("wrote index " + Path.GetFullPath(indexPath) + " (" + indexText.Length + " chars)");
+        }
+        else
+        {
+            if (!File.Exists(indexPath)) throw new FileNotFoundException("committed index missing; run with -WriteIndex first", indexPath);
+            string committed = File.ReadAllText(indexPath).Replace("\r\n", "\n");
+            Check(committed == indexText, "committed index " + Path.GetFileName(indexPath) + " matches regenerated index from ROM");
+        }
+        File.WriteAllText(Path.Combine(outDir, "checks.txt"), Log.ToString(), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(outDir, "summary.txt"),
+            "items=1178 equipment=944 tools=234 combined=1423 unnamed=245 recipes=470 books=54 shelves=58 taught=327 shops=37 shop_slots=559 distinct_sold=330 checks=" + checks + "\n", new UTF8Encoding(false));
+        Console.WriteLine("checks passed: " + checks);
+        Console.WriteLine("items=1178 (equipment 944, tools 234); recipes=470; recipe books=58 shelves/54 numbers, 327 recipes taught; shops=37, 559 slots, 330 distinct items");
+        Console.WriteLine("index: " + (writeIndex ? "wrote " : "verified ") + Path.GetFullPath(indexPath));
+        return indexText;
+    }
+
+    static int Attack(uint[] rows, Dictionary<string, int> rowByName, string name)
+    {
+        int k; if (!rowByName.TryGetValue(name, out k)) throw new InvalidDataException("no stats row for " + name);
+        return (int)(rows[k * 8 + 5] & 0x3FF);
+    }
+    static int Defence(uint[] rows, Dictionary<string, int> rowByName, string name)
+    {
+        int k; if (!rowByName.TryGetValue(name, out k)) throw new InvalidDataException("no stats row for " + name);
+        return (int)((rows[k * 8 + 5] >> 10) & 0x3FF);
+    }
+    static int Block(uint[] rows, Dictionary<string, int> rowByName, string name)
+    {
+        int k; if (!rowByName.TryGetValue(name, out k)) throw new InvalidDataException("no stats row for " + name);
+        return (int)(rows[k * 8 + 6] & 0x3FF);
+    }
+    static void Inc(Dictionary<int, int> map, int key) { int seen; map.TryGetValue(key, out seen); map[key] = seen + 1; }
+    static int Get(Dictionary<int, int> map, int key) { int v; map.TryGetValue(key, out v); return v; }
+}
