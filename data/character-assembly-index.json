@@ -532,15 +532,63 @@
                                      "status":  "verified-motion-set-only"
                                  }
                              ],
+    "namedStoryPreset":  {
+                             "identified":  true,
+                             "displayLabel":  "Erinn",
+                             "source":  "USA presetdt.gp2!presetdt_en.bin",
+                             "resourceId":  "fat:1493",
+                             "archiveSha256":  "ce9ccd72c6685f383634f19165b9f8bbff9ec92fa2d6018608870e142047dcac",
+                             "memberSha256":  "2ceaeace2ea1d364c3250f62016be228782f60c75cfc3a4d757d23a4bfc9de75",
+                             "recordIndex":  9,
+                             "genderField":  1,
+                             "appearanceAndEquipment":  {
+                                                           "arms":  14622,
+                                                           "torso":  13622,
+                                                           "legwear":  null,
+                                                           "face":  9031,
+                                                           "hair":  9011,
+                                                           "gloves":  null,
+                                                           "footwear":  17140,
+                                                           "headgear":  12432,
+                                                           "weapon":  null,
+                                                           "shield":  null,
+                                                           "accessory":  null
+                                                       },
+                             "rigAssemblies":  [
+                                                   {
+                                                       "rig":  "chara_pc",
+                                                       "members":  [
+                                                                       "p_a622.nsbtx",
+                                                                       "p_b622.nsbmd",
+                                                                       "p_f011.nsbmd",
+                                                                       "p_h110c.nsbmd",
+                                                                       "p_m432.nsbmd",
+                                                                       "p_r140.nsbtx"
+                                                                   ]
+                                                   },
+                                                   {
+                                                       "rig":  "chara_pd",
+                                                       "members":  [
+                                                                       "d_a622.nsbmd",
+                                                                       "d_b622.nsbmd",
+                                                                       "d_f011.nsbmd",
+                                                                       "d_h110c.nsbmd",
+                                                                       "d_m432.nsbmd",
+                                                                       "d_r140.nsbmd"
+                                                                   ]
+                                                   }
+                                               ],
+                             "evidence":  "USA preset record plus exact member presence in the USA chara_pc and chara_pd archives; does not establish the meaning of body type or gender field 1."
+                         },
     "storyCharacter":  {
-                           "identified":  false,
-                           "displayLabel":  "Hero (role label; not a fixed proper name)",
+                           "identified":  true,
+                           "displayLabel":  "Erinn (named USA preset; preset row, not an observed runtime load)",
                            "candidateMotionPacks":  [
                                                         "mp0200n.chr",
                                                         "mp0200b.chr",
                                                         "mp0200be.chr"
                                                     ],
-                           "reason":  "USA data contains the Hero-role mp0200 battle/action set, but no decoded USA preset/runtime record joins a proper story-character name to exact chara_pc/chara_pd model and part members."
+                           "reason":  "USA presetdt_en.bin row 9 names Erinn and lists appearance/equipment IDs; those IDs resolve to the recorded members in both USA character archives. This proves the named preset assembly statically, not a runtime load or the association of the separate Hero-role mp0200 pack."
                        },
     "nonVisibleEquipmentChange":  {
                                       "status":  "candidate",
@@ -553,7 +601,7 @@
                                              "chara_pd",
                                              "chara_pc"
                                          ],
-                            "evidence":  "d_/p_ are standing/field archive namespaces; md0200m/md0200w are animation suffix variants; male/female equipment restrictions exist, but no USA mapping joins either rig form to those body/gender categories."
+                            "evidence":  "USA character-creation records expose five width/height choices per gender, but no decoded USA mapping joins chara_pd or chara_pc to those choices. Erinn preset field 2 is 1, but that field is not a mapping from either archive rig to a body type."
                         },
     "attachmentEvidence":  {
                                "verifiedNamedBoneAttachments":  [
