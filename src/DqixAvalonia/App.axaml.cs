@@ -28,7 +28,13 @@ public partial class App : Application
 
             _thumbnails = new WorkspaceThumbnailService(location.Root);
             var catalog = new PreparedWorkspaceCatalogService(location.Root);
-            var viewModel = new MainWindowViewModel(catalog, _thumbnails, preferencesService, preferences, location, options);
+            var viewModel = new MainWindowViewModel(catalog, _thumbnails, preferencesService, preferences, location, options,
+                newLocation =>
+                {
+                    _thumbnails?.Dispose();
+                    _thumbnails = new WorkspaceThumbnailService(newLocation.Root);
+                    return (new PreparedWorkspaceCatalogService(newLocation.Root), _thumbnails);
+                });
             desktop.MainWindow = new MainWindow(viewModel);
             desktop.Exit += (_, _) => _thumbnails?.Dispose();
         }

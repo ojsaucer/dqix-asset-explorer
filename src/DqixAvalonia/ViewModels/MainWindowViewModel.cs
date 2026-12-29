@@ -37,12 +37,13 @@ public sealed class MainWindowViewModel : ObservableObject
 
     private static readonly JsonSerializerOptions DiagnosticJson = new() { WriteIndented = true };
 
-    private readonly IAssetCatalogService _catalogService;
-    private readonly IThumbnailService _thumbnails;
+    private IAssetCatalogService _catalogService;
+    private IThumbnailService _thumbnails;
     private readonly PreferencesService _preferencesService;
     private readonly AppPreferences _preferences;
-    private readonly WorkspaceLocation _location;
+    private WorkspaceLocation _location;
     private readonly AppLaunchOptions _options;
+    private readonly Func<WorkspaceLocation, (IAssetCatalogService Catalog, IThumbnailService Thumbnails)>? _workspaceServicesFactory;
     private readonly HashSet<string> _favorites;
     private readonly List<string> _favoriteOrder;
     private readonly List<string> _recent;
@@ -105,7 +106,8 @@ public sealed class MainWindowViewModel : ObservableObject
         PreferencesService preferencesService,
         AppPreferences preferences,
         WorkspaceLocation location,
-        AppLaunchOptions options)
+        AppLaunchOptions options,
+        Func<WorkspaceLocation, (IAssetCatalogService Catalog, IThumbnailService Thumbnails)>? workspaceServicesFactory = null)
     {
         _catalogService = catalogService;
         _thumbnails = thumbnails;
@@ -113,6 +115,7 @@ public sealed class MainWindowViewModel : ObservableObject
         _preferences = preferences;
         _location = location;
         _options = options;
+        _workspaceServicesFactory = workspaceServicesFactory;
 
         _favoriteOrder = (preferences.FavoriteIds ?? new List<string>())
             .Where(id => !string.IsNullOrWhiteSpace(id))
@@ -160,6 +163,7 @@ public sealed class MainWindowViewModel : ObservableObject
         {
             if (parameter is string key) SetSortByKey(key);
         });
+        ClearGlobalSearchCommand = new RelayCommand(ClearGlobalSearch);
 
         HasWorkspace = _location.IsAvailable;
         WorkspaceName = _location.IsAvailable ? Path.GetFileName(_location.Root!.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) : "No workspace";
@@ -192,6 +196,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public RelayCommand ShowSettingsCommand { get; }
     public RelayCommand ShowFilesTabCommand { get; }
     public RelayCommand SetSortCommand { get; }
+    public RelayCommand ClearGlobalSearchCommand { get; }
 
     // ----- Top bar / navigation -----
     public IReadOnlyList<NavGroup> NavGroups
@@ -243,6 +248,7 @@ public sealed class MainWindowViewModel : ObservableObject
         {
             if (SetProperty(ref _globalSearchText, value ?? ""))
             {
+                OnPropertyChanged(nameof(HasGlobalSearchText));
                 if (!_suppressQueries && _isLoaded)
                 {
                     QueueGlobalSearch(_globalSearchText);
@@ -250,6 +256,8 @@ public sealed class MainWindowViewModel : ObservableObject
             }
         }
     }
+
+    public bool HasGlobalSearchText => !string.IsNullOrEmpty(_globalSearchText);
 
     public bool BackEnabled => _historyIndex > 0;
     public bool ForwardEnabled => _historyIndex >= 0 && _historyIndex < _history.Count - 1;
@@ -281,12 +289,23 @@ public sealed class MainWindowViewModel : ObservableObject
             if (SetProperty(ref _loadError, value))
             {
                 OnPropertyChanged(nameof(HasLoadError));
+                OnPropertyChanged(nameof(AttemptedPathDisplay));
                 RaiseWorkspaceVisibility();
             }
         }
     }
 
     public bool HasLoadError => !string.IsNullOrEmpty(_loadError);
+
+    public string AttemptedPathDisplay
+    {
+        get
+        {
+            var path = _catalog?.WorkspaceRoot ?? _location.Root ?? _location.AttemptedPath;
+            if (string.IsNullOrWhiteSpace(path)) path = _options.WorkspacePath;
+            return string.IsNullOrWhiteSpace(path) ? "No workspace path was given." : path;
+        }
+    }
     public bool ShowWorkspaceContent => !IsLoading && !HasLoadError && _isLoaded;
     public bool ShowBrowserControls => !IsLoading && !HasLoadError && _isLoaded && !IsSettingsView;
     public bool ShowDetailView => ShowWorkspaceContent && !IsSettingsView && HasSelectedAsset;
@@ -608,6 +627,8 @@ public sealed class MainWindowViewModel : ObservableObject
             LoadError = _location.Error ?? "No prepared workspace is selected.";
             FooterTitle = "No workspace loaded";
             FooterDetail = LoadError;
+            OnPropertyChanged(nameof(AttemptedPathDisplay));
+            WriteDiagnostics();
             return;
         }
 
@@ -671,6 +692,7 @@ public sealed class MainWindowViewModel : ObservableObject
             LoadError = "The prepared workspace could not be loaded: " + ex.Message;
             FooterTitle = "Workspace load failed";
             FooterDetail = ex.Message;
+            WriteDiagnostics();
         }
         catch (OperationCanceledException)
         {
@@ -680,9 +702,21 @@ public sealed class MainWindowViewModel : ObservableObject
 
     private async Task RetryLoadAsync()
     {
+        var remembered = _catalog?.WorkspaceRoot ?? _preferences.LastWorkspace ?? _location.AttemptedPath;
+        var location = WorkspaceDiscovery.Locate(_options.WorkspacePath, remembered);
+        _location = location;
+        if (location.IsAvailable && _workspaceServicesFactory is not null)
+        {
+            (_catalogService, _thumbnails) = _workspaceServicesFactory(location);
+        }
+
         _initialized = false;
         _isLoaded = false;
         _catalog = null;
+        _vmCache.Clear();
+        LoadError = null;
+        HasWorkspace = location.IsAvailable;
+        OnPropertyChanged(nameof(AttemptedPathDisplay));
         await InitializeAsync();
     }
 
@@ -831,6 +865,17 @@ public sealed class MainWindowViewModel : ObservableObject
             sortKey: SelectedSort.Key,
             pushHistory: true,
             initial: false);
+    }
+
+    private void ClearGlobalSearch()
+    {
+        if (string.IsNullOrEmpty(_globalSearchText))
+        {
+            return;
+        }
+
+        _debounceCts?.Cancel();
+        GlobalSearchText = "";
     }
 
     private void ShowFilesTab()
@@ -2027,7 +2072,7 @@ public sealed class MainWindowViewModel : ObservableObject
 
         rows.Add(new DetailRow("Preferences file", _preferencesService.FilePath));
         rows.Add(new DetailRow("Thumbnail loading", "Existing PNG thumbnail caches · max 4 concurrent requests · LRU bitmap cache"));
-        rows.Add(new DetailRow("Design status", "Written design direction applied. Approved concept image has not arrived yet."));
+        rows.Add(new DetailRow("Design status", "Concept match pass applied and in review. The original concept image is not in the workspace."));
         rows.Add(new DetailRow("Hidden future features", "Collections, Modified assets, Export queue, Import queue, model workspace and GPU viewport controls are hidden until implemented."));
         SettingsRows = rows;
     }
@@ -2248,6 +2293,8 @@ public sealed class MainWindowViewModel : ObservableObject
                 Kind = "dqix-avalonia-diagnostics",
                 TimestampUtc = DateTime.UtcNow.ToString("O"),
                 Workspace = _catalog?.WorkspaceRoot,
+                AttemptedWorkspace = AttemptedPathDisplay,
+                LoadError = _loadError,
                 TimingsMs = _catalog?.TimingsMs,
                 Counts = _catalog is null
                     ? null
@@ -2262,6 +2309,7 @@ public sealed class MainWindowViewModel : ObservableObject
                         ReferenceRecords = _catalog.ReferencesByRecordId.Count
                     },
                 Warnings = _catalog?.Warnings ?? new List<string>(),
+                HasGlobalSearchText = HasGlobalSearchText,
                 IsSearchView = _isSearchView,
                 CurrentCategory = _currentCategoryId,
                 BrowserItemCount = BrowserItems.Count,

@@ -37,6 +37,7 @@ public interface IThumbnailService
 public sealed class WorkspaceLocation
 {
     public string? Root { get; init; }
+    public string? AttemptedPath { get; init; }
     public string? Error { get; init; }
     public string Source { get; init; } = "";
     public bool IsAvailable => !string.IsNullOrEmpty(Root);

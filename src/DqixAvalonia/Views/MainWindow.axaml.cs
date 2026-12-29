@@ -34,10 +34,10 @@ public partial class MainWindow : Window
     public MainWindow(MainWindowViewModel viewModel)
     {
         InitializeComponent();
-        _navColumn = ContentGrid.ColumnDefinitions[0];
-        _navSplitterColumn = ContentGrid.ColumnDefinitions[1];
-        _browserColumn = ContentGrid.ColumnDefinitions[2];
-        _browserSplitterColumn = ContentGrid.ColumnDefinitions[3];
+        _navColumn = ShellColumns.ColumnDefinitions[0];
+        _navSplitterColumn = ShellColumns.ColumnDefinitions[1];
+        _browserColumn = ShellColumns.ColumnDefinitions[2];
+        _browserSplitterColumn = ShellColumns.ColumnDefinitions[3];
         _vm = viewModel;
         DataContext = viewModel;
 
@@ -140,14 +140,14 @@ public partial class MainWindow : Window
     {
         _navColumn.Width = new GridLength(_navCollapsed ? 0 : _navWidth);
         _navColumn.MinWidth = _navCollapsed ? 0 : MinNavWidth;
-        _navSplitterColumn.Width = new GridLength(_navCollapsed ? 20 : 5);
+        _navSplitterColumn.Width = new GridLength(_navCollapsed ? 36 : 5);
         NavPanel.IsVisible = !_navCollapsed;
         NavSplitter.IsVisible = !_navCollapsed;
         NavRestoreButton.IsVisible = _navCollapsed;
 
         _browserColumn.Width = new GridLength(_browserCollapsed ? 0 : _browserWidth);
         _browserColumn.MinWidth = _browserCollapsed ? 0 : MinBrowserWidth;
-        _browserSplitterColumn.Width = new GridLength(_browserCollapsed ? 20 : 5);
+        _browserSplitterColumn.Width = new GridLength(_browserCollapsed ? 36 : 5);
         BrowserPanel.IsVisible = !_browserCollapsed;
         BrowserSplitter.IsVisible = !_browserCollapsed;
         BrowserRestoreButton.IsVisible = _browserCollapsed;

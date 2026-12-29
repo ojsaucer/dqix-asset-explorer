@@ -53,7 +53,7 @@ public static class WorkspaceDiscovery
             var root = Path.GetFullPath(path.Trim().Trim('"'));
             if (!Directory.Exists(root))
             {
-                return new WorkspaceLocation { Error = $"Workspace folder not found: {root}", Source = source };
+                return new WorkspaceLocation { AttemptedPath = root, Error = $"Workspace folder not found: {root}", Source = source };
             }
 
             var hasCatalog = File.Exists(Path.Combine(root, "TEXTURE_LIBRARY", "assets.csv"))
@@ -65,16 +65,17 @@ public static class WorkspaceDiscovery
             {
                 return new WorkspaceLocation
                 {
+                    AttemptedPath = root,
                     Error = $"This folder has no prepared resource catalogs: {root}",
                     Source = source
                 };
             }
 
-            return new WorkspaceLocation { Root = root, Source = source };
+            return new WorkspaceLocation { Root = root, AttemptedPath = root, Source = source };
         }
         catch (Exception ex)
         {
-            return new WorkspaceLocation { Error = $"Workspace path is not valid: {ex.Message}", Source = source };
+            return new WorkspaceLocation { AttemptedPath = path, Error = $"Workspace path is not valid: {ex.Message}", Source = source };
         }
     }
 

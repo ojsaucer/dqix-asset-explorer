@@ -10,6 +10,7 @@ public sealed class NavNode : ObservableObject
     public string Group { get; init; } = "Library";
     public string Glyph { get; init; } = "";
     public string IconKey { get; init; } = "";
+    public string AutomationId => "Nav_" + Id;
 
     public bool IsSelected
     {

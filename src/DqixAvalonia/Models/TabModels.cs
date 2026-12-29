@@ -19,6 +19,7 @@ public sealed class TabViewModel : ObservableObject
 
     public required TabKind Kind { get; init; }
     public required string Label { get; init; }
+    public string AutomationId => "Tab_" + Kind;
 
     public bool IsActive
     {
