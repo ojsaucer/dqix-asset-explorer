@@ -188,7 +188,7 @@ public static partial class DqixSemanticIndexGenerator
             a.AddValue("VocationCompatibilityStatus / VocationCompatibilityConfidence / VocationCompatibilityReason: explicit status per item");
             a.AddValue("CharacterRestrictionsStatus / CharacterRestrictionsConfidence: explicit status per item");
             a.AddValue("SharedModelGroupConfidence: confidence for a non-null shared model group (null when no shared group)");
-            a.AddValue("PriceConfidence / PriceStatus: buy price confidence; sell price stays out (see SellPrice)");
+            a.AddValue("PriceConfidence / PriceStatus / SellPrice / SellPriceStatus: buy price and ROM +0x06 sell price values and confidence");
             return a;
         }
         JObj Section6MetadataJson()
@@ -219,9 +219,11 @@ public static partial class DqixSemanticIndexGenerator
                 .Put("SexRestricted", restricted).Put("ProtagonistOnly", ProtagonistOnlyCount).Put("SexLockNotLiftedByAccessory18048", SexLockCount));
             s.Put("SharedModelGroups", new JObj().Put("EquipmentWithGroup", SharedModelGroupCount).Put("EquipmentWithoutGroup", 944 - SharedModelGroupCount)
                 .Put("Note", "group = more than one equipment item resolves to the same model member (own-number link or native graphic-word link); SharedModelGroup lists the shared p_/d_ members sorted, SharedModelItemIds lists the other item ids"));
-            s.Put("SellPrice", new JObj().Put("Included", false).Put("Status", "unresolved")
-                .Put("Reason", "repo spec docs/specs/item-prices.md and tests/tables/itemprices use buy/2; references/wiki/Items.md says the +0x06 word is the shop's selling price; neither source is proved from native shop code on this workspace")
-                .Put("WouldSettle", "decompile or disassemble the USA shop buy/sell handler that consumes shopdata1.bin values 0/8/20/21, or run a controlled USA runtime trace of gold delta for a known item and compare with the item record +0x06 word and buy/2"));
+            s.Put("SellPrice", new JObj().Put("Included", true).Put("Status", "verified")
+                .Put("Rule", "raw u16 at item record +0x06 is the ROM sell price; not buy / 2")
+                .Put("Source", "item record +0x06 (docs/specs/item-prices.md; USA shop payout func_ov003_02175d78)")
+                .Put("Counts", new JObj().Put("Equipment", 944).Put("Tools", 234))
+                .Put("Proof", new JObj().Put("20004_copper_sword", 15).Put("20500_bamboo_lance", 8).Put("20403_oak_staff", 12).Put("13005_plain_clothes", 3)));
             s.Put("BeforeAfter", new JObj()
                 .Put("Before", new JObj()
                     .Put("Generator", "DqixSemanticIndexGenerator/1.1")
@@ -940,7 +942,8 @@ public static partial class DqixSemanticIndexGenerator
                 .Put("VocationsMask", r.VocationsMask).Put("UsedByWordRaw", "0x" + r.UsedByWord.ToString("x8", Inv))
                 .Put("PriceConfidence", r.PriceCode == 0 ? null : (object)"verified").Put("PriceStatus", r.PriceCode == 0 ? "unresolved" : "verified");
             int buy = BuyPrice(r.PriceCode, r.PriceWord);
-            meta.Put("Price", r.PriceCode == 0 ? null : (object)buy).Put("PriceWord", r.PriceWord).Put("PriceCode", r.PriceCode);
+            meta.Put("Price", r.PriceCode == 0 ? null : (object)buy).Put("PriceWord", r.PriceWord).Put("PriceCode", r.PriceCode)
+                .Put("SellPrice", r.PriceWord).Put("SellPriceStatus", "verified");
             string statsSource = "UNPACKED/data/data/prm/itemdt_" + f.Letter + ".gp2!itemdt_" + f.Letter + "_en.nat";
             string statsRecord = "itemId=" + f.ItemId.ToString(Inv) + ";entryIndex=" + r.EntryIndex.ToString(Inv) + ";statsOffset=0x" + r.StatsOffset.ToString("x", Inv) + ";usedByWord=0x" + r.UsedByWord.ToString("x8", Inv);
             if (f.Category != "weapon" && f.Category != "shield")
@@ -995,6 +998,7 @@ public static partial class DqixSemanticIndexGenerator
                 .Put("Deftness", null).Put("Agility", null).Put("MagicalMight", null)
                 .Put("MagicalMending", null).Put("MaxHp", null).Put("MaxMp", null).Put("VocationsMask", null).Put("UsedByWordRaw", null)
                 .Put("Price", t.PriceCode == 0 ? null : (object)buy).Put("PriceWord", t.PriceWord).Put("PriceCode", t.PriceCode)
+                .Put("SellPrice", t.PriceWord).Put("SellPriceStatus", "verified")
                 .Put("PriceConfidence", t.PriceCode == 0 ? null : (object)"verified").Put("PriceStatus", t.PriceCode == 0 ? "unresolved" : "verified")
                 .Put("VocationCompatibility", null).Put("VocationCompatibilityStatus", "unresolved").Put("VocationCompatibilityConfidence", null).Put("VocationCompatibilityReason", "tool category has no equipment stats entry")
                 .Put("CharacterRestrictions", null).Put("CharacterRestrictionsStatus", "unresolved").Put("CharacterRestrictionsConfidence", null);

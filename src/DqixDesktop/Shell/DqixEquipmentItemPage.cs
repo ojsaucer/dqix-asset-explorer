@@ -1395,6 +1395,8 @@ namespace Dqix.Working
             }
             if (String.Equals(e.PriceConfidence, "verified", StringComparison.OrdinalIgnoreCase) && e.Price.HasValue)
                 text.AppendLine("Buy price [verified]: " + e.Price.Value.ToString(CultureInfo.InvariantCulture) + " (information only; not a sort or filter field)");
+            if (String.Equals(e.SellPriceStatus, "verified", StringComparison.OrdinalIgnoreCase) && e.SellPrice.HasValue)
+                text.AppendLine("Sell price [verified]: " + e.SellPrice.Value.ToString(CultureInfo.InvariantCulture) + " (ROM +0x06 word; information only; not a sort or filter field)");
             if (!String.IsNullOrEmpty(e.UsedByWordRaw)) text.AppendLine("Used by word (raw): " + e.UsedByWordRaw);
             if (isTool && String.IsNullOrEmpty(e.IconResourceId))
             {
@@ -1411,7 +1413,7 @@ namespace Dqix.Working
                 text.AppendLine("Gameplay properties: category tool; buy price is shown above only when verified; item-table record and related resources are listed below; equipment stats (attack, defense, weapon type, vocation compatibility) are not applicable.");
                 text.AppendLine("Export actions: use the existing Export selected button for selected metadata; open related resources (icon, item tables, gameplay record) in their existing viewers. No dedicated 3D model export applies.");
             }
-            text.AppendLine("Attack and Defense are not exposed for sorting or filtering. Buy price is shown only when verified; sell price is not in the index. Inferred metadata never drives a name, sort, filter or export label.");
+            text.AppendLine("Attack and Defense are not exposed for sorting or filtering. Buy and sell prices are shown only when verified; sell price is the ROM +0x06 word. Inferred metadata never drives a name, sort, filter or export label.");
             text.AppendLine();
             if (isTool)
             {

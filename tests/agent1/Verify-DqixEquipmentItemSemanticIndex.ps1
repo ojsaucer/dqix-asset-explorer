@@ -154,7 +154,7 @@ Assert ((@($key.Names | Where-Object { $_.Language -eq 'en' }))[0].Name -eq ([st
 
 # Gameplay values, weapon type and null-unknown convention.
 $copper = $byId['equipment:20004']
-Assert ($copper.Metadata.Category -eq 'weapon' -and $copper.Metadata.WeaponType -eq 'sword' -and $copper.Metadata.Attack -eq 7 -and $copper.Metadata.Price -eq 150) 'Copper Sword attack 7, price 150, sword'
+Assert ($copper.Metadata.Category -eq 'weapon' -and $copper.Metadata.WeaponType -eq 'sword' -and $copper.Metadata.Attack -eq 7 -and $copper.Metadata.Price -eq 150 -and $copper.Metadata.SellPrice -eq 15 -and $copper.Metadata.SellPriceStatus -eq 'verified') 'Copper Sword attack 7, buy 150, ROM sell 15, sword'
 Assert ($copper.Metadata.ModelAvailability -eq 'inferred' -and @($copper.Relationships | Where-Object { $_.Type -eq 'model' -and $_.Confidence -eq 'inferred' }).Count -eq 2) 'Copper Sword field and menu models inferred'
 $leather = $byId['equipment:13101']
 Assert ($leather.Metadata.Category -eq 'body' -and $leather.Metadata.Defense -eq 6 -and $leather.Metadata.Price -eq 180 -and $null -eq $leather.Metadata.WeaponType) 'Leather armour defence 6, price 180, WeaponType null'
@@ -163,12 +163,14 @@ Assert ($herb.Metadata.Category -eq 'tool' -and $herb.Metadata.Price -eq 8 -and 
 $rusty = $byId['equipment:20024']
 Assert ($null -eq $rusty.Metadata.Price -and [int]$rusty.Metadata.PriceCode -eq 0) 'Rusty Sword has no shop price (Price null, PriceCode 0)'
 $staff = $byId['equipment:20403']
-Assert ($staff.Metadata.Category -eq 'weapon' -and $staff.Metadata.WeaponType -eq 'wand' -and $staff.Metadata.Attack -eq 3 -and $staff.Metadata.Price -eq 120) 'weapon kind mapping: oak staff 20403 is wand (staffs), attack 3, price 120'
+Assert ($staff.Metadata.Category -eq 'weapon' -and $staff.Metadata.WeaponType -eq 'wand' -and $staff.Metadata.Attack -eq 3 -and $staff.Metadata.Price -eq 120 -and $staff.Metadata.SellPrice -eq 12 -and $staff.Metadata.SellPriceStatus -eq 'verified') 'weapon kind mapping: oak staff 20403 is wand (staffs), attack 3, buy 120, ROM sell 12'
+Assert ($byId['equipment:20500'].Metadata.SellPrice -eq 8) 'bamboo lance 20500 ROM sell 8'
+Assert ($byId['equipment:13005'].Metadata.SellPrice -eq 3) 'plain clothes 13005 ROM sell 3'
 Assert ($null -eq $rusty.Metadata.VocationCompatibility -and $rusty.Metadata.VocationCompatibilityStatus -eq 'unresolved' -and $rusty.Metadata.VocationCompatibilityConfidence -eq $null) 'Rusty Sword (weapon) VocationCompatibility null with unresolved status'
 Assert ($null -ne $rusty.Metadata.CharacterRestrictions -and $rusty.Metadata.CharacterRestrictions.Confidence -eq 'inferred' -and $rusty.Metadata.CharacterRestrictions.MaleAllowed -and $rusty.Metadata.CharacterRestrictions.FemaleAllowed -and $rusty.Metadata.CharacterRestrictions.Restriction -eq 'any') 'Rusty Sword CharacterRestrictions inferred both sexes'
 Assert ($rusty.Metadata.TechnicalFilename -eq 'p_w024.nsbmd' -and $rusty.Metadata.TechnicalFilenameConfidence -eq 'verified' -and $rusty.Metadata.TechnicalFilenameStatus -eq 'verified') 'Rusty Sword TechnicalFilename verified'
 Assert ($null -eq $rusty.Metadata.RenderingSupport -and $null -eq $rusty.Metadata.ExportSupport) 'RenderingSupport and ExportSupport null'
-Assert (-not $rusty.Metadata.ContainsKey('SellPrice')) 'SellPrice stays out of metadata'
+Assert ($rusty.Metadata.ContainsKey('SellPrice') -and [int]$rusty.Metadata.SellPrice -ge 0 -and $rusty.Metadata.SellPriceStatus -eq 'verified') 'Rusty Sword keeps the ROM +0x06 sell price word even with no shop buy price'
 
 # Section 6 metadata: vocation compatibility and character restrictions.
 $leatherVoc = $leather.Metadata.VocationCompatibility
@@ -204,7 +206,7 @@ foreach ($e in $eq) {
     Assert ($null -ne $m.TechnicalFilename -or $m.TechnicalFilenameStatus -eq 'unresolved') "TechnicalFilename present or explicit unresolved: $($e.EntityId)"
     if ($m.TechnicalFilenameStatus -eq 'verified') { $techVerified++ } elseif ($m.TechnicalFilenameStatus -eq 'inferred') { $techInferred++ } elseif ($m.TechnicalFilenameStatus -eq 'unresolved') { $techUnresolved++ } else { Assert $false "TechnicalFilenameStatus valid: $($e.EntityId)" }
     if ($null -ne $m.SharedModelGroup) { $sharedGroups++ }
-    Assert (-not $m.ContainsKey('SellPrice')) "SellPrice absent: $($e.EntityId)"
+    Assert ($m.ContainsKey('SellPrice') -and [int]$m.SellPrice -ge 0 -and $m.SellPriceStatus -eq 'verified') "SellPrice verified: $($e.EntityId)"
 }
 Assert ($vocInferred -eq 631 -and $vocUnresolved -eq 313) "vocation compatibility counts 631 inferred / 313 unresolved, got $vocInferred/$vocUnresolved"
 Assert ($charBoth -eq 823 -and $charMale -eq 40 -and $charFemale -eq 81 -and $charNeither -eq 0) "character restriction counts 823/40/81/0, got $charBoth/$charMale/$charFemale/$charNeither"
@@ -222,7 +224,7 @@ Assert ($s6.Fields.TechnicalFilename.verified -eq 5 -and $s6.Fields.TechnicalFil
 Assert ($s6.Fields.ModelAvailability.verified -eq 5 -and $s6.Fields.ModelAvailability.inferred -eq 887 -and $s6.Fields.ModelAvailability['no-dedicated-model'] -eq 52) 'manifest ModelAvailability counts 5/887/52'
 Assert ($s6.CharacterRestrictions.Both -eq 823 -and $s6.CharacterRestrictions.MaleOnly -eq 40 -and $s6.CharacterRestrictions.FemaleOnly -eq 81 -and $s6.CharacterRestrictions.Neither -eq 0 -and $s6.CharacterRestrictions.ProtagonistOnly -eq 8 -and $s6.CharacterRestrictions.SexLockNotLiftedByAccessory18048 -eq 20) 'manifest CharacterRestrictions breakdown'
 Assert ($s6.SharedModelGroups.EquipmentWithGroup -eq 305 -and $s6.SharedModelGroups.EquipmentWithoutGroup -eq 639) 'manifest SharedModelGroups 305/639'
-Assert ($s6.SellPrice.Included -eq $false -and $s6.SellPrice.Status -eq 'unresolved' -and $s6.SellPrice.WouldSettle.Length -gt 0) 'manifest records SellPrice unresolved and what would settle it'
+Assert ($s6.SellPrice.Included -eq $true -and $s6.SellPrice.Status -eq 'verified' -and $s6.SellPrice.Rule -like '*+0x06*' -and $s6.SellPrice.Proof.'20004_copper_sword' -eq 15 -and $s6.SellPrice.Proof.'20500_bamboo_lance' -eq 8 -and $s6.SellPrice.Proof.'20403_oak_staff' -eq 12 -and $s6.SellPrice.Proof.'13005_plain_clothes' -eq 3) 'manifest records verified ROM +0x06 SellPrice and proof rows'
 Assert ($s6.BeforeAfter.Before.EquipmentUnresolvedEntities -eq 246 -and $s6.BeforeAfter.Before.ItemUnresolvedEntities -eq 480 -and $s6.BeforeAfter.Before.TextureMaterialBindingParseFailures -eq 2) 'manifest before counts 246/480 and 2 texture failures'
 Assert ($s6.BeforeAfter.After.EquipmentUnresolvedEntities -eq 52 -and $s6.BeforeAfter.After.ItemUnresolvedEntities -eq 286 -and $s6.BeforeAfter.After.TextureMaterialBindingParseFailures -eq 0) 'manifest after counts 52/286 and 0 texture failures'
 Assert ($s6.BeforeAfter.After.VocationCompatibilityInferred -eq 631 -and $s6.BeforeAfter.After.CharacterRestrictionsInferred -eq 944 -and $s6.BeforeAfter.After.TechnicalFilenameVerified -eq 5) 'manifest after section 6 counts'
