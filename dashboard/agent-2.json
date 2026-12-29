@@ -1,0 +1,11 @@
+{
+  "kind": "dqix-agent",
+  "agent": 2,
+  "work": {
+    "title": "GPU rendering and performance engineering",
+    "status": "In progress",
+    "scope": "Phase A software-renderer baseline on real prepared-workspace assets (models and maps, all stages, percentiles, allocations, peak memory) and Phase B first slice: platform-independent rendering contract, zero-dependency OpenGL 3.3 offscreen backend, neutral scene format, offscreen PNG parity probe and repeatable benchmark.",
+    "next": "Wire the OpenGL backend into a real viewport; add GPU skeletal skinning and map scene upload; profile and fix material-animation evaluation (48 ms/frame) and per-frame allocations; reduce GPU readback allocations.",
+    "proof": "Branch work/agent2-gpu-rendering-2026-12-29, measured commit 3608fdba8367b3c7e2b0740305a98e790d3ac656 off b244752e51c4ced8ca4ec985c31119f732d3844b. docs/workbench/rendering-contract-2026-12-29.md, docs/workbench/rendering-baseline-2026-12-29.md, scripts/Measure-DqixRenderingBaseline.ps1, dashboard/performance.json. Offscreen GPU render verified on real textured models (equipment-model p_w024 pixel-identical to software, exactMatchFraction 1.0; simple-static 0.9999; animated-monster 0.9988; 277-371 FPS at 256x192). Evidence (ROM-derived, uncommitted): C:/Users/johnn/AppData/Local/Temp/agent2-gpu-20261229/final-run."
+  }
+}

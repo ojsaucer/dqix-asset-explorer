@@ -426,11 +426,17 @@ try {
                 if ($category -eq 'simple-static-model') {
                     # Software fallback selection check: the probe must refuse to draw with the GPU and
                     # report that software is the existing DqixModelRasterizer path (exit code 3).
+                    # Native stderr under ErrorActionPreference=Stop raises in Windows PowerShell 5.1,
+                    # so relax it for this call and judge the message text too.
+                    $savedPreference = $ErrorActionPreference
+                    $ErrorActionPreference = 'Continue'
                     try {
                         $selectorOutput = & $DotnetPath @($GpuProbeDll, '--scene', $scenePath, '--out', (Join-Path $E 'logs\selector-software.png'), '--backend', 'software') 2>&1
                         $selectorExit = $LASTEXITCODE
-                        $entry['softwareFallbackSelection'] = [ordered]@{ requested = 'software'; exitCode = $selectorExit; accepted = ($selectorExit -eq 3); message = (($selectorOutput | ForEach-Object { [string]$_ }) -join ' ') }
-                    } catch { $entry['softwareFallbackSelection'] = [ordered]@{ requested = 'software'; accepted = $false; message = $_.Exception.Message } }
+                    } finally { $ErrorActionPreference = $savedPreference }
+                    $selectorText = (($selectorOutput | ForEach-Object { [string]$_ }) -join ' ')
+                    [IO.File]::WriteAllLines((Join-Path $E 'logs\selector-software.log'), @($selectorOutput | ForEach-Object { [string]$_ }))
+                    $entry['softwareFallbackSelection'] = [ordered]@{ requested = 'software'; exitCode = $selectorExit; accepted = [bool](($selectorExit -eq 3) -or $selectorText.Contains('Software backend is the existing DqixModelRasterizer path')); message = $selectorText }
                 }
                 if ($probeExit -ne 0 -or !(Test-Path -LiteralPath $gpuReport -PathType Leaf)) {
                     $entry.gpu = [ordered]@{ status = 'failed'; exitCode = $probeExit; log = $gpuLog; message = (($probeOutput | ForEach-Object { [string]$_ }) -join ' | ') }

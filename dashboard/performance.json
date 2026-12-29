@@ -1,0 +1,1442 @@
+﻿{
+    "schemaVersion":  1,
+    "kind":  "dqix-performance",
+    "generatedAtUtc":  "2026-12-29T08:47:19.0358048Z",
+    "owner":  {
+                  "agent":  2,
+                  "role":  "GPU rendering and performance engineering"
+              },
+    "branch":  "work/agent2-gpu-rendering-2026-12-29",
+    "measuredCommit":  "3608fdba8367b3c7e2b0740305a98e790d3ac656",
+    "baselineCommit":  "b244752e51c4ced8ca4ec985c31119f732d3844b",
+    "measurement":  {
+                        "script":  "scripts/Measure-DqixRenderingBaseline.ps1",
+                        "gpuProbe":  "tools/DqixRenderBench (Dqix.Rendering + Dqix.Rendering.OpenGL)",
+                        "evidenceDirectory":  "C:/Users/johnn/AppData/Local/Temp/agent2-gpu-20261229/final-run",
+                        "evidenceContainsRomDerivedAssets":  true,
+                        "evidenceCommitted":  false,
+                        "startedAtUtc":  "2026-12-29T08:32:05.4160477Z",
+                        "finishedAtUtc":  "2026-12-29T08:36:31.5277143Z",
+                        "modelFrames":  120,
+                        "mapFrames":  30,
+                        "fpsDefinition":  "Headless render-loop rate = 1000 / mean(animation or geometry evaluation + software rasterization + bitmap copy). No window presentation, vsync or compositor.",
+                        "allocationDefinition":  "AppDomain MonitoringTotalAllocatedMemorySize delta around one frame iteration, including this script\u0027s loop overhead.",
+                        "gpuDefinition":  "OpenGL 3.3 offscreen backend through tools/DqixRenderBench, hidden WGL window + FBO; frame time is RenderFrame including GL finish and glReadPixels. Static pose only, no skeletal skinning in this slice.",
+                        "measurements":  "Averages and percentiles are over the configured frame count of a single run on this PC."
+                    },
+    "hardware":  {
+                     "referencePc":  true,
+                     "hostName":  "JAY",
+                     "os":  "Microsoft Windows NT 10.0.26300.0",
+                     "cpu":  "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz",
+                     "ramGb":  15.84,
+                     "gpuAdapters":  [
+                                         "Virtual Desktop Monitor",
+                                         "Intel(R) UHD Graphics 630",
+                                         "NVIDIA GeForce RTX 2060"
+                                     ],
+                     "gpuUsedForOffscreen":  "OpenGL 4.6.0 NVIDIA 591.59 | GLSL 4.60 NVIDIA | vendor NVIDIA Corporation | renderer NVIDIA GeForce RTX 2060/PCIe/SSE2",
+                     "displayResolutionNote":  "Reference display is 1920x1080; all measurements here are 256x192 offscreen (the DS preview aspect and the smallest render target), not 1920x1080 window rendering."
+                 },
+    "startup":  {
+                    "startupSeconds":  50.31,
+                    "cacheState":  "cold",
+                    "libraryItems":  16026,
+                    "indexSeconds":  82.01,
+                    "indexContexts":  8804,
+                    "peakWorkingSetMb":  579.9
+                },
+    "targets":  [
+                    {
+                        "operation":  "Static model navigation",
+                        "minimum":  "60 FPS",
+                        "preferred":  "120 FPS",
+                        "measured":  "Software headless render loop, 256x192: simple-static-model 394.36 FPS, equipment-model 2574.76 FPS. Offscreen OpenGL static pose: 371.04 FPS (simple-static-model), 277.09 FPS (equipment-model).",
+                        "verdict":  "Headless loop meets the minimum and preferred targets for the probed static models at 256x192. Interactive full-window navigation was NOT measured: the GPU backend is not yet wired into a viewport."
+                    },
+                    {
+                        "operation":  "Animated model playback",
+                        "minimum":  "60 FPS",
+                        "preferred":  "120 FPS",
+                        "measured":  "Software headless render loop, 256x192: animated-monster 281.13 FPS, complex-textured-model 124.11 FPS, material-animation-model 13.12 FPS. Real off-screen window playback (Measure-DqixPlayback.ps1): 52.18 FPS on data\\enemy\\z077a_i1.chr \u003e z077a_i1.nsbmd, clip 777_i (0.533 s), surface 877x195, 195 frames, interval median/p95/p99 16.732/34.214/52.619 ms.",
+                        "verdict":  "Software headless loop meets the minimum on the probed animated models; material-animation-model fails (animation evaluation dominates). GPU skeletal playback is NOT implemented in this slice."
+                    },
+                    {
+                        "operation":  "Ordinary map navigation",
+                        "minimum":  "60 FPS",
+                        "preferred":  "90 FPS",
+                        "measured":  "Software headless render loop, 256x192: ordinary-exterior-map (Z01M01) 50.27 FPS; small-interior-map (B01M05) 106.64 FPS.",
+                        "verdict":  "Below minimum for the ordinary exterior map at 256x192; GPU map rendering is NOT implemented in this slice."
+                    },
+                    {
+                        "operation":  "Complex map navigation",
+                        "minimum":  "30 FPS",
+                        "preferred":  "60 FPS",
+                        "measured":  "Software headless render loop, 256x192: large-complex-environment (D04M02) 12.7 FPS; F02 12.29 FPS.",
+                        "verdict":  "Below minimum at 256x192; GPU map rendering is NOT implemented in this slice."
+                    },
+                    {
+                        "operation":  "Cached model switching",
+                        "minimum":  "250 ms",
+                        "preferred":  "100 ms",
+                        "measured":  "Cached model load (DqixModelResources.Load after a cold load, workspace scratch cache): 6 of 8 models \u003c= 250 ms, 3 \u003c= 100 ms; range 69.52-6744.62 ms; slowest is material-animation-model (b018010) 6744.62 ms.",
+                        "verdict":  "Minimum met for 7 of 8 measured models; preferred met for 3. Material-animation-model misses both and even a cache hit takes seconds. Interactive switch including texture decode and presentation was not measured."
+                    },
+                    {
+                        "operation":  "Cached map switching",
+                        "minimum":  "2 s",
+                        "preferred":  "1 s",
+                        "measured":  "Not measured: no cached map session switch exists in this slice. Cold DqixAreaScenes.Load in the fresh scratch cache took 1763.31-21927.24 ms across the probed areas.",
+                        "verdict":  "Not measured."
+                    },
+                    {
+                        "operation":  "Camera response",
+                        "minimum":  "33 ms",
+                        "preferred":  "16.7 ms",
+                        "measured":  "Headless proxy (rasterization only, no decode or presentation, 256x192): models p50 0.3154-13.4314 ms (p99 up to 28.4925 ms); maps p50 6.8882-77.3267 ms (p95 112.2529 ms on D04M02, 100.4282 ms on F02).",
+                        "verdict":  "Model camera re-render proxy meets both targets; large maps exceed 33 ms at 256x192. Interactive camera response in a window was NOT measured."
+                    }
+                ],
+    "scenes":  {
+                   "models":  [
+                                  {
+                                      "category":  "simple-static-model",
+                                      "status":  "measured",
+                                      "scene":  {
+                                                    "resourceId":  "21f877d36cb7b2d553e607f4e7026886143b6d167cb69eeb348a704b219fa1f4",
+                                                    "source":  "data\\chara_sub\\box.chr \u003e box.nsbmd",
+                                                    "sourceSha256":  "e60905b19547b6bfa413a4ea9ddc7f18714ace3f9ac00ea92429494a4837ad79",
+                                                    "nativeSha256":  "e60905b19547b6bfa413a4ea9ddc7f18714ace3f9ac00ea92429494a4837ad79"
+                                                },
+                                      "resolution":  "256x192",
+                                      "commit":  "3608fdba8367b3c7e2b0740305a98e790d3ac656",
+                                      "pickBasis":  "Zero animation clips; smallest real model context",
+                                      "software":  {
+                                                       "parts":  1,
+                                                       "triangles":  10,
+                                                       "textures":  1,
+                                                       "clips":  {
+                                                                     "skeletal":  0,
+                                                                     "materialTracks":  0,
+                                                                     "patternClips":  0
+                                                                 },
+                                                       "modelDecodeLoadMsCold":  913.72,
+                                                       "cachedModelLoadMs":  70.86,
+                                                       "cachedLoadHit":  true,
+                                                       "textureDecodeMs":  41.05,
+                                                       "textureRgbaBytes":  266256,
+                                                       "sceneAssemblyMs":  93.438,
+                                                       "animationEvalMs":  {
+                                                                               "samples":  120,
+                                                                               "meanMs":  0.0273,
+                                                                               "p50Ms":  0.0252,
+                                                                               "p95Ms":  0.0457,
+                                                                               "p99Ms":  0.0596,
+                                                                               "maxMs":  0.1007
+                                                                           },
+                                                       "rasterizationMs":  {
+                                                                               "samples":  120,
+                                                                               "meanMs":  2.4021,
+                                                                               "p50Ms":  1.9397,
+                                                                               "p95Ms":  2.5902,
+                                                                               "p99Ms":  2.928,
+                                                                               "maxMs":  58.0149
+                                                                           },
+                                                       "bitmapConversionMs":  {
+                                                                                  "samples":  120,
+                                                                                  "meanMs":  0.1064,
+                                                                                  "p50Ms":  0.0569,
+                                                                                  "p95Ms":  0.089,
+                                                                                  "p99Ms":  0.1485,
+                                                                                  "maxMs":  5.5841
+                                                                              },
+                                                       "frameTotalMs":  {
+                                                                            "samples":  120,
+                                                                            "meanMs":  2.5357,
+                                                                            "p50Ms":  2.0181,
+                                                                            "p95Ms":  2.6623,
+                                                                            "p99Ms":  3.0347,
+                                                                            "maxMs":  63.6398
+                                                                        },
+                                                       "framePresentationMs":  null,
+                                                       "averageFpsHeadless":  394.36,
+                                                       "allocatedBytesPerFrame":  62953,
+                                                       "peakWorkingSetMb":  579.9,
+                                                       "visibleGeometry":  true,
+                                                       "turnedYawFallbackUsed":  false
+                                                   },
+                                      "gpuOffscreen":  {
+                                                           "backend":  "OpenGL 3.3 (offscreen WGL)",
+                                                           "device":  "OpenGL 4.6.0 NVIDIA 591.59 | GLSL 4.60 NVIDIA | vendor NVIDIA Corporation | renderer NVIDIA GeForce RTX 2060/PCIe/SSE2",
+                                                           "sceneExportMs":  64.21,
+                                                           "uploadMs":  5.014,
+                                                           "partsUploaded":  1,
+                                                           "materialsUploaded":  1,
+                                                           "texturesUploaded":  1,
+                                                           "verticesUploaded":  14,
+                                                           "trianglesUploaded":  10,
+                                                           "vertexBufferBytes":  672,
+                                                           "indexBufferBytes":  120,
+                                                           "textureBytes":  266256,
+                                                           "frames":  120,
+                                                           "frameMeanMs":  2.69,
+                                                           "frameP50Ms":  2.053,
+                                                           "frameP95Ms":  3.836,
+                                                           "frameP99Ms":  6.21,
+                                                           "averageFps":  371.04,
+                                                           "allocatedBytesPerFrame":  394503,
+                                                           "drawCallsPerFrame":  1,
+                                                           "partsDrawn":  1,
+                                                           "partsCulled":  0,
+                                                           "partsHidden":  0,
+                                                           "trianglesPerFrame":  10,
+                                                           "pngSha256":  "ff7072ab69290042557b3ea54d6689e0b3dffc225a3a28cd6547d7771dac72c2",
+                                                           "pixelParityVsSoftware":  {
+                                                                                         "differingPixels":  5,
+                                                                                         "exactMatchFraction":  0.9999,
+                                                                                         "meanAbsChannelDiff":  0.0021,
+                                                                                         "softwareBackgroundFraction":  0.7556,
+                                                                                         "gpuBackgroundFraction":  0.7556
+                                                                                     }
+                                                       },
+                                      "softwareFallbackSelectionCheck":  {
+                                                                             "requested":  "software",
+                                                                             "probeMessage":  "Software backend is the existing DqixModelRasterizer path; it is measured by scripts/Measure-DqixRenderingBaseline.ps1, not by this GPU probe.",
+                                                                             "probeExitCode":  3,
+                                                                             "note":  "tools/DqixRenderBench refuses the GPU draw for the software selection and names DqixModelRasterizer; the software path is the existing DqixModelRasterizer renderer measured in this file."
+                                                                         }
+                                  },
+                                  {
+                                      "category":  "complex-textured-model",
+                                      "status":  "measured",
+                                      "scene":  {
+                                                    "resourceId":  "c5ae12be34a2ab1d33c6be63aef4004f4a048d2c801aea20ce98cedc88d4c9ee",
+                                                    "source":  "data\\chara_sub\\e001.chr \u003e e001.nsbmd",
+                                                    "sourceSha256":  "b30f38a479bfce7f7fef475ef4dbe6c0eaf06b553ae3997e0beebe82ed07cc7a",
+                                                    "nativeSha256":  "b30f38a479bfce7f7fef475ef4dbe6c0eaf06b553ae3997e0beebe82ed07cc7a"
+                                                },
+                                      "resolution":  "256x192",
+                                      "commit":  "3608fdba8367b3c7e2b0740305a98e790d3ac656",
+                                      "pickBasis":  "Most triangles (596) among probed textured model candidates; 6 parts, 8 material tracks, 1 clip",
+                                      "software":  {
+                                                       "parts":  6,
+                                                       "triangles":  596,
+                                                       "textures":  6,
+                                                       "clips":  {
+                                                                     "skeletal":  1,
+                                                                     "materialTracks":  8,
+                                                                     "patternClips":  0
+                                                                 },
+                                                       "modelDecodeLoadMsCold":  749.45,
+                                                       "cachedModelLoadMs":  184.99,
+                                                       "cachedLoadHit":  true,
+                                                       "textureDecodeMs":  15.53,
+                                                       "textureRgbaBytes":  1555808,
+                                                       "sceneAssemblyMs":  26.335,
+                                                       "animationEvalMs":  {
+                                                                               "samples":  120,
+                                                                               "meanMs":  1.7976,
+                                                                               "p50Ms":  1.3283,
+                                                                               "p95Ms":  1.954,
+                                                                               "p99Ms":  2.5638,
+                                                                               "maxMs":  50.2562
+                                                                           },
+                                                       "rasterizationMs":  {
+                                                                               "samples":  120,
+                                                                               "meanMs":  6.216,
+                                                                               "p50Ms":  6.1893,
+                                                                               "p95Ms":  9.1502,
+                                                                               "p99Ms":  10.6951,
+                                                                               "maxMs":  11.5513
+                                                                           },
+                                                       "bitmapConversionMs":  {
+                                                                                  "samples":  120,
+                                                                                  "meanMs":  0.0439,
+                                                                                  "p50Ms":  0.0413,
+                                                                                  "p95Ms":  0.0638,
+                                                                                  "p99Ms":  0.0738,
+                                                                                  "maxMs":  0.1188
+                                                                              },
+                                                       "frameTotalMs":  {
+                                                                            "samples":  120,
+                                                                            "meanMs":  8.0575,
+                                                                            "p50Ms":  7.4784,
+                                                                            "p95Ms":  12.1293,
+                                                                            "p99Ms":  12.9915,
+                                                                            "maxMs":  57.1507
+                                                                        },
+                                                       "framePresentationMs":  null,
+                                                       "averageFpsHeadless":  124.11,
+                                                       "allocatedBytesPerFrame":  213122,
+                                                       "peakWorkingSetMb":  579.9,
+                                                       "visibleGeometry":  true,
+                                                       "turnedYawFallbackUsed":  false
+                                                   },
+                                      "gpuOffscreen":  {
+                                                           "backend":  "OpenGL 3.3 (offscreen WGL)",
+                                                           "device":  "OpenGL 4.6.0 NVIDIA 591.59 | GLSL 4.60 NVIDIA | vendor NVIDIA Corporation | renderer NVIDIA GeForce RTX 2060/PCIe/SSE2",
+                                                           "sceneExportMs":  16.91,
+                                                           "uploadMs":  6.4,
+                                                           "partsUploaded":  6,
+                                                           "materialsUploaded":  6,
+                                                           "texturesUploaded":  6,
+                                                           "verticesUploaded":  4524,
+                                                           "trianglesUploaded":  596,
+                                                           "vertexBufferBytes":  217152,
+                                                           "indexBufferBytes":  7152,
+                                                           "textureBytes":  1555808,
+                                                           "frames":  120,
+                                                           "frameMeanMs":  2.778,
+                                                           "frameP50Ms":  1.982,
+                                                           "frameP95Ms":  4.866,
+                                                           "frameP99Ms":  15.484,
+                                                           "averageFps":  359.49,
+                                                           "allocatedBytesPerFrame":  394775,
+                                                           "drawCallsPerFrame":  2,
+                                                           "partsDrawn":  2,
+                                                           "partsCulled":  0,
+                                                           "partsHidden":  4,
+                                                           "trianglesPerFrame":  360,
+                                                           "pngSha256":  "0e640309a6bb8ca92ead7b2626c27eaeb195a21851e6a74f8479be2db962524e",
+                                                           "pixelParityVsSoftware":  {
+                                                                                         "differingPixels":  7316,
+                                                                                         "exactMatchFraction":  0.85116,
+                                                                                         "meanAbsChannelDiff":  5.4501,
+                                                                                         "softwareBackgroundFraction":  0.8511,
+                                                                                         "gpuBackgroundFraction":  0.8537
+                                                                                     }
+                                                       }
+                                  },
+                                  {
+                                      "category":  "animated-monster",
+                                      "status":  "measured",
+                                      "scene":  {
+                                                    "resourceId":  "65444a8187b9999c1fbfaa2f34cdb7b3c3b8e37e579989ac21fa10221e0d085f",
+                                                    "source":  "data\\enemy\\z077a_e1.chr \u003e z077a_e1.nsbmd",
+                                                    "sourceSha256":  "e4a8d14041bd6497490cce55073e34be7465e6e06256272046faf5ac8e6ff801",
+                                                    "nativeSha256":  "e4a8d14041bd6497490cce55073e34be7465e6e06256272046faf5ac8e6ff801"
+                                                },
+                                      "resolution":  "256x192",
+                                      "commit":  "3608fdba8367b3c7e2b0740305a98e790d3ac656",
+                                      "pickBasis":  "Standalone enemy model with a skeletal clip and colour tracks",
+                                      "software":  {
+                                                       "parts":  10,
+                                                       "triangles":  78,
+                                                       "textures":  10,
+                                                       "clips":  {
+                                                                     "skeletal":  1,
+                                                                     "materialTracks":  4,
+                                                                     "patternClips":  0
+                                                                 },
+                                                       "modelDecodeLoadMsCold":  615.11,
+                                                       "cachedModelLoadMs":  281.75,
+                                                       "cachedLoadHit":  true,
+                                                       "textureDecodeMs":  29.3,
+                                                       "textureRgbaBytes":  22944,
+                                                       "sceneAssemblyMs":  3.929,
+                                                       "animationEvalMs":  {
+                                                                               "samples":  120,
+                                                                               "meanMs":  2.0655,
+                                                                               "p50Ms":  2.0135,
+                                                                               "p95Ms":  2.6171,
+                                                                               "p99Ms":  3.1226,
+                                                                               "maxMs":  9.4084
+                                                                           },
+                                                       "rasterizationMs":  {
+                                                                               "samples":  120,
+                                                                               "meanMs":  1.4424,
+                                                                               "p50Ms":  1.4461,
+                                                                               "p95Ms":  2.1069,
+                                                                               "p99Ms":  2.8386,
+                                                                               "maxMs":  3.1404
+                                                                           },
+                                                       "bitmapConversionMs":  {
+                                                                                  "samples":  120,
+                                                                                  "meanMs":  0.0491,
+                                                                                  "p50Ms":  0.0481,
+                                                                                  "p95Ms":  0.0657,
+                                                                                  "p99Ms":  0.088,
+                                                                                  "maxMs":  0.1376
+                                                                              },
+                                                       "frameTotalMs":  {
+                                                                            "samples":  120,
+                                                                            "meanMs":  3.557,
+                                                                            "p50Ms":  3.5179,
+                                                                            "p95Ms":  5.0034,
+                                                                            "p99Ms":  5.4005,
+                                                                            "maxMs":  11.2387
+                                                                        },
+                                                       "framePresentationMs":  null,
+                                                       "averageFpsHeadless":  281.13,
+                                                       "allocatedBytesPerFrame":  107433,
+                                                       "peakWorkingSetMb":  579.9,
+                                                       "visibleGeometry":  true,
+                                                       "turnedYawFallbackUsed":  false
+                                                   },
+                                      "gpuOffscreen":  {
+                                                           "backend":  "OpenGL 3.3 (offscreen WGL)",
+                                                           "device":  "OpenGL 4.6.0 NVIDIA 591.59 | GLSL 4.60 NVIDIA | vendor NVIDIA Corporation | renderer NVIDIA GeForce RTX 2060/PCIe/SSE2",
+                                                           "sceneExportMs":  6.91,
+                                                           "uploadMs":  3.091,
+                                                           "partsUploaded":  10,
+                                                           "materialsUploaded":  10,
+                                                           "texturesUploaded":  10,
+                                                           "verticesUploaded":  1240,
+                                                           "trianglesUploaded":  78,
+                                                           "vertexBufferBytes":  59520,
+                                                           "indexBufferBytes":  936,
+                                                           "textureBytes":  22944,
+                                                           "frames":  120,
+                                                           "frameMeanMs":  2.727,
+                                                           "frameP50Ms":  2.482,
+                                                           "frameP95Ms":  3.82,
+                                                           "frameP99Ms":  5.854,
+                                                           "averageFps":  365.83,
+                                                           "allocatedBytesPerFrame":  394503,
+                                                           "drawCallsPerFrame":  1,
+                                                           "partsDrawn":  1,
+                                                           "partsCulled":  0,
+                                                           "partsHidden":  9,
+                                                           "trianglesPerFrame":  6,
+                                                           "pngSha256":  "f21df3288dc2f0aa52ba9d6a9559a8db5282e67922b9cd9ed28a73c517267b82",
+                                                           "pixelParityVsSoftware":  {
+                                                                                         "differingPixels":  58,
+                                                                                         "exactMatchFraction":  0.99882,
+                                                                                         "meanAbsChannelDiff":  0.0346,
+                                                                                         "softwareBackgroundFraction":  0.9996,
+                                                                                         "gpuBackgroundFraction":  0.9992
+                                                                                     }
+                                                       }
+                                  },
+                                  {
+                                      "category":  "equipment-model",
+                                      "status":  "measured",
+                                      "scene":  {
+                                                    "resourceId":  "3fbc09cd67720b3af5bd8f1e7f93204ad7bc82b5751d0cb032350efec294b885",
+                                                    "source":  "data\\pack_lv5\\chara_pc.gp2 \u003e p_w024.nsbmd",
+                                                    "sourceSha256":  "d7877cb0d42dc721811a42718963b97be2c0fce0e8425cd0f443f25ba6f44e6c",
+                                                    "nativeSha256":  "d7877cb0d42dc721811a42718963b97be2c0fce0e8425cd0f443f25ba6f44e6c"
+                                                },
+                                      "resolution":  "256x192",
+                                      "commit":  "3608fdba8367b3c7e2b0740305a98e790d3ac656",
+                                      "pickBasis":  "Proven player equipment model (Rusty Sword, chara_pc.gp2)",
+                                      "software":  {
+                                                       "parts":  1,
+                                                       "triangles":  32,
+                                                       "textures":  1,
+                                                       "clips":  {
+                                                                     "skeletal":  0,
+                                                                     "materialTracks":  0,
+                                                                     "patternClips":  0
+                                                                 },
+                                                       "modelDecodeLoadMsCold":  249.17,
+                                                       "cachedModelLoadMs":  70.47,
+                                                       "cachedLoadHit":  true,
+                                                       "textureDecodeMs":  2.97,
+                                                       "textureRgbaBytes":  4624,
+                                                       "sceneAssemblyMs":  0.182,
+                                                       "animationEvalMs":  {
+                                                                               "samples":  120,
+                                                                               "meanMs":  0.0093,
+                                                                               "p50Ms":  0.0072,
+                                                                               "p95Ms":  0.0177,
+                                                                               "p99Ms":  0.0247,
+                                                                               "maxMs":  0.0712
+                                                                           },
+                                                       "rasterizationMs":  {
+                                                                               "samples":  120,
+                                                                               "meanMs":  0.3572,
+                                                                               "p50Ms":  0.3154,
+                                                                               "p95Ms":  0.4872,
+                                                                               "p99Ms":  0.5596,
+                                                                               "maxMs":  2.491
+                                                                           },
+                                                       "bitmapConversionMs":  {
+                                                                                  "samples":  120,
+                                                                                  "meanMs":  0.0218,
+                                                                                  "p50Ms":  0.019,
+                                                                                  "p95Ms":  0.0328,
+                                                                                  "p99Ms":  0.0402,
+                                                                                  "maxMs":  0.0816
+                                                                              },
+                                                       "frameTotalMs":  {
+                                                                            "samples":  120,
+                                                                            "meanMs":  0.3884,
+                                                                            "p50Ms":  0.3428,
+                                                                            "p95Ms":  0.5327,
+                                                                            "p99Ms":  0.6126,
+                                                                            "maxMs":  2.5257
+                                                                        },
+                                                       "framePresentationMs":  null,
+                                                       "averageFpsHeadless":  2574.76,
+                                                       "allocatedBytesPerFrame":  20949,
+                                                       "peakWorkingSetMb":  579.9,
+                                                       "visibleGeometry":  true,
+                                                       "turnedYawFallbackUsed":  false
+                                                   },
+                                      "gpuOffscreen":  {
+                                                           "backend":  "OpenGL 3.3 (offscreen WGL)",
+                                                           "device":  "OpenGL 4.6.0 NVIDIA 591.59 | GLSL 4.60 NVIDIA | vendor NVIDIA Corporation | renderer NVIDIA GeForce RTX 2060/PCIe/SSE2",
+                                                           "sceneExportMs":  1.71,
+                                                           "uploadMs":  6.865,
+                                                           "partsUploaded":  1,
+                                                           "materialsUploaded":  1,
+                                                           "texturesUploaded":  1,
+                                                           "verticesUploaded":  48,
+                                                           "trianglesUploaded":  32,
+                                                           "vertexBufferBytes":  2304,
+                                                           "indexBufferBytes":  384,
+                                                           "textureBytes":  4624,
+                                                           "frames":  120,
+                                                           "frameMeanMs":  3.603,
+                                                           "frameP50Ms":  3.133,
+                                                           "frameP95Ms":  5.417,
+                                                           "frameP99Ms":  6.957,
+                                                           "averageFps":  277.09,
+                                                           "allocatedBytesPerFrame":  394503,
+                                                           "drawCallsPerFrame":  1,
+                                                           "partsDrawn":  1,
+                                                           "partsCulled":  0,
+                                                           "partsHidden":  0,
+                                                           "trianglesPerFrame":  32,
+                                                           "pngSha256":  "efed82abc699aea361e20f4813730a57090823de2a3238704e08d63306795496",
+                                                           "pixelParityVsSoftware":  {
+                                                                                         "differingPixels":  0,
+                                                                                         "exactMatchFraction":  1,
+                                                                                         "meanAbsChannelDiff":  0,
+                                                                                         "softwareBackgroundFraction":  0.9922,
+                                                                                         "gpuBackgroundFraction":  0.9922
+                                                                                     }
+                                                       }
+                                  },
+                                  {
+                                      "category":  "material-animation-model",
+                                      "status":  "measured",
+                                      "scene":  {
+                                                    "resourceId":  "2ca6ef2777c69568689bdeab3836c38ce543f398cebc7203498dc2173586d708",
+                                                    "source":  "data\\effect\\b018010.chr \u003e b018010.nsbmd",
+                                                    "sourceSha256":  "8bae4798a71bc4f274373e1d30658b379b3dbcdfb8d8bed8abb9b0ba85c6f714",
+                                                    "nativeSha256":  "8bae4798a71bc4f274373e1d30658b379b3dbcdfb8d8bed8abb9b0ba85c6f714"
+                                                },
+                                      "resolution":  "256x192",
+                                      "commit":  "3608fdba8367b3c7e2b0740305a98e790d3ac656",
+                                      "pickBasis":  "Effect model with 18 BTA0 material tracks and a pattern (BTP0) clip",
+                                      "software":  {
+                                                       "parts":  16,
+                                                       "triangles":  76,
+                                                       "textures":  16,
+                                                       "clips":  {
+                                                                     "skeletal":  1,
+                                                                     "materialTracks":  18,
+                                                                     "patternClips":  1
+                                                                 },
+                                                       "modelDecodeLoadMsCold":  4422.6,
+                                                       "cachedModelLoadMs":  6744.62,
+                                                       "cachedLoadHit":  true,
+                                                       "textureDecodeMs":  44.86,
+                                                       "textureRgbaBytes":  66048,
+                                                       "sceneAssemblyMs":  55.408,
+                                                       "animationEvalMs":  {
+                                                                               "samples":  120,
+                                                                               "meanMs":  70.0953,
+                                                                               "p50Ms":  48.1648,
+                                                                               "p95Ms":  166.5721,
+                                                                               "p99Ms":  249.5751,
+                                                                               "maxMs":  701.4184
+                                                                           },
+                                                       "rasterizationMs":  {
+                                                                               "samples":  120,
+                                                                               "meanMs":  6.0654,
+                                                                               "p50Ms":  4.5877,
+                                                                               "p95Ms":  14.2089,
+                                                                               "p99Ms":  22.3765,
+                                                                               "maxMs":  36.0953
+                                                                           },
+                                                       "bitmapConversionMs":  {
+                                                                                  "samples":  120,
+                                                                                  "meanMs":  0.0736,
+                                                                                  "p50Ms":  0.0575,
+                                                                                  "p95Ms":  0.1405,
+                                                                                  "p99Ms":  0.2017,
+                                                                                  "maxMs":  0.9296
+                                                                              },
+                                                       "frameTotalMs":  {
+                                                                            "samples":  120,
+                                                                            "meanMs":  76.2343,
+                                                                            "p50Ms":  53.3738,
+                                                                            "p95Ms":  202.7578,
+                                                                            "p99Ms":  255.2886,
+                                                                            "maxMs":  732.2755
+                                                                        },
+                                                       "framePresentationMs":  null,
+                                                       "averageFpsHeadless":  13.12,
+                                                       "allocatedBytesPerFrame":  396465,
+                                                       "peakWorkingSetMb":  579.9,
+                                                       "visibleGeometry":  true,
+                                                       "turnedYawFallbackUsed":  false
+                                                   },
+                                      "gpuOffscreen":  {
+                                                           "backend":  "OpenGL 3.3 (offscreen WGL)",
+                                                           "device":  "OpenGL 4.6.0 NVIDIA 591.59 | GLSL 4.60 NVIDIA | vendor NVIDIA Corporation | renderer NVIDIA GeForce RTX 2060/PCIe/SSE2",
+                                                           "sceneExportMs":  18.03,
+                                                           "uploadMs":  5.662,
+                                                           "partsUploaded":  16,
+                                                           "materialsUploaded":  16,
+                                                           "texturesUploaded":  2,
+                                                           "verticesUploaded":  2432,
+                                                           "trianglesUploaded":  76,
+                                                           "vertexBufferBytes":  116736,
+                                                           "indexBufferBytes":  912,
+                                                           "textureBytes":  17952,
+                                                           "frames":  120,
+                                                           "frameMeanMs":  5.513,
+                                                           "frameP50Ms":  3.776,
+                                                           "frameP95Ms":  12.126,
+                                                           "frameP99Ms":  16.154,
+                                                           "averageFps":  179.33,
+                                                           "allocatedBytesPerFrame":  394743,
+                                                           "drawCallsPerFrame":  14,
+                                                           "partsDrawn":  14,
+                                                           "partsCulled":  0,
+                                                           "partsHidden":  2,
+                                                           "trianglesPerFrame":  28,
+                                                           "pngSha256":  "d15763507b5f093f1950d3fad4a6dfadb7299a62afb24ba98cdd54dca48054dc",
+                                                           "pixelParityVsSoftware":  {
+                                                                                         "differingPixels":  426,
+                                                                                         "exactMatchFraction":  0.99133,
+                                                                                         "meanAbsChannelDiff":  1.1795,
+                                                                                         "softwareBackgroundFraction":  0.9947,
+                                                                                         "gpuBackgroundFraction":  0.9966
+                                                                                     }
+                                                       }
+                                  },
+                                  {
+                                      "category":  "known-problematic-edge-on-plane",
+                                      "status":  "measured",
+                                      "scene":  {
+                                                    "resourceId":  "0e293726190e47976005e6257000899a611b156408af552e0c1aadc2422ccc1e",
+                                                    "source":  "data\\map\\M09.amdj \u003e M09M00DD.nsbmd \u003e decoded.nsbmd",
+                                                    "sourceSha256":  "A138706B3F4F537CAB54C7D338491092449D9176660ADB02342AF0D01B1F1787",
+                                                    "nativeSha256":  "A138706B3F4F537CAB54C7D338491092449D9176660ADB02342AF0D01B1F1787"
+                                                },
+                                      "resolution":  "256x192",
+                                      "commit":  "3608fdba8367b3c7e2b0740305a98e790d3ac656",
+                                      "pickBasis":  "Model index ordinal 4790; matches the edge-on door plane described in DqixModelRaster.cs (turned-yaw fallback is verified at run time)",
+                                      "software":  {
+                                                       "parts":  1,
+                                                       "triangles":  2,
+                                                       "textures":  1,
+                                                       "clips":  {
+                                                                     "skeletal":  0,
+                                                                     "materialTracks":  0,
+                                                                     "patternClips":  0
+                                                                 },
+                                                       "modelDecodeLoadMsCold":  7904.61,
+                                                       "cachedModelLoadMs":  69.52,
+                                                       "cachedLoadHit":  true,
+                                                       "textureDecodeMs":  3.11,
+                                                       "textureRgbaBytes":  17424,
+                                                       "sceneAssemblyMs":  0.15,
+                                                       "animationEvalMs":  {
+                                                                               "samples":  120,
+                                                                               "meanMs":  0.022,
+                                                                               "p50Ms":  0.02,
+                                                                               "p95Ms":  0.0291,
+                                                                               "p99Ms":  0.0525,
+                                                                               "maxMs":  0.2103
+                                                                           },
+                                                       "rasterizationMs":  {
+                                                                               "samples":  120,
+                                                                               "meanMs":  2.4978,
+                                                                               "p50Ms":  2.3669,
+                                                                               "p95Ms":  3.153,
+                                                                               "p99Ms":  4.5123,
+                                                                               "maxMs":  16.2084
+                                                                           },
+                                                       "bitmapConversionMs":  {
+                                                                                  "samples":  120,
+                                                                                  "meanMs":  0.0419,
+                                                                                  "p50Ms":  0.0404,
+                                                                                  "p95Ms":  0.0581,
+                                                                                  "p99Ms":  0.0671,
+                                                                                  "maxMs":  0.1391
+                                                                              },
+                                                       "frameTotalMs":  {
+                                                                            "samples":  120,
+                                                                            "meanMs":  2.5617,
+                                                                            "p50Ms":  2.4244,
+                                                                            "p95Ms":  3.2397,
+                                                                            "p99Ms":  4.5819,
+                                                                            "maxMs":  16.2878
+                                                                        },
+                                                       "framePresentationMs":  null,
+                                                       "averageFpsHeadless":  390.37,
+                                                       "allocatedBytesPerFrame":  95164,
+                                                       "peakWorkingSetMb":  579.9,
+                                                       "visibleGeometry":  true,
+                                                       "turnedYawFallbackUsed":  true
+                                                   },
+                                      "gpuOffscreen":  {
+                                                           "backend":  "OpenGL 3.3 (offscreen WGL)",
+                                                           "device":  "OpenGL 4.6.0 NVIDIA 591.59 | GLSL 4.60 NVIDIA | vendor NVIDIA Corporation | renderer NVIDIA GeForce RTX 2060/PCIe/SSE2",
+                                                           "sceneExportMs":  1.81,
+                                                           "uploadMs":  9.682,
+                                                           "partsUploaded":  1,
+                                                           "materialsUploaded":  1,
+                                                           "texturesUploaded":  1,
+                                                           "verticesUploaded":  4,
+                                                           "trianglesUploaded":  2,
+                                                           "vertexBufferBytes":  192,
+                                                           "indexBufferBytes":  24,
+                                                           "textureBytes":  17424,
+                                                           "frames":  120,
+                                                           "frameMeanMs":  5.538,
+                                                           "frameP50Ms":  3.475,
+                                                           "frameP95Ms":  14.634,
+                                                           "frameP99Ms":  22.215,
+                                                           "averageFps":  180.3,
+                                                           "allocatedBytesPerFrame":  394502,
+                                                           "drawCallsPerFrame":  1,
+                                                           "partsDrawn":  1,
+                                                           "partsCulled":  0,
+                                                           "partsHidden":  0,
+                                                           "trianglesPerFrame":  2,
+                                                           "pngSha256":  "79466be45578ad22d93f60f87f428b9a9057bd86ca3c91c69ac45cf676e466d9",
+                                                           "pixelParityVsSoftware":  {
+                                                                                         "differingPixels":  5303,
+                                                                                         "exactMatchFraction":  0.89211,
+                                                                                         "meanAbsChannelDiff":  11.6201,
+                                                                                         "softwareBackgroundFraction":  0.8921,
+                                                                                         "gpuBackgroundFraction":  1
+                                                                                     }
+                                                       }
+                                  },
+                                  {
+                                      "category":  "known-problematic-collapsed-rest",
+                                      "status":  "measured",
+                                      "scene":  {
+                                                    "resourceId":  "3a54ab3739b450b166b9b74473eaae39f02fd6fb19e20e3680b0bc0a215f7af0",
+                                                    "source":  "data\\effect\\ev145000000.chr \u003e ev145000000.nsbmd",
+                                                    "sourceSha256":  "be3ee591879242b34226950b54ad9f5695b413e88ee0d5ccd6fb6cf127b9cb44",
+                                                    "nativeSha256":  "be3ee591879242b34226950b54ad9f5695b413e88ee0d5ccd6fb6cf127b9cb44"
+                                                },
+                                      "resolution":  "256x192",
+                                      "commit":  "3608fdba8367b3c7e2b0740305a98e790d3ac656",
+                                      "pickBasis":  "Model index ordinal 1237; candidate for the collapsed-rest-triangle case described in DqixModelRaster.cs",
+                                      "software":  {
+                                                       "parts":  2,
+                                                       "triangles":  8,
+                                                       "textures":  2,
+                                                       "clips":  {
+                                                                     "skeletal":  1,
+                                                                     "materialTracks":  2,
+                                                                     "patternClips":  0
+                                                                 },
+                                                       "modelDecodeLoadMsCold":  441.04,
+                                                       "cachedModelLoadMs":  113.49,
+                                                       "cachedLoadHit":  true,
+                                                       "textureDecodeMs":  6.83,
+                                                       "textureRgbaBytes":  9248,
+                                                       "sceneAssemblyMs":  0.648,
+                                                       "animationEvalMs":  {
+                                                                               "samples":  120,
+                                                                               "meanMs":  0.6567,
+                                                                               "p50Ms":  0.5784,
+                                                                               "p95Ms":  1.0131,
+                                                                               "p99Ms":  1.5812,
+                                                                               "maxMs":  3.3421
+                                                                           },
+                                                       "rasterizationMs":  {
+                                                                               "samples":  120,
+                                                                               "meanMs":  12.0651,
+                                                                               "p50Ms":  13.4314,
+                                                                               "p95Ms":  19.3843,
+                                                                               "p99Ms":  21.3998,
+                                                                               "maxMs":  27.5778
+                                                                           },
+                                                       "bitmapConversionMs":  {
+                                                                                  "samples":  120,
+                                                                                  "meanMs":  0.0606,
+                                                                                  "p50Ms":  0.0557,
+                                                                                  "p95Ms":  0.0952,
+                                                                                  "p99Ms":  0.1098,
+                                                                                  "maxMs":  0.2507
+                                                                              },
+                                                       "frameTotalMs":  {
+                                                                            "samples":  120,
+                                                                            "meanMs":  12.7825,
+                                                                            "p50Ms":  14.0446,
+                                                                            "p95Ms":  21.0517,
+                                                                            "p99Ms":  21.966,
+                                                                            "maxMs":  29.1718
+                                                                        },
+                                                       "framePresentationMs":  null,
+                                                       "averageFpsHeadless":  78.23,
+                                                       "allocatedBytesPerFrame":  87704,
+                                                       "peakWorkingSetMb":  579.9,
+                                                       "visibleGeometry":  true,
+                                                       "turnedYawFallbackUsed":  false
+                                                   },
+                                      "gpuOffscreen":  {
+                                                           "backend":  "OpenGL 3.3 (offscreen WGL)",
+                                                           "device":  "OpenGL 4.6.0 NVIDIA 591.59 | GLSL 4.60 NVIDIA | vendor NVIDIA Corporation | renderer NVIDIA GeForce RTX 2060/PCIe/SSE2",
+                                                           "sceneExportMs":  2.25,
+                                                           "uploadMs":  7.33,
+                                                           "partsUploaded":  2,
+                                                           "materialsUploaded":  2,
+                                                           "texturesUploaded":  2,
+                                                           "verticesUploaded":  32,
+                                                           "trianglesUploaded":  8,
+                                                           "vertexBufferBytes":  1536,
+                                                           "indexBufferBytes":  96,
+                                                           "textureBytes":  9248,
+                                                           "frames":  120,
+                                                           "frameMeanMs":  4.861,
+                                                           "frameP50Ms":  2.83,
+                                                           "frameP95Ms":  10.508,
+                                                           "frameP99Ms":  29.964,
+                                                           "averageFps":  205.48,
+                                                           "allocatedBytesPerFrame":  394503,
+                                                           "drawCallsPerFrame":  2,
+                                                           "partsDrawn":  2,
+                                                           "partsCulled":  0,
+                                                           "partsHidden":  0,
+                                                           "trianglesPerFrame":  8,
+                                                           "pngSha256":  "79466be45578ad22d93f60f87f428b9a9057bd86ca3c91c69ac45cf676e466d9",
+                                                           "pixelParityVsSoftware":  {
+                                                                                         "differingPixels":  42298,
+                                                                                         "exactMatchFraction":  0.13944,
+                                                                                         "meanAbsChannelDiff":  64.5735,
+                                                                                         "softwareBackgroundFraction":  0.1394,
+                                                                                         "gpuBackgroundFraction":  1
+                                                                                     }
+                                                       }
+                                  },
+                                  {
+                                      "category":  "known-problematic-sparse-subpixel",
+                                      "status":  "measured",
+                                      "scene":  {
+                                                    "resourceId":  "723b84349f508e473ed0c8b0ddd4a48809fb3054bed01a38bd78d2b2d80f3594",
+                                                    "source":  "data\\map\\E01M06.amdj \u003e E01M0602.nsbmd \u003e decoded.nsbmd",
+                                                    "sourceSha256":  "EEEAA3FE584012467F0C15DA564922AC1A332DE0DBB725372123ED66ED900BD2",
+                                                    "nativeSha256":  "EEEAA3FE584012467F0C15DA564922AC1A332DE0DBB725372123ED66ED900BD2"
+                                                },
+                                      "resolution":  "256x192",
+                                      "commit":  "3608fdba8367b3c7e2b0740305a98e790d3ac656",
+                                      "pickBasis":  "Model index ordinal 3598; candidate for the sparse sub-pixel case described in DqixModelRaster.cs",
+                                      "software":  {
+                                                       "parts":  4,
+                                                       "triangles":  32,
+                                                       "textures":  4,
+                                                       "clips":  {
+                                                                     "skeletal":  0,
+                                                                     "materialTracks":  0,
+                                                                     "patternClips":  0
+                                                                 },
+                                                       "modelDecodeLoadMsCold":  584.54,
+                                                       "cachedModelLoadMs":  161.2,
+                                                       "cachedLoadHit":  true,
+                                                       "textureDecodeMs":  17.65,
+                                                       "textureRgbaBytes":  18496,
+                                                       "sceneAssemblyMs":  0.437,
+                                                       "animationEvalMs":  {
+                                                                               "samples":  120,
+                                                                               "meanMs":  0.0314,
+                                                                               "p50Ms":  0.0232,
+                                                                               "p95Ms":  0.0813,
+                                                                               "p99Ms":  0.1137,
+                                                                               "maxMs":  0.2359
+                                                                           },
+                                                       "rasterizationMs":  {
+                                                                               "samples":  120,
+                                                                               "meanMs":  9.4409,
+                                                                               "p50Ms":  7.2172,
+                                                                               "p95Ms":  21.9139,
+                                                                               "p99Ms":  28.4925,
+                                                                               "maxMs":  39.8787
+                                                                           },
+                                                       "bitmapConversionMs":  {
+                                                                                  "samples":  120,
+                                                                                  "meanMs":  0.0701,
+                                                                                  "p50Ms":  0.0549,
+                                                                                  "p95Ms":  0.1432,
+                                                                                  "p99Ms":  0.2805,
+                                                                                  "maxMs":  0.4044
+                                                                              },
+                                                       "frameTotalMs":  {
+                                                                            "samples":  120,
+                                                                            "meanMs":  9.5424,
+                                                                            "p50Ms":  7.307,
+                                                                            "p95Ms":  21.988,
+                                                                            "p99Ms":  28.5727,
+                                                                            "maxMs":  40.0049
+                                                                        },
+                                                       "framePresentationMs":  null,
+                                                       "averageFpsHeadless":  104.8,
+                                                       "allocatedBytesPerFrame":  300298,
+                                                       "peakWorkingSetMb":  579.9,
+                                                       "visibleGeometry":  false,
+                                                       "turnedYawFallbackUsed":  false
+                                                   },
+                                      "gpuOffscreen":  {
+                                                           "backend":  "OpenGL 3.3 (offscreen WGL)",
+                                                           "device":  "OpenGL 4.6.0 NVIDIA 591.59 | GLSL 4.60 NVIDIA | vendor NVIDIA Corporation | renderer NVIDIA GeForce RTX 2060/PCIe/SSE2",
+                                                           "sceneExportMs":  3.75,
+                                                           "uploadMs":  3.345,
+                                                           "partsUploaded":  4,
+                                                           "materialsUploaded":  4,
+                                                           "texturesUploaded":  4,
+                                                           "verticesUploaded":  256,
+                                                           "trianglesUploaded":  32,
+                                                           "vertexBufferBytes":  12288,
+                                                           "indexBufferBytes":  384,
+                                                           "textureBytes":  18496,
+                                                           "frames":  120,
+                                                           "frameMeanMs":  3.706,
+                                                           "frameP50Ms":  2.877,
+                                                           "frameP95Ms":  6.315,
+                                                           "frameP99Ms":  9.368,
+                                                           "averageFps":  269.49,
+                                                           "allocatedBytesPerFrame":  394639,
+                                                           "drawCallsPerFrame":  1,
+                                                           "partsDrawn":  1,
+                                                           "partsCulled":  0,
+                                                           "partsHidden":  3,
+                                                           "trianglesPerFrame":  8,
+                                                           "pngSha256":  "79466be45578ad22d93f60f87f428b9a9057bd86ca3c91c69ac45cf676e466d9",
+                                                           "pixelParityVsSoftware":  {
+                                                                                         "differingPixels":  0,
+                                                                                         "exactMatchFraction":  1,
+                                                                                         "meanAbsChannelDiff":  0,
+                                                                                         "softwareBackgroundFraction":  1,
+                                                                                         "gpuBackgroundFraction":  1
+                                                                                     }
+                                                       }
+                                  },
+                                  {
+                                      "category":  "known-problematic-no-standalone-geometry",
+                                      "status":  "expected-refusal",
+                                      "scene":  {
+                                                    "resourceId":  "1e87985ad91aae67501691878c5cba73603992d24e8e5fe4202c66a81300a17c",
+                                                    "source":  "data\\enemy\\b022a_c.chr \u003e b022a_c.nsbmd",
+                                                    "sourceSha256":  "F607AB959ACA389D950EBD2D70DA0D8976C3F2FB065F59A48A76042E6EF1F842",
+                                                    "nativeSha256":  "F607AB959ACA389D950EBD2D70DA0D8976C3F2FB065F59A48A76042E6EF1F842"
+                                                },
+                                      "resolution":  "256x192",
+                                      "commit":  "3608fdba8367b3c7e2b0740305a98e790d3ac656",
+                                      "pickBasis":  "Enemy model whose load is refused with Empty geometry; expected refusal case, not a render",
+                                      "refusalMessage":  "Exception calling \"Load\" with \"4\" argument(s): \"Empty geometry: the converter exported no mesh. This resource has no standalone 3D surface to display.\""
+                                  }
+                              ],
+                   "maps":  [
+                                {
+                                    "category":  "small-interior-map",
+                                    "status":  "measured",
+                                    "area":  "B01M05",
+                                    "scene":  {
+                                                  "resourceId":  "B01M05",
+                                                  "source":  "area B01M05"
+                                              },
+                                    "resolution":  "256x192",
+                                    "commit":  "3608fdba8367b3c7e2b0740305a98e790d3ac656",
+                                    "pickBasis":  "Smallest probed area with complete data (21 states, 9 instances, 636 triangles)",
+                                    "states":  21,
+                                    "instances":  9,
+                                    "parts":  16,
+                                    "triangles":  636,
+                                    "missingResources":  0,
+                                    "tracks":  {
+                                                   "pattern":  0,
+                                                   "uv":  2,
+                                                   "colour":  0
+                                               },
+                                    "software":  {
+                                                     "sceneLoadMs":  3536.26,
+                                                     "geometryEvalFirstMs":  38.05,
+                                                     "sceneAssemblyMs":  34.938,
+                                                     "geometryEvaluationMs":  {
+                                                                                  "samples":  30,
+                                                                                  "meanMs":  0.2953,
+                                                                                  "p50Ms":  0.0501,
+                                                                                  "p95Ms":  0.1179,
+                                                                                  "p99Ms":  0.1379,
+                                                                                  "maxMs":  7.186
+                                                                              },
+                                                     "rasterizationMs":  {
+                                                                             "samples":  30,
+                                                                             "meanMs":  8.9694,
+                                                                             "p50Ms":  6.8882,
+                                                                             "p95Ms":  16.1461,
+                                                                             "p99Ms":  21.759,
+                                                                             "maxMs":  27.3776
+                                                                         },
+                                                     "bitmapConversionMs":  {
+                                                                                "samples":  30,
+                                                                                "meanMs":  0.1127,
+                                                                                "p50Ms":  0.086,
+                                                                                "p95Ms":  0.2589,
+                                                                                "p99Ms":  0.2688,
+                                                                                "maxMs":  0.2719
+                                                                            },
+                                                     "frameTotalMs":  {
+                                                                          "samples":  30,
+                                                                          "meanMs":  9.3775,
+                                                                          "p50Ms":  7.0264,
+                                                                          "p95Ms":  16.3171,
+                                                                          "p99Ms":  27.6116,
+                                                                          "maxMs":  29.0308
+                                                                      },
+                                                     "framePresentationMs":  null,
+                                                     "averageFpsHeadless":  106.64,
+                                                     "allocatedBytesPerFrame":  411390,
+                                                     "peakWorkingSetMb":  579.9
+                                                 },
+                                    "gpuOffscreen":  null,
+                                    "gpuNote":  "Map scene export to the GPU backend is not implemented in this slice."
+                                },
+                                {
+                                    "category":  "ordinary-exterior-map",
+                                    "status":  "measured",
+                                    "area":  "Z01M01",
+                                    "scene":  {
+                                                  "resourceId":  "Z01M01",
+                                                  "source":  "area Z01M01"
+                                              },
+                                    "resolution":  "256x192",
+                                    "commit":  "3608fdba8367b3c7e2b0740305a98e790d3ac656",
+                                    "pickBasis":  "Mid-size area with time-of-day pattern (5 pattern + 5 colour tracks, 73 states, 968 triangles)",
+                                    "states":  73,
+                                    "instances":  18,
+                                    "parts":  73,
+                                    "triangles":  968,
+                                    "missingResources":  0,
+                                    "tracks":  {
+                                                   "pattern":  5,
+                                                   "uv":  0,
+                                                   "colour":  5
+                                               },
+                                    "software":  {
+                                                     "sceneLoadMs":  7570.39,
+                                                     "geometryEvalFirstMs":  2.01,
+                                                     "sceneAssemblyMs":  2.496,
+                                                     "geometryEvaluationMs":  {
+                                                                                  "samples":  30,
+                                                                                  "meanMs":  0.0452,
+                                                                                  "p50Ms":  0.0433,
+                                                                                  "p95Ms":  0.0622,
+                                                                                  "p99Ms":  0.0631,
+                                                                                  "maxMs":  0.0679
+                                                                              },
+                                                     "rasterizationMs":  {
+                                                                             "samples":  30,
+                                                                             "meanMs":  19.7736,
+                                                                             "p50Ms":  19.2163,
+                                                                             "p95Ms":  22.9387,
+                                                                             "p99Ms":  22.9519,
+                                                                             "maxMs":  25.8752
+                                                                         },
+                                                     "bitmapConversionMs":  {
+                                                                                "samples":  30,
+                                                                                "meanMs":  0.0722,
+                                                                                "p50Ms":  0.0598,
+                                                                                "p95Ms":  0.1193,
+                                                                                "p99Ms":  0.1216,
+                                                                                "maxMs":  0.1488
+                                                                            },
+                                                     "frameTotalMs":  {
+                                                                          "samples":  30,
+                                                                          "meanMs":  19.8909,
+                                                                          "p50Ms":  19.3248,
+                                                                          "p95Ms":  23.0627,
+                                                                          "p99Ms":  23.0959,
+                                                                          "maxMs":  26.0044
+                                                                      },
+                                                     "framePresentationMs":  null,
+                                                     "averageFpsHeadless":  50.27,
+                                                     "allocatedBytesPerFrame":  1351393,
+                                                     "peakWorkingSetMb":  579.9
+                                                 },
+                                    "gpuOffscreen":  null,
+                                    "gpuNote":  "Map scene export to the GPU backend is not implemented in this slice."
+                                },
+                                {
+                                    "category":  "large-complex-environment",
+                                    "status":  "measured",
+                                    "area":  "D04M02",
+                                    "scene":  {
+                                                  "resourceId":  "D04M02",
+                                                  "source":  "area D04M02"
+                                              },
+                                    "resolution":  "256x192",
+                                    "commit":  "3608fdba8367b3c7e2b0740305a98e790d3ac656",
+                                    "pickBasis":  "Largest probed area by states and instances (327 states, 39 instances, 4,445 triangles, 14 colour tracks)",
+                                    "states":  327,
+                                    "instances":  39,
+                                    "parts":  306,
+                                    "triangles":  4445,
+                                    "missingResources":  0,
+                                    "tracks":  {
+                                                   "pattern":  1,
+                                                   "uv":  5,
+                                                   "colour":  14
+                                               },
+                                    "software":  {
+                                                     "sceneLoadMs":  21927.24,
+                                                     "geometryEvalFirstMs":  0.29,
+                                                     "sceneAssemblyMs":  2.904,
+                                                     "geometryEvaluationMs":  {
+                                                                                  "samples":  30,
+                                                                                  "meanMs":  0.2938,
+                                                                                  "p50Ms":  0.2561,
+                                                                                  "p95Ms":  0.3808,
+                                                                                  "p99Ms":  0.6189,
+                                                                                  "maxMs":  0.8181
+                                                                              },
+                                                     "rasterizationMs":  {
+                                                                             "samples":  30,
+                                                                             "meanMs":  78.3618,
+                                                                             "p50Ms":  72.1114,
+                                                                             "p95Ms":  112.2529,
+                                                                             "p99Ms":  123.9677,
+                                                                             "maxMs":  214.0752
+                                                                         },
+                                                     "bitmapConversionMs":  {
+                                                                                "samples":  30,
+                                                                                "meanMs":  0.0808,
+                                                                                "p50Ms":  0.0626,
+                                                                                "p95Ms":  0.0913,
+                                                                                "p99Ms":  0.2704,
+                                                                                "maxMs":  0.3791
+                                                                            },
+                                                     "frameTotalMs":  {
+                                                                          "samples":  30,
+                                                                          "meanMs":  78.7363,
+                                                                          "p50Ms":  72.9913,
+                                                                          "p95Ms":  112.6853,
+                                                                          "p99Ms":  124.408,
+                                                                          "maxMs":  214.36
+                                                                      },
+                                                     "framePresentationMs":  null,
+                                                     "averageFpsHeadless":  12.7,
+                                                     "allocatedBytesPerFrame":  5670976,
+                                                     "peakWorkingSetMb":  579.9
+                                                 },
+                                    "gpuOffscreen":  null,
+                                    "gpuNote":  "Map scene export to the GPU backend is not implemented in this slice."
+                                },
+                                {
+                                    "category":  "known-problematic-map-pattern-uv-colour-tracks",
+                                    "status":  "measured",
+                                    "area":  "S03",
+                                    "scene":  {
+                                                  "resourceId":  "S03",
+                                                  "source":  "area S03"
+                                              },
+                                    "resolution":  "256x192",
+                                    "commit":  "3608fdba8367b3c7e2b0740305a98e790d3ac656",
+                                    "pickBasis":  "Gate area with pattern, UV and colour tracks (54 states, 974 triangles)",
+                                    "states":  54,
+                                    "instances":  10,
+                                    "parts":  45,
+                                    "triangles":  974,
+                                    "missingResources":  0,
+                                    "tracks":  {
+                                                   "pattern":  1,
+                                                   "uv":  5,
+                                                   "colour":  1
+                                               },
+                                    "software":  {
+                                                     "sceneLoadMs":  4000.44,
+                                                     "geometryEvalFirstMs":  0.62,
+                                                     "sceneAssemblyMs":  3.272,
+                                                     "geometryEvaluationMs":  {
+                                                                                  "samples":  30,
+                                                                                  "meanMs":  0.3693,
+                                                                                  "p50Ms":  0.3401,
+                                                                                  "p95Ms":  0.5068,
+                                                                                  "p99Ms":  0.5828,
+                                                                                  "maxMs":  0.669
+                                                                              },
+                                                     "rasterizationMs":  {
+                                                                             "samples":  30,
+                                                                             "meanMs":  13.2716,
+                                                                             "p50Ms":  12.9812,
+                                                                             "p95Ms":  16.3923,
+                                                                             "p99Ms":  16.9775,
+                                                                             "maxMs":  20.7405
+                                                                         },
+                                                     "bitmapConversionMs":  {
+                                                                                "samples":  30,
+                                                                                "meanMs":  0.1179,
+                                                                                "p50Ms":  0.0736,
+                                                                                "p95Ms":  0.1356,
+                                                                                "p99Ms":  0.4377,
+                                                                                "maxMs":  0.9239
+                                                                            },
+                                                     "frameTotalMs":  {
+                                                                          "samples":  30,
+                                                                          "meanMs":  13.7588,
+                                                                          "p50Ms":  13.3448,
+                                                                          "p95Ms":  16.8181,
+                                                                          "p99Ms":  17.3767,
+                                                                          "maxMs":  21.1512
+                                                                      },
+                                                     "framePresentationMs":  null,
+                                                     "averageFpsHeadless":  72.68,
+                                                     "allocatedBytesPerFrame":  975409,
+                                                     "peakWorkingSetMb":  579.9
+                                                 },
+                                    "gpuOffscreen":  null,
+                                    "gpuNote":  "Map scene export to the GPU backend is not implemented in this slice."
+                                },
+                                {
+                                    "category":  "known-problematic-map-cross-area-texture",
+                                    "status":  "measured",
+                                    "area":  "Z05M01",
+                                    "scene":  {
+                                                  "resourceId":  "Z05M01",
+                                                  "source":  "area Z05M01"
+                                              },
+                                    "resolution":  "256x192",
+                                    "commit":  "3608fdba8367b3c7e2b0740305a98e790d3ac656",
+                                    "pickBasis":  "Gate area whose 18 BMDJ scripts share placement keys and bind cross-area textures (66 states, 1,018 triangles)",
+                                    "states":  66,
+                                    "instances":  18,
+                                    "parts":  66,
+                                    "triangles":  1018,
+                                    "missingResources":  0,
+                                    "tracks":  {
+                                                   "pattern":  0,
+                                                   "uv":  0,
+                                                   "colour":  0
+                                               },
+                                    "software":  {
+                                                     "sceneLoadMs":  6138.85,
+                                                     "geometryEvalFirstMs":  0.1,
+                                                     "sceneAssemblyMs":  1.944,
+                                                     "geometryEvaluationMs":  {
+                                                                                  "samples":  30,
+                                                                                  "meanMs":  0.033,
+                                                                                  "p50Ms":  0.0303,
+                                                                                  "p95Ms":  0.0415,
+                                                                                  "p99Ms":  0.0466,
+                                                                                  "maxMs":  0.0772
+                                                                              },
+                                                     "rasterizationMs":  {
+                                                                             "samples":  30,
+                                                                             "meanMs":  23.208,
+                                                                             "p50Ms":  21.2542,
+                                                                             "p95Ms":  30.3176,
+                                                                             "p99Ms":  30.5757,
+                                                                             "maxMs":  30.6626
+                                                                         },
+                                                     "bitmapConversionMs":  {
+                                                                                "samples":  30,
+                                                                                "meanMs":  0.0662,
+                                                                                "p50Ms":  0.0598,
+                                                                                "p95Ms":  0.0869,
+                                                                                "p99Ms":  0.1131,
+                                                                                "maxMs":  0.1689
+                                                                            },
+                                                     "frameTotalMs":  {
+                                                                          "samples":  30,
+                                                                          "meanMs":  23.3072,
+                                                                          "p50Ms":  21.3473,
+                                                                          "p95Ms":  30.417,
+                                                                          "p99Ms":  30.6696,
+                                                                          "maxMs":  30.7413
+                                                                      },
+                                                     "framePresentationMs":  null,
+                                                     "averageFpsHeadless":  42.91,
+                                                     "allocatedBytesPerFrame":  1219516,
+                                                     "peakWorkingSetMb":  579.9
+                                                 },
+                                    "gpuOffscreen":  null,
+                                    "gpuNote":  "Map scene export to the GPU backend is not implemented in this slice."
+                                },
+                                {
+                                    "category":  "known-problematic-map-unique-texture",
+                                    "status":  "measured",
+                                    "area":  "B07M07",
+                                    "scene":  {
+                                                  "resourceId":  "B07M07",
+                                                  "source":  "area B07M07"
+                                              },
+                                    "resolution":  "256x192",
+                                    "commit":  "3608fdba8367b3c7e2b0740305a98e790d3ac656",
+                                    "pickBasis":  "Gate area bound by the unique exact-name texture carrier rule (31 states, 916 triangles)",
+                                    "states":  31,
+                                    "instances":  4,
+                                    "parts":  31,
+                                    "triangles":  916,
+                                    "missingResources":  0,
+                                    "tracks":  {
+                                                   "pattern":  0,
+                                                   "uv":  4,
+                                                   "colour":  0
+                                               },
+                                    "software":  {
+                                                     "sceneLoadMs":  1763.31,
+                                                     "geometryEvalFirstMs":  0.11,
+                                                     "sceneAssemblyMs":  2.363,
+                                                     "geometryEvaluationMs":  {
+                                                                                  "samples":  30,
+                                                                                  "meanMs":  0.0843,
+                                                                                  "p50Ms":  0.0754,
+                                                                                  "p95Ms":  0.1182,
+                                                                                  "p99Ms":  0.1362,
+                                                                                  "maxMs":  0.1758
+                                                                              },
+                                                     "rasterizationMs":  {
+                                                                             "samples":  30,
+                                                                             "meanMs":  7.9766,
+                                                                             "p50Ms":  7.8868,
+                                                                             "p95Ms":  9.5067,
+                                                                             "p99Ms":  9.9741,
+                                                                             "maxMs":  12.1407
+                                                                         },
+                                                     "bitmapConversionMs":  {
+                                                                                "samples":  30,
+                                                                                "meanMs":  0.0683,
+                                                                                "p50Ms":  0.0643,
+                                                                                "p95Ms":  0.0888,
+                                                                                "p99Ms":  0.1052,
+                                                                                "maxMs":  0.1202
+                                                                            },
+                                                     "frameTotalMs":  {
+                                                                          "samples":  30,
+                                                                          "meanMs":  8.1293,
+                                                                          "p50Ms":  8.0281,
+                                                                          "p95Ms":  9.6587,
+                                                                          "p99Ms":  10.1554,
+                                                                          "maxMs":  12.2702
+                                                                      },
+                                                     "framePresentationMs":  null,
+                                                     "averageFpsHeadless":  123.01,
+                                                     "allocatedBytesPerFrame":  608362,
+                                                     "peakWorkingSetMb":  579.9
+                                                 },
+                                    "gpuOffscreen":  null,
+                                    "gpuNote":  "Map scene export to the GPU backend is not implemented in this slice."
+                                },
+                                {
+                                    "category":  "known-problematic-map-large-pattern-interior",
+                                    "status":  "measured",
+                                    "area":  "F02",
+                                    "scene":  {
+                                                  "resourceId":  "F02",
+                                                  "source":  "area F02"
+                                              },
+                                    "resolution":  "256x192",
+                                    "commit":  "3608fdba8367b3c7e2b0740305a98e790d3ac656",
+                                    "pickBasis":  "Large interior with animated pattern and UV tracks (304 states, 27 instances, 5,096 triangles)",
+                                    "states":  304,
+                                    "instances":  27,
+                                    "parts":  304,
+                                    "triangles":  5096,
+                                    "missingResources":  0,
+                                    "tracks":  {
+                                                   "pattern":  1,
+                                                   "uv":  3,
+                                                   "colour":  0
+                                               },
+                                    "software":  {
+                                                     "sceneLoadMs":  10300.89,
+                                                     "geometryEvalFirstMs":  0.26,
+                                                     "sceneAssemblyMs":  2.261,
+                                                     "geometryEvaluationMs":  {
+                                                                                  "samples":  30,
+                                                                                  "meanMs":  0.3125,
+                                                                                  "p50Ms":  0.2944,
+                                                                                  "p95Ms":  0.407,
+                                                                                  "p99Ms":  0.4579,
+                                                                                  "maxMs":  0.7565
+                                                                              },
+                                                     "rasterizationMs":  {
+                                                                             "samples":  30,
+                                                                             "meanMs":  80.9604,
+                                                                             "p50Ms":  77.3267,
+                                                                             "p95Ms":  100.4282,
+                                                                             "p99Ms":  106.4016,
+                                                                             "maxMs":  170.7291
+                                                                         },
+                                                     "bitmapConversionMs":  {
+                                                                                "samples":  30,
+                                                                                "meanMs":  0.0666,
+                                                                                "p50Ms":  0.0616,
+                                                                                "p95Ms":  0.0934,
+                                                                                "p99Ms":  0.0946,
+                                                                                "maxMs":  0.1159
+                                                                            },
+                                                     "frameTotalMs":  {
+                                                                          "samples":  30,
+                                                                          "meanMs":  81.3395,
+                                                                          "p50Ms":  77.8074,
+                                                                          "p95Ms":  100.832,
+                                                                          "p99Ms":  106.8093,
+                                                                          "maxMs":  171.3029
+                                                                      },
+                                                     "framePresentationMs":  null,
+                                                     "averageFpsHeadless":  12.29,
+                                                     "allocatedBytesPerFrame":  5883090,
+                                                     "peakWorkingSetMb":  579.9
+                                                 },
+                                    "gpuOffscreen":  null,
+                                    "gpuNote":  "Map scene export to the GPU backend is not implemented in this slice."
+                                }
+                            ]
+               },
+    "realWindowPlayback":  {
+                               "Timestamp":  "2026-12-29T01:46:49.9764907-07:00",
+                               "Checkpoint":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f\\checkpoint\\viewer-checkpoint.json",
+                               "ModelSource":  "data\\enemy\\z077a_i1.chr \u003e z077a_i1.nsbmd",
+                               "ModelClipCount":  2,
+                               "Clip":  "777_i",
+                               "ClipDurationSeconds":  0.53333333333333333,
+                               "Parts":  9,
+                               "Triangles":  22,
+                               "SurfaceWidth":  877,
+                               "SurfaceHeight":  195,
+                               "ReportedDisplayHz":  60,
+                               "NormalizedDisplayHz":  60,
+                               "MeasuredSeconds":  3.7178654,
+                               "FramesPresented":  195,
+                               "Fps":  52.18,
+                               "FrameIntervalMeanMs":  19.164,
+                               "FrameIntervalMedianMs":  16.732,
+                               "FrameIntervalP95Ms":  34.214,
+                               "FrameIntervalP99Ms":  52.619,
+                               "FrameIntervalMinMs":  2.662,
+                               "FrameIntervalMaxMs":  82.117,
+                               "FrameIntervalStdevMs":  9.269,
+                               "RenderWorkMeanMs":  5.537,
+                               "RenderWorkMaxMs":  68.102,
+                               "DisplaySlotMs":  16.667,
+                               "LongFramesOver1_5Slots":  32,
+                               "FramesOver20Ms":  47,
+                               "LoopWraps":  1,
+                               "LoopWrapIntervalsMs":  [
+                                                           18.433
+                                                       ],
+                               "RepeatedAnimationTimes":  0,
+                               "ModelAttempts":  [
+                                                     {
+                                                         "Source":  "data\\enemy\\z077a_i1.chr \u003e z077a_i1.nsbmd",
+                                                         "Clips":  2,
+                                                         "MaxDuration":  0.53333333333333333,
+                                                         "Parts":  9
+                                                     }
+                                                 ]
+                           },
+    "realWindowPlaybackNote":  "Measured by the existing scripts/Measure-DqixPlayback.ps1: off-screen owned viewer window (-20000,-20000), real FramePresented events, software renderer.",
+    "failures":  [
+
+                 ],
+    "knownLimitations":  [
+                             "GPU backend first slice is offscreen only and is not wired into the WinForms model/map viewports; interactive GPU FPS, presentation and camera latency are unverified.",
+                             "GPU skeletal skinning, map GPU rendering, texture-pattern/UV/colour animation on the GPU, and the software blank-model fallbacks are not implemented.",
+                             "Software FPS figures are headless render-loop rates without window presentation or VSync; frame presentation time is not measured there.",
+                             "All timings are single-run measurements at 256x192 on the reference PC with other desktop processes running; run-to-run variance is visible in the GPU p50/p99 spread.",
+                             "Peak working set is the whole PowerShell host process (includes startup, library and index), not the renderer alone."
+                         ]
+}
