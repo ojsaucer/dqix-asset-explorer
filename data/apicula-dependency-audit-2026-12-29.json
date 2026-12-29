@@ -20795,7 +20795,52 @@
                                                                      ]
                                                        }
                      },
-    "phases2to6":  [
+    "textureExportFollowup":  {
+        "pixelEqualityAcceptance":  "Decoded pixel equality; PNG byte differences do not matter.",
+        "validAvailableSample":  {
+            "region":  "USA",
+            "areaStratified":  false,
+            "contexts":  200,
+            "pngs":  566,
+            "skippedItems":  0,
+            "matchingNamesAndCounts":  true,
+            "pixelEqualPngs":  566,
+            "pixelDifferentPngs":  0,
+            "apiculaTotalMilliseconds":  39119,
+            "apiculaMillisecondsPerPng":  69.115,
+            "nativeTotalMilliseconds":  14369,
+            "nativeMillisecondsPerPng":  25.387,
+            "sampleGainMilliseconds":  24750,
+            "peakTempBytesObserved":  249200,
+            "scopeNote":  "Measured sample only; not extrapolated to whole ROM."
+        },
+        "discardedAreaAttempt":  {
+            "requestedAreaCount":  40,
+            "buggyExecutedContextCount":  966,
+            "equalContexts":  4,
+            "differentContexts":  962,
+            "apiculaMilliseconds":  210556,
+            "nativeMilliseconds":  46976,
+            "validParityEvidence":  false,
+            "reason":  "The candidate-pool list was consumed as the requested sample, expanding the run; empty texture outputs were counted as differences. Do not use these numbers as a parity result."
+        },
+        "requestedAreaSample":  {
+            "status":  "unmeasured",
+            "requirement":  "At least 40 area-spread items and 400 PNGs, all outputs removed after comparison.",
+            "reason":  "Individual map model contexts omit separate texture-bank members; an area-grouped input set has not yet been assembled."
+        },
+        "twentyAreaWholePreparation":  {
+            "status":  "unmeasured",
+            "reason":  "Invoke-DqixRomPreparation.ps1 has no area allowlist and runs whole-ROM extraction; it also forces -SkipConversions for textures, so it cannot produce the requested comparable 20-area native/fallback pair.",
+            "stageTimings":  {
+                "scan":  null,
+                "selection":  null,
+                "candidates":  null,
+                "textureExport":  null,
+                "indexWrite":  null
+            }
+        }
+    },    "phases2to6":  [
                        {
                            "rank":  1,
                            "phase":  2,

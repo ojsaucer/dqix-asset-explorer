@@ -209,18 +209,15 @@ There is still no successful untextured native thumbnail parity result. The two 
 
 Across the same 20-model rerun and 20 additional textured models, 25/40 thumbnails differ, totaling 43,966 differing pixels; the per-model counts are in the sample tables above. To isolate this defect, instrument both paths for one model to dump per-part UVs, vertex colours, raster colour arithmetic, and draw state, then diff those records. No cause is assigned here.
 
-## Texture export native comparison sample
+## Texture export comparison and requested preparation measurement
 
-This is a small real-USA BMD0 sample, not a whole-ROM texture-stage timing. The Apicula side used the same `apicula convert <input> --more-textures -o <output>` path as `Export-DqixTextures.ps1`; the native side used `DqixTextureEvidence.Read` / `Decode` and wrote PNGs with the native .NET image writer. Each context folder was removed after comparison; peak temp use was 206,242 bytes under the 500 MiB cap.
+PNG acceptance is decoded-pixel equality; PNG byte differences do not matter.
 
-| Context / model | PNGs each way | Apicula ms | Native ms | Byte-equal PNGs | Pixel-equal PNGs |
-|---|---:|---:|---:|---:|---:|
-| `a001449` / `T00GDS01.nsbmd` | 1 / 1 | 217.268 | 658.939 | 0 / 1 | 1 / 1 |
-| `a002180` / `s224a.nsbmd` | 20 / 20 | 271.321 | 432.598 | 0 / 20 | 20 / 20 |
-| `a002600` / `em1610.nsbmd` | 5 / 5 | 311.479 | 128.987 | 0 / 5 | 5 / 5 |
-| **Sample total** | **26 / 26** | **800.068** | **1,220.524** | **0 / 26** | **26 / 26** |
+The available valid larger run is a real-USA sample of 200 resource contexts and 566 PNGs. All items ran, output names/counts matched, and all 566 PNGs were pixel-equal. Apicula took 39,119 ms total (69.115 ms/PNG); native took 14,369 ms (25.387 ms/PNG), a measured sample gain of 24,750 ms (43.728 ms/PNG). Peak temporary output was 249,200 bytes, and each context folder was removed after comparison. This is not an area-stratified sample and is not extrapolated to the whole ROM.
 
-All three items ran; none were skipped, and every output name and count matched. The 26 PNG files differed byte-for-byte while decoding to exactly equal pixels. They are grouped as PNG serialization differences; this sample did not isolate whether compression, chunk layout, or metadata accounts for the bytes. Native took 420.456 ms longer in total on these three items. This result is a sample only and is not extrapolated to the whole ROM.
+The attempted 40-area run is discarded: a pool-selection bug treated the 1,023-name candidate pool as the requested batch and expanded execution to 966 contexts, most with empty texture outputs. I fixed the selection loop in `scripts/Measure-DqixNativeCandidateBatch.ps1` so it honors `ContextCount`. The discarded run is not parity evidence. The requested sample of at least 40 items / 400 PNGs across areas remains unmeasured; an area-grouped input set is needed because individual map model contexts omit their separate texture-bank members.
+
+The requested full-preparation timing on 20 areas also remains unmeasured. `scripts/Invoke-DqixRomPreparation.ps1` exposes no area allowlist: it performs whole-ROM extraction and runs the registered stages. Its texture stage explicitly uses `Export-DqixTextures.ps1 -SkipConversions`, while the candidate fallback switch is consumed by the C# preparation path. Running that entry point would therefore neither create the requested apples-to-apples 20-area pair nor measure the same path safely. Existing historical full-preparation and stage action times above are not substituted for this requested run. Scan, selection, candidates, texture export, and index-write timings for a 20-area preparation are unmeasured.
 ## Ranked plan â€” phases 2 to 6
 
 | Rank / phase | Work | Files likely touched | Risk |

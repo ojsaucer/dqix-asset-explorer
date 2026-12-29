@@ -235,7 +235,10 @@ if (![String]::IsNullOrWhiteSpace($ContextNamesPath)) {
     if ($requested.Count -eq 0) { throw "Context list is empty: $ContextNamesPath" }
     $scanByName=@{}; foreach($candidate in $scan){$scanByName[$candidate.Name]=$candidate}
     $chosen=[Collections.Generic.List[object]]::new(); $chosenNames=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    foreach($entry in $requested) {
+    # A context-pool file may list more candidates than the requested batch size.
+    # Keep the requested sample bounded; otherwise every eligible pool entry is
+    # selected and the run silently grows beyond ContextCount.
+    foreach($entry in ($requested | Select-Object -First $ContextCount)) {
         $name=[string]$entry
         if ($null -ne $entry.PSObject.Properties['context']) { $name=[string]$entry.PSObject.Properties['context'].Value }
         if ($scanByName.ContainsKey($name) -and $chosenNames.Add($name)) { $chosen.Add($scanByName[$name]) }
