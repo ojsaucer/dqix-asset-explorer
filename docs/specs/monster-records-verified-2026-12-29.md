@@ -19,6 +19,9 @@ USA image SHA-256: `a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c7559
 The research decoder is [dump-monsters.mjs](../../research/monster-records-2026-12-29/dump-monsters.mjs).
 The compact 438-row result is [monster-records-index-2026-12-29.json](../../data/monster-records-index-2026-12-29.json).
 The ROM-backed regression is [Test-DqixMonsterRecords.ps1](../../tests/Test-DqixMonsterRecords.ps1).
+The full connected per-record profiles, encounter rows and animation-assignment evidence are in
+[monster-profiles-connected-2026-12-29.md](monster-profiles-connected-2026-12-29.md) and
+[monster-profiles-2026-12-29.json](../../data/monster-profiles-2026-12-29.json).
 
 ## Record identity and counts
 

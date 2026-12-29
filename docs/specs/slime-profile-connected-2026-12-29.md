@@ -48,24 +48,31 @@ step 2 = 1/16; step 7 = Never).
 and its BMD model `z000a.cchr!z000a.nsbmd` (`fat:6451!165!1!5`). Generator 1.4 records the
 package and model member as verified resources.
 
-The same USA package contains these 12 members. Their package membership and resource identities
-are **Verified**; each semantic relationship from the Slime model to an animation member is
-**Inferred**, since the runtime clip selector has not been traced:
+The same USA package contains these 12 members. Package membership is **Verified**. The USA
+`mons_info2.nat` row for internal id 1 names nine exact clips, and Overlay 14's bestiary loader
+loads the CCHR/CMOT archives then calls `MaybeSetRegularAnimation(info->animations_[0], 0)`.
+Therefore the nine exact name matches are **Verified** model-to-clip links. `sake.nsbca` and the
+two BCFG members are still **Inferred** because the Slime `mons_info2` row does not name them.
 
 | Package member | Resource ID | Membership | Model assignment |
 |---|---|---|---|
-| `cchr/appear.nsbca` | `fat:6451!165!1!0` | **Verified** | **Inferred** |
-| `cchr/attack0a.nsbca` | `fat:6451!165!1!1` | **Verified** | **Inferred** |
-| `cchr/run.nsbca` | `fat:6451!165!1!2` | **Verified** | **Inferred** |
-| `cchr/stand.nsbca` | `fat:6451!165!1!3` | **Verified** | **Inferred** |
+| `cchr/appear.nsbca` | `fat:6451!165!1!0` | **Verified** | **Verified** |
+| `cchr/attack0a.nsbca` | `fat:6451!165!1!1` | **Verified** | **Verified** |
+| `cchr/run.nsbca` | `fat:6451!165!1!2` | **Verified** | **Verified** |
+| `cchr/stand.nsbca` | `fat:6451!165!1!3` | **Verified** | **Verified** |
 | `cchr/z000a.bcfg` | `fat:6451!165!1!4` | **Verified** | **Inferred** |
-| `cmot/attack1a.nsbca` | `fat:6451!165!2!0` | **Verified** | **Inferred** |
-| `cmot/call.nsbca` | `fat:6451!165!2!1` | **Verified** | **Inferred** |
-| `cmot/damage.nsbca` | `fat:6451!165!2!2` | **Verified** | **Inferred** |
-| `cmot/death.nsbca` | `fat:6451!165!2!3` | **Verified** | **Inferred** |
-| `cmot/escape.nsbca` | `fat:6451!165!2!4` | **Verified** | **Inferred** |
+| `cmot/attack1a.nsbca` | `fat:6451!165!2!0` | **Verified** | **Verified** |
+| `cmot/call.nsbca` | `fat:6451!165!2!1` | **Verified** | **Verified** |
+| `cmot/damage.nsbca` | `fat:6451!165!2!2` | **Verified** | **Verified** |
+| `cmot/death.nsbca` | `fat:6451!165!2!3` | **Verified** | **Verified** |
+| `cmot/escape.nsbca` | `fat:6451!165!2!4` | **Verified** | **Verified** |
 | `cmot/sake.nsbca` | `fat:6451!165!2!5` | **Verified** | **Inferred** |
 | `cmot/z000a.bcfg` | `fat:6451!165!2!6` | **Verified** | **Inferred** |
+
+The nine `mons_info2` names are `stand`, `run`, `attack0a`, `appear`, `damage`, `death`,
+`attack1a`, `escape`, and `call`. The same table's first entry is directly passed to
+`MaybeSetRegularAnimation` in the bestiary model loader. The config files are present in the
+container, but their filenames do not appear in this model's animation-name list.
 
 **Corroborated:** USA resources also include `enemy.gp2!z000a_f.mon` and model
 `z000a_f.cchr!z000a_f.nsbmd`. The EU-derived wiki describes the `_f` package pattern as field
@@ -108,10 +115,11 @@ specific runtime role of each variant is **Unknown** based on grouping alone.
 
 [Test-DqixSlimeProfile.ps1](../../tests/Test-DqixSlimeProfile.ps1) verifies the ROM hash against
 the prepared workspace, checks the direct table values and record chain, builds the semantic
-index into `%TEMP%`, and parses the USA encounter/map scripts for the claims above. It does not
-assert the inferred animation assignments as established.
+index into `%TEMP%`, and parses the USA encounter/map scripts. The full-set
+[Test-DqixMonsterProfiles.ps1](../../tests/Test-DqixMonsterProfiles.ps1) additionally regenerates
+the connected profile index and checks the nine Verified and three Inferred Slime animation links.
 
-Still **Unknown**: runtime animation clip selection and all possible Slime appearances outside
-the encounter rows parsed here. Evidence that would settle these is a game-code trace from state
-to animation clip, and a complete map/placement/spawn traversal showing every source that can
-instantiate monster ID 1.
+Still **Unknown**: dispatch of Slime clips beyond the bestiary loader's first named clip, and all
+possible Slime appearances outside the encounter rows parsed here. Evidence that would settle
+these is the game-state-to-clip selector trace and a complete map/placement/spawn traversal of
+every source that can instantiate monster ID 1.
