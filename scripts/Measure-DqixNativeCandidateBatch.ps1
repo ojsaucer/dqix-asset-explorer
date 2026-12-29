@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory=$true)][string]$OutputJson,
     [ValidateRange(200,2000)][int]$ContextCount = 200,
     [string]$ContextNamesPath = '',
+    [string[]]$AreaCodes = @(),
     [ValidateRange(100,500)][int]$TempBudgetMb = 500,
     [string]$TempRoot = (Join-Path ([IO.Path]::GetTempPath()) ('dqix-native-candidate-batch-' + [Guid]::NewGuid().ToString('N')))
 )
@@ -66,10 +67,12 @@ function Read-Context([IO.FileInfo[]]$Files) {
     $textures = [Collections.Generic.List[object]]::new()
     $palettes = [Collections.Generic.List[object]]::new()
     $refs = [Collections.Generic.List[object]]::new()
+    $errors = [Collections.Generic.List[string]]::new()
     $modelCount = 0
     $patternCount = 0
     $bindingCount = 0
     foreach ($file in $Files) {
+      try {
         $ext = $file.Extension.ToLowerInvariant()
         if ($ext -in '.nsbmd','.nsbtx') {
             $res = [DqixTextureEvidence]::Read($file.FullName)
@@ -93,8 +96,9 @@ function Read-Context([IO.FileInfo[]]$Files) {
                 $refs.Add([pscustomobject]@{Texture=$pattern.Texture;Palette=$pattern.Palette;Kind='pattern';Material=$pattern.Material;Source=$file.FullName})
             }
         }
+      } catch { $errors.Add($file.Name + ': ' + $_.Exception.Message) }
     }
-    return [pscustomobject]@{Files=$Files;Textures=$textures;Palettes=$palettes;References=$refs;ModelCount=$modelCount;PatternCount=$patternCount;BindingCount=$bindingCount}
+    return [pscustomobject]@{Files=$Files;Textures=$textures;Palettes=$palettes;References=$refs;ModelCount=$modelCount;PatternCount=$patternCount;BindingCount=$bindingCount;Errors=$errors}
 }
 function Save-NativeTextures($Context, [string]$Out) {
     [IO.Directory]::CreateDirectory($Out) | Out-Null
@@ -172,6 +176,13 @@ $manifestRows=@(Import-Csv -LiteralPath $manifestPath | Where-Object {
     $_.Status -eq 'nitro-input' -and $_.Parent -and $_.Signature -in @('BMD0','BTX0','BTP0') -and
         $_.Extension.ToLowerInvariant() -in @('.nsbmd','.nsbtx','.nsbtp')
 })
+$areaSet=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach($areaCode in $AreaCodes){
+    $code=([string]$areaCode).Trim()
+    if($code -notmatch '^[A-Z0-9]{3}$'){throw "Area code must be exactly three ASCII letters/digits: $code"}
+    if(!$areaSet.Add($code)){throw "Area code is repeated: $code"}
+}
+if($areaSet.Count -gt 0 -and ![String]::IsNullOrWhiteSpace($ContextNamesPath)){throw 'Use either AreaCodes or ContextNamesPath, not both.'}
 $requestedContextNames=@()
 if (![String]::IsNullOrWhiteSpace($ContextNamesPath)) {
     $requestedDocument=Get-Content -LiteralPath $ContextNamesPath -Raw | ConvertFrom-Json
@@ -192,6 +203,30 @@ foreach($row in $manifestRows) {
     if (!$rowsByParent.ContainsKey($row.Parent)) { $rowsByParent[$row.Parent]=[Collections.Generic.List[object]]::new() }
     $rowsByParent[$row.Parent].Add($row)
 }
+if($areaSet.Count -gt 0){
+    foreach($area in @($AreaCodes | Sort-Object -Unique)){
+        $areaRows=@($manifestRows | Where-Object {
+            $_.Source -match '^data\\map\\([A-Z0-9]{3})[^\\>.]*\.(?:ambl|amdj|mse) > ' -and $Matches[1] -ieq $area
+        })
+        $files=@($areaRows | ForEach-Object {
+            $path=Join-Path $Workspace $_.Path
+            if(Test-Path -LiteralPath $path -PathType Leaf){
+                $actual=Get-Item -LiteralPath $path
+                $expectedExt=switch($_.Signature){'BMD0'{'.nsbmd'} 'BTX0'{'.nsbtx'} 'BTP0'{'.nsbtp'} default{''}}
+                if($actual.Extension.ToLowerInvariant() -eq $expectedExt -and $_.Extension.ToLowerInvariant() -eq $expectedExt){$actual}
+            }
+        } | Sort-Object FullName -Unique)
+        if($files.Count -eq 0){throw "Area $area has no on-disk Nitro model/bank/pattern files in TEXTURE_EXPORT/files.csv."}
+        $contextName='area-'+$area
+        try{
+            $context=Read-Context $files
+            $untextured=($context.ModelCount -gt 0 -and $context.Textures.Count -eq 0)
+            $byPalette=@($context.References|Where-Object {$_.Kind -eq 'static' -and $_.Palette}|Group-Object Palette)
+            $sharedPalette=@($byPalette|Where-Object {$_.Count -ge 2}).Count -gt 0
+            $scan.Add([pscustomobject]@{Name=$contextName;Area=$area;Files=$files;ModelCount=$context.ModelCount;TextureCount=$context.Textures.Count;PaletteCount=$context.Palettes.Count;BindingCount=$context.BindingCount;PatternCount=$context.PatternCount;Untextured=$untextured;SharedPalette=$sharedPalette;MultiMaterial=$context.BindingCount -gt 1;ParseErrors=@($context.Errors)})
+        }catch{throw "Area $area scan failed: $($_.Exception.Message)"}
+    }
+}else{
 foreach($name in $scanNames) {
     $files=@($rowsByParent[$name] | ForEach-Object {
         $path=Join-Path $Workspace $_.Path
@@ -211,7 +246,12 @@ foreach($name in $scanNames) {
         $scan.Add([pscustomobject]@{Name=$name;Files=$files;ModelCount=$context.ModelCount;TextureCount=$context.Textures.Count;PaletteCount=$context.Palettes.Count;BindingCount=$context.BindingCount;PatternCount=$context.PatternCount;Untextured=$untextured;SharedPalette=$sharedPalette;MultiMaterial=$context.BindingCount -gt 1})
     } catch { $scan.Add([pscustomobject]@{Name=$name;Files=$files;ScanError=$_.Exception.Message;ModelCount=0;TextureCount=0;PaletteCount=0;BindingCount=0;PatternCount=0;Untextured=$false;SharedPalette=$false;MultiMaterial=$false}) }
 }
+}
 $selected=[Collections.Generic.List[object]]::new()
+$selectionSubstitutions=@()
+if($areaSet.Count -gt 0){
+    foreach($item in $scan){$selected.Add($item)}
+}else{
 $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 foreach($category in @('PatternCount','Untextured','SharedPalette','MultiMaterial')) {
     $pool=@($scan | Where-Object { $_.$category -gt 0 } | Sort-Object Name)
@@ -229,7 +269,6 @@ foreach($item in ($scan | Sort-Object Name)) {
     if($seen.Add($item.Name)){$selected.Add($item)}
 }
 if($selected.Count -lt $ContextCount){throw "Only $($selected.Count) candidate contexts available; requested $ContextCount."}
-$selectionSubstitutions=@()
 if (![String]::IsNullOrWhiteSpace($ContextNamesPath)) {
     $requested=$requestedContextNames
     if ($requested.Count -eq 0) { throw "Context list is empty: $ContextNamesPath" }
@@ -248,8 +287,9 @@ if (![String]::IsNullOrWhiteSpace($ContextNamesPath)) {
     if($chosen.Count -lt $ContextCount){throw "Only $($chosen.Count) reusable or replacement contexts found; requested $ContextCount."}
     $selected=$chosen
 }
+}
 $patternSelected=@($selected | Where-Object {$_.PatternCount -gt 0}).Count
-if($patternSelected -lt 10){throw "Selection contains only $patternSelected pattern-animation contexts; need at least 10."}
+if($areaSet.Count -eq 0 -and $patternSelected -lt 10){throw "Selection contains only $patternSelected pattern-animation contexts; need at least 10."}
 [IO.Directory]::CreateDirectory($TempRoot) | Out-Null
 $script:peakTempBytes=0
 Assert-TempBudget $TempRoot
@@ -261,12 +301,18 @@ foreach($item in $selected) {
     $inputBytes=[long]0; foreach($file in $item.Files){$inputBytes += [long]$file.Length}
     Assert-TempBudget $TempRoot $inputBytes
     [IO.Directory]::CreateDirectory($input) | Out-Null
-    foreach($file in $item.Files){Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $input $file.Name); Assert-TempBudget $TempRoot}
+    $copyIndex=0
+    foreach($file in $item.Files){
+        $copyIndex++
+        $leaf=if($areaSet.Count -gt 0){'{0:D5}_{1}' -f $copyIndex,$file.Name}else{$file.Name}
+        Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $input $leaf)
+        Assert-TempBudget $TempRoot
+    }
     $localFiles=@(Get-ChildItem -LiteralPath $input -File)
     $nativeStart=[DateTime]::UtcNow
     $nativeClock=[Diagnostics.Stopwatch]::StartNew()
     $context=Read-Context $localFiles
-    $unresolved=@(Save-NativeTextures $context $nativeOut)
+    $unresolved=@(@($context.Errors)+@(Save-NativeTextures $context $nativeOut))
     $nativeClock.Stop(); $nativeEnd=[DateTime]::UtcNow
     $apStart=[DateTime]::UtcNow
     $apClock=[Diagnostics.Stopwatch]::StartNew()
@@ -286,9 +332,9 @@ foreach($item in $selected) {
     # and decoded-pixel comparison is the parity criterion; process completion remains recorded.
     $allEqual=($proc.HasExited -and $missing.Count -eq 0 -and $extra.Count -eq 0 -and @($different|Where-Object {!$_.equal}).Count -eq 0 -and $unresolved.Count -eq 0)
     $rows.Add([ordered]@{
-        context=$contextName;sourceFiles=@($item.Files|ForEach-Object {$_.Name});features=@{textured=($item.TextureCount -gt 0);untextured=[bool]$item.Untextured;sharedPalette=[bool]$item.SharedPalette;multiMaterial=[bool]$item.MultiMaterial;patternAnimation=($item.PatternCount -gt 0);patternReferences=$item.PatternCount}
+        context=$contextName;area=$item.Area;sourceFiles=@($item.Files|ForEach-Object {$_.Name});features=@{textured=($item.TextureCount -gt 0);untextured=[bool]$item.Untextured;sharedPalette=[bool]$item.SharedPalette;multiMaterial=[bool]$item.MultiMaterial;patternAnimation=($item.PatternCount -gt 0);patternReferences=$item.PatternCount}
         apicula=[ordered]@{startUtc=$apStart.ToString('o');endUtc=$apEnd.ToString('o');milliseconds=$apClock.ElapsedMilliseconds;exitCode=$proc.ExitCode;processExited=$proc.HasExited;pngCount=$aFiles.Count;pngs=$aFiles}
-        native=[ordered]@{startUtc=$nativeStart.ToString('o');endUtc=$nativeEnd.ToString('o');milliseconds=$nativeClock.ElapsedMilliseconds;exitCode=0;pngCount=$nFiles.Count;pngs=$nFiles;unresolvedReferences=$unresolved}
+        native=[ordered]@{startUtc=$nativeStart.ToString('o');endUtc=$nativeEnd.ToString('o');milliseconds=$nativeClock.ElapsedMilliseconds;exitCode=0;pngCount=$nFiles.Count;pngs=$nFiles;unresolvedReferences=$unresolved;parseErrors=@($context.Errors)}
         parity=[ordered]@{equal=$allEqual;matched=@($different).Count;missingFromNative=$missing;extraInNative=$extra;pixelComparisons=$different}
         error=if($missing.Count -gt 0 -or $extra.Count -gt 0 -or @($different|Where-Object {!$_.equal}).Count -gt 0 -or $unresolved.Count -gt 0){[IO.File]::ReadAllText($stderr)}else{''}
     })
@@ -298,7 +344,7 @@ foreach($item in $selected) {
 $apiculaTotal=0; $nativeTotal=0
 foreach($row in $rows){$apiculaTotal += [int]$row.apicula.milliseconds; $nativeTotal += [int]$row.native.milliseconds}
 $result=[ordered]@{
-    schemaVersion=1;date=(Get-Date).ToUniversalTime().ToString('o');romRegion='USA';sourceWorkspace=(Split-Path -Parent $Workspace);tempBudgetMb=$TempBudgetMb;peakTempBytesObserved=$script:peakTempBytes;contextCount=$rows.Count;selectionSubstitutions=@($selectionSubstitutions)
+    schemaVersion=1;date=(Get-Date).ToUniversalTime().ToString('o');romRegion='USA';sourceWorkspace=(Split-Path -Parent $Workspace);tempBudgetMb=$TempBudgetMb;peakTempBytesObserved=$script:peakTempBytes;contextCount=$rows.Count;selectionMode=$(if($areaSet.Count -gt 0){'area-grouped'}else{'resource-context'});areaCodes=@($AreaCodes);selectionSubstitutions=@($selectionSubstitutions)
     texturedContexts=@($rows|Where-Object {$_.features.textured}).Count;untexturedContexts=@($rows|Where-Object {$_.features.untextured}).Count;sharedPaletteContexts=@($rows|Where-Object {$_.features.sharedPalette}).Count;multiMaterialContexts=@($rows|Where-Object {$_.features.multiMaterial}).Count;patternAnimationContexts=@($rows|Where-Object {$_.features.patternAnimation}).Count
     nativePixelEqualContexts=@($rows|Where-Object {$_.parity.equal}).Count;nativePixelDifferentContexts=@($rows|Where-Object {!$_.parity.equal}).Count
     apiculaTotalMilliseconds=$apiculaTotal

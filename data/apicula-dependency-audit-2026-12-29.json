@@ -20839,6 +20839,41 @@
                 "textureExport":  null,
                 "indexWrite":  null
             }
+        },
+        "areaGroupedParityCorrection":  {
+            "status":  "classified_but_invalid_context_grouping",
+            "contextCount":  20,
+            "apiculaPngs":  3832,
+            "nativePngs":  1764,
+            "missingFromNative":  2068,
+            "extraInNative":  0,
+            "matchedPngsPixelEqual":  1764,
+            "matchedPngsPixelDifferent":  0,
+            "apiculaMillisecondsDiscarded":  18773,
+            "nativeMillisecondsDiscarded":  279783,
+            "speedComparisonValid":  false,
+            "groupingError":  "Area-wide groups crossed CandidateNitro context boundaries. The product groups exact ambl/amdj roots; the benchmark combined every extracted Nitro resource under one three-character area code.",
+            "interpretation":  "Missing output names are scope/binding coverage differences. Equal named PNGs have no observed pixel-fidelity difference. Ambiguous groups remain open until rerun with product context boundaries.",
+            "perArea":  [
+                {"area":"C01","missingPngs":418,"representativeMember":"C01M03T1.nsbtx","missingNamesMappedToMember":45,"unresolvedReferences":773,"parseErrors":2},
+                {"area":"C02","missingPngs":465,"representativeMember":"C02M00T1.nsbtx","missingNamesMappedToMember":43,"unresolvedReferences":825,"parseErrors":0},
+                {"area":"C04","missingPngs":327,"representativeMember":"C04M08T1.nsbtx","missingNamesMappedToMember":44,"unresolvedReferences":667,"parseErrors":0},
+                {"area":"D04","missingPngs":47,"representativeMember":"D04M02T1.nsbtx","missingNamesMappedToMember":20,"unresolvedReferences":166,"parseErrors":0},
+                {"area":"D17","missingPngs":231,"representativeMember":"D17M06T1.nsbtx","missingNamesMappedToMember":41,"unresolvedReferences":755,"parseErrors":0},
+                {"area":"F01","missingPngs":62,"representativeMember":"F01M00T1.nsbtx","missingNamesMappedToMember":24,"unresolvedReferences":315,"parseErrors":0},
+                {"area":"F02","missingPngs":2,"representativeMember":"F02M00T1.nsbtx","missingNamesMappedToMember":2,"unresolvedReferences":0,"parseErrors":0},
+                {"area":"F04","missingPngs":1,"representativeMember":"F04M00T1.nsbtx","missingNamesMappedToMember":1,"unresolvedReferences":0,"parseErrors":0},
+                {"area":"F06","missingPngs":3,"representativeMember":"F06M00T1.nsbtx","missingNamesMappedToMember":3,"unresolvedReferences":1,"parseErrors":0},
+                {"area":"F07","missingPngs":18,"representativeMember":"F07M02T1.nsbtx","missingNamesMappedToMember":9,"unresolvedReferences":106,"parseErrors":0},
+                {"area":"F10","missingPngs":18,"representativeMember":"F10M00T1.nsbtx","missingNamesMappedToMember":9,"unresolvedReferences":81,"parseErrors":0},
+                {"area":"F12","missingPngs":4,"representativeMember":"F12M00T1.nsbtx","missingNamesMappedToMember":4,"unresolvedReferences":0,"parseErrors":0},
+                {"area":"F16","missingPngs":3,"representativeMember":"F16M00T1.nsbtx","missingNamesMappedToMember":3,"unresolvedReferences":0,"parseErrors":0},
+                {"area":"F26","missingPngs":1,"representativeMember":"F26M00T1.nsbtx","missingNamesMappedToMember":1,"unresolvedReferences":0,"parseErrors":0},
+                {"area":"F32","missingPngs":2,"representativeMember":"F32M00T1.nsbtx","missingNamesMappedToMember":2,"unresolvedReferences":0,"parseErrors":0},
+                {"area":"F33","missingPngs":2,"representativeMember":"F33M00T1.nsbtx","missingNamesMappedToMember":2,"unresolvedReferences":0,"parseErrors":0},
+                {"area":"M01","missingPngs":374,"representativeMember":"M01M12T1.nsbtx","missingNamesMappedToMember":47,"unresolvedReferences":479,"parseErrors":0},
+                {"area":"M02","missingPngs":90,"representativeMember":"M02M04T1.nsbtx","missingNamesMappedToMember":23,"unresolvedReferences":128,"parseErrors":0}
+            ]
         }
     },    "phases2to6":  [
                        {

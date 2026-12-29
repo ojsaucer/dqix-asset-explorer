@@ -218,6 +218,35 @@ The available valid larger run is a real-USA sample of 200 resource contexts and
 The attempted 40-area run is discarded: a pool-selection bug treated the 1,023-name candidate pool as the requested batch and expanded execution to 966 contexts, most with empty texture outputs. I fixed the selection loop in `scripts/Measure-DqixNativeCandidateBatch.ps1` so it honors `ContextCount`. The discarded run is not parity evidence. The requested sample of at least 40 items / 400 PNGs across areas remains unmeasured; an area-grouped input set is needed because individual map model contexts omit their separate texture-bank members.
 
 The requested full-preparation timing on 20 areas also remains unmeasured. `scripts/Invoke-DqixRomPreparation.ps1` exposes no area allowlist: it performs whole-ROM extraction and runs the registered stages. Its texture stage explicitly uses `Export-DqixTextures.ps1 -SkipConversions`, while the candidate fallback switch is consumed by the C# preparation path. Running that entry point would therefore neither create the requested apples-to-apples 20-area pair nor measure the same path safely. Existing historical full-preparation and stage action times above are not substituted for this requested run. Scan, selection, candidates, texture export, and index-write timings for a 20-area preparation are unmeasured.
+
+### Correction: the 20-area parity timing is not comparable
+
+The previous area-grouped harness put every extracted Nitro resource with the same three-character prefix into one context. That is broader than the product candidate join: `CandidateNitro` joins only the exact `ambl`/`amdj` root; `.mse` sources do not join that regex. The 18,773 ms Apicula and 279,783 ms native figures measured different work and unequal output sets. They are discarded, and imply no speed result. Scan, selection, candidate, texture-export, index-write, and total times on identical inputs remain unmeasured as a pair.
+
+On the saved invalidly-grouped output sets, the 18 non-exact groups are **missing-name differences only**: there are 2,068 Apicula PNG names absent from native; all 1,764 same-named PNGs were pixel-equal, with zero pixel-different PNGs. The missing names were checked against the ROM-derived manifest and native-readable texture records. “Member/count” below names the texture-bank member that owns the greatest number of the group’s missing names; it is a representative, not a claim that every missing PNG came from that one member. Counts in the unresolved column are native unresolved reference occurrences from the overly broad combined area context.
+
+| Area | Missing PNGs | Representative member and missing names mapped there | Unresolved refs | Classification |
+|---|---:|---|---:|---|
+| C01 | 418 | `C01M03T1.nsbtx` — 45 | 773 | Broad-context ambiguous bindings; 2 non-ASCII parse rejections; remaining missing names are unreferenced/extra exports in this comparison. |
+| C02 | 465 | `C02M00T1.nsbtx` — 43 | 825 | Broad-context ambiguous texture/palette bindings plus unreferenced/extra exports. |
+| C04 | 327 | `C04M08T1.nsbtx` — 44 | 667 | Broad-context ambiguous bindings plus unreferenced/extra exports. |
+| D04 | 47 | `D04M02T1.nsbtx` — 20 | 166 | Broad-context ambiguous bindings plus unreferenced/extra exports. |
+| D17 | 231 | `D17M06T1.nsbtx` — 41 | 755 | Broad-context ambiguous bindings plus unreferenced/extra exports. |
+| F01 | 62 | `F01M00T1.nsbtx` — 24 | 315 | Broad-context ambiguous bindings plus unreferenced/extra exports. |
+| F02 | 2 | `F02M00T1.nsbtx` — 2 | 0 | Names exist in the bank but are unreferenced by the gathered native bindings; Apicula `--more-textures` emits them. |
+| F04 | 1 | `F04M00T1.nsbtx` — 1 | 0 | Same: unreferenced bank texture emitted by `--more-textures`. |
+| F06 | 3 | `F06M00T1.nsbtx` — 3 | 1 | One unresolved reference and three missing names; the grouped run does not prove which root owns the reference. |
+| F07 | 18 | `F07M02T1.nsbtx` — 9 | 106 | Broad-context ambiguous bindings plus unreferenced/extra exports. |
+| F10 | 18 | `F10M00T1.nsbtx` — 9 | 81 | Broad-context ambiguous bindings plus unreferenced/extra exports. |
+| F12 | 4 | `F12M00T1.nsbtx` — 4 | 0 | Names exist in the bank but are unreferenced by gathered bindings; `--more-textures` emits them. |
+| F16 | 3 | `F16M00T1.nsbtx` — 3 | 0 | Same: unreferenced bank textures emitted by `--more-textures`. |
+| F26 | 1 | `F26M00T1.nsbtx` — 1 | 0 | Same: unreferenced bank texture emitted by `--more-textures`. |
+| F32 | 2 | `F32M00T1.nsbtx` — 2 | 0 | Names exist in gathered banks but are unreferenced by gathered bindings; the `f33` name is a name-to-source scope warning. |
+| F33 | 2 | `F33M00T1.nsbtx` — 2 | 0 | Names exist in the bank but are unreferenced by gathered bindings; `--more-textures` emits them. |
+| M01 | 374 | `M01M12T1.nsbtx` — 47 | 479 | Broad-context ambiguous bindings plus unreferenced/extra exports. |
+| M02 | 90 | `M02M04T1.nsbtx` — 23 | 128 | Broad-context ambiguous bindings plus unreferenced/extra exports. |
+
+This is a **scope/binding coverage discrepancy in the area-grouped harness**, not evidence of a pixel-fidelity defect in the equal named outputs. The ambiguous cases are not declared harmless: their exact per-root binding must be measured after the harness reproduces `CandidateNitro`’s root grouping. The regression script `scripts/Inspect-DqixAreaParity.ps1` now emits a structured result and a concise table from a JSON file; it is the supported inspection path, avoiding long inline PowerShell JSON expressions.
 ## Ranked plan â€” phases 2 to 6
 
 | Rank / phase | Work | Files likely touched | Risk |
