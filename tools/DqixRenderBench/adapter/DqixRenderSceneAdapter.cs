@@ -40,6 +40,14 @@ public static class DqixRenderSceneAdapter
         public int Texture;
         public float R, G, B, A;
         public int AlphaMode; // 0 Opaque, 1 Mask, 2 Blend, 3 Hidden
+        public bool ApplyMaterial, ApplyAmbient, ApplyNativeOpacity;
+        public int MaterialR = 255, MaterialG = 255, MaterialB = 255;
+        public int AmbientR = 255, AmbientG = 255, AmbientB = 255;
+        public int EmissionR, EmissionG, EmissionB, SpecularR, SpecularG, SpecularB;
+        public int NativeAlpha = 31, IntrinsicAlphaMode;
+        public uint DiffuseAmbient, SpecularEmission, PolygonAttr, TextureParameters, TextureMask;
+        public string PaletteName = "";
+        public int PaletteBase;
     }
 
     sealed class TexEntry
@@ -48,6 +56,9 @@ public static class DqixRenderSceneAdapter
         public int Width, Height;
         public byte[] Rgba;
         public bool RepeatS, RepeatT, MirrorS, MirrorT;
+        public int Format = -1, OriginalWidth, OriginalHeight, PaletteIndex = -1, PaletteCount;
+        public uint Parameters;
+        public string Bank = "", Provenance = "";
     }
 
     sealed class PartEntry
@@ -61,6 +72,8 @@ public static class DqixRenderSceneAdapter
         public int[] Indices;
         public int[] SkinJoints;
         public float[] SkinWeights;
+        public int NativeDrawOrdinal = -1, NativeShapeIndex = -1, NativeNodeIndex = -1, NativeMaterialIndex = -1;
+        public int[] NativeDrawOrdinals = new int[0], NativeShapeIndices = new int[0], NativeNodeIndices = new int[0];
     }
 
     sealed class ClipEntry
@@ -207,14 +220,28 @@ public static class DqixRenderSceneAdapter
         foreach (PartInfo info in infos)
         {
             DqixModelPart part = info.Part;
-            double factor;
-            DqixExportAlphaMode mode = DqixExportMaterialAlpha.Classify(info.Missing, info.Flat, part.NativeAlpha, info.Evidence,
-                info.AnyAlpha, info.PartialAlpha, info.ZeroAlpha, allHiddenAtRest, out factor);
+            // Mirror DqixModelRasterizer.RenderCore exactly, because the GPU image is compared with
+            // the preview software frame: drawable NativeAlpha 0 parts are skipped (the GPU blank
+            // fallback then mirrors the ignore-alpha retry), native 1..30 with alpha evidence scales
+            // alpha and makes the part blend, and any part.HasAlpha part blends. The export-only
+            // DqixExportMaterialAlpha rules (MASK cutout, all-hidden-at-rest Opaque) are NOT the
+            // preview rules and produced visible order/colour differences on complex-textured.
+            int nativeAlpha = Math.Max(0, Math.Min(31, part.NativeAlpha));
+            bool nativeOpacity = info.Drawable && nativeAlpha >= 1 && nativeAlpha <= 30 && info.Evidence;
             int alphaMode;
-            if (mode == DqixExportAlphaMode.Mask) alphaMode = 1;
-            else if (mode == DqixExportAlphaMode.Blend) alphaMode = 2;
-            else if (mode == DqixExportAlphaMode.Hidden) alphaMode = 3;
-            else alphaMode = 0;
+            double factor = 1.0;
+            if (info.Missing) alphaMode = 0;
+            else if (info.Drawable && nativeAlpha == 0) { alphaMode = 3; factor = 0.0; }
+            else
+            {
+                bool alphaPart = part.HasAlpha || nativeOpacity;
+                alphaMode = alphaPart ? 2 : 0;
+                if (nativeOpacity) factor = nativeAlpha / 31.0;
+            }
+            // Intrinsic class without native polygon alpha scaling, used when the GPU blank
+            // fallback disables native opacity: software alphaPart becomes part.HasAlpha.
+            int intrinsicMode = (info.Missing ? false : part.HasAlpha) ? 2 : 0;
+            bool applyNativeOpacity = nativeOpacity;
             float r, g, b, a = (float)factor;
             string disposition;
             int textureId = -1;
@@ -250,6 +277,14 @@ public static class DqixRenderSceneAdapter
                     entry.RepeatS = part.TextureRepeatS; entry.RepeatT = part.TextureRepeatT;
                     entry.MirrorS = part.TextureMirrorS; entry.MirrorT = part.TextureMirrorT;
                     entry.Sha256 = part.TextureSHA256 ?? "";
+                    entry.Format = part.NativeTextureFormat;
+                    entry.Parameters = part.NativeTextureRawParameters;
+                    entry.OriginalWidth = part.NativeTextureOriginalWidth;
+                    entry.OriginalHeight = part.NativeTextureOriginalHeight;
+                    entry.PaletteIndex = part.NativeTexturePaletteIndex;
+                    entry.PaletteCount = part.NativeTexturePaletteCount;
+                    entry.Bank = part.NativeTextureBank ?? "";
+                    entry.Provenance = part.NativeTextureProvenance ?? "";
                     textureId = textures.Count;
                     textures.Add(entry);
                     textureByKey[key] = textureId;
@@ -257,7 +292,14 @@ public static class DqixRenderSceneAdapter
             }
 
             string materialKey = (part.MaterialName ?? "") + "|" + textureId.ToString() + "|" + r.ToString("R") + "," + g.ToString("R") + "," +
-                b.ToString("R") + "," + a.ToString("R") + "|" + alphaMode.ToString() + "|" + (part.DoubleSided ? "ds" : "ss");
+                b.ToString("R") + "," + a.ToString("R") + "|" + alphaMode.ToString() + "|" + (part.DoubleSided ? "ds" : "ss") +
+                "|" + (part.ApplyMaterial ? "am1" : "am0") + "," + part.MaterialR + "," + part.MaterialG + "," + part.MaterialB +
+                "|" + (part.ApplyAmbient ? "aa1" : "aa0") + "," + part.AmbientR + "," + part.AmbientG + "," + part.AmbientB +
+                "," + part.EmissionR + "," + part.EmissionG + "," + part.EmissionB +
+                "," + part.SpecularR + "," + part.SpecularG + "," + part.SpecularB +
+                "|" + nativeAlpha + "|" + (applyNativeOpacity ? "no1" : "no0") + "|" + intrinsicMode.ToString() +
+                "|" + part.NativeDiffuseAmbient + "," + part.NativeSpecularEmission + "," + part.NativePolygonAttr +
+                "," + part.NativeTextureParameters + "," + part.NativeTextureMask + "|" + (part.NativePaletteName ?? "") + "," + part.NativePaletteBase;
             int materialIndex;
             if (!materialByKey.TryGetValue(materialKey, out materialIndex))
             {
@@ -268,6 +310,18 @@ public static class DqixRenderSceneAdapter
                 material.R = r; material.G = g; material.B = b; material.A = a;
                 material.AlphaMode = alphaMode;
                 material.Disposition = disposition;
+                material.ApplyMaterial = part.ApplyMaterial;
+                material.MaterialR = part.MaterialR; material.MaterialG = part.MaterialG; material.MaterialB = part.MaterialB;
+                material.ApplyAmbient = part.ApplyAmbient;
+                material.AmbientR = part.AmbientR; material.AmbientG = part.AmbientG; material.AmbientB = part.AmbientB;
+                material.EmissionR = part.EmissionR; material.EmissionG = part.EmissionG; material.EmissionB = part.EmissionB;
+                material.SpecularR = part.SpecularR; material.SpecularG = part.SpecularG; material.SpecularB = part.SpecularB;
+                material.NativeAlpha = nativeAlpha; material.ApplyNativeOpacity = applyNativeOpacity;
+                material.IntrinsicAlphaMode = intrinsicMode;
+                material.DiffuseAmbient = part.NativeDiffuseAmbient; material.SpecularEmission = part.NativeSpecularEmission;
+                material.PolygonAttr = part.NativePolygonAttr; material.TextureParameters = part.NativeTextureParameters;
+                material.TextureMask = part.NativeTextureMask;
+                material.PaletteName = part.NativePaletteName ?? ""; material.PaletteBase = part.NativePaletteBase;
                 materialIndex = materials.Count;
                 materials.Add(material);
                 materialByKey[materialKey] = materialIndex;
@@ -317,37 +371,34 @@ public static class DqixRenderSceneAdapter
             p.VertexCount = vertexCount;
             p.PackedVertices = packed;
             p.Indices = indices;
+            p.NativeDrawOrdinal = part.NativeDrawOrdinal;
+            p.NativeShapeIndex = part.NativeShapeIndex;
+            p.NativeNodeIndex = part.NativeNodeIndex;
+            p.NativeMaterialIndex = part.NativeMaterialIndex;
+            p.NativeDrawOrdinals = part.NativeDrawOrdinals ?? new int[0];
+            p.NativeShapeIndices = part.NativeShapeIndices ?? new int[0];
+            p.NativeNodeIndices = part.NativeNodeIndices ?? new int[0];
             if (exportSkin)
             {
-                int[] joints = new int[vertexCount * 4];
-                float[] weights = new float[vertexCount * 4];
+                // Slice 3: carry all five loader influences (the loader already normalized them).
+                // Slice 2 exported only the top four renormalized, which changed posed silhouettes
+                // and texture positions compared with the software Pose() on five-influence models.
+                int[] joints = new int[vertexCount * 5];
+                float[] weights = new float[vertexCount * 5];
                 for (int i = 0; i < vertexCount; i++)
                 {
                     int influences = Math.Min(5, skinSource.InfluenceCount[i]);
                     int offset = i * 5;
-                    int selected = 0;
-                    int[] best = new int[4];
-                    double[] bestWeight = new double[4];
-                    for (int k = 0; k < influences; k++)
+                    for (int k = 0; k < 5; k++)
                     {
-                        double w = skinSource.InfluenceWeight[offset + k];
-                        int joint = skinSource.InfluenceJoint[offset + k];
-                        if (w <= 0 || joint < 0 || joint >= jointCount) continue;
-                        if (selected < 4) { best[selected] = joint; bestWeight[selected] = w; selected++; }
-                        else
+                        if (k < influences)
                         {
-                            int smallest = 0;
-                            for (int q = 1; q < 4; q++) if (bestWeight[q] < bestWeight[smallest]) smallest = q;
-                            if (w > bestWeight[smallest]) { best[smallest] = joint; bestWeight[smallest] = w; }
+                            int joint = skinSource.InfluenceJoint[offset + k];
+                            double w = skinSource.InfluenceWeight[offset + k];
+                            joints[i * 5 + k] = (joint >= 0 && joint < jointCount && w > 0) ? joint : 0;
+                            weights[i * 5 + k] = (joint >= 0 && joint < jointCount && w > 0) ? (float)w : 0f;
                         }
-                    }
-                    double total = 0;
-                    for (int k = 0; k < selected; k++) total += bestWeight[k];
-                    if (total <= 0) continue;
-                    for (int k = 0; k < 4; k++)
-                    {
-                        if (k < selected) { joints[i * 4 + k] = best[k]; weights[i * 4 + k] = (float)(bestWeight[k] / total); }
-                        else { joints[i * 4 + k] = 0; weights[i * 4 + k] = 0f; }
+                        else { joints[i * 5 + k] = 0; weights[i * 5 + k] = 0f; }
                     }
                 }
                 p.SkinJoints = joints;
@@ -482,6 +533,72 @@ public static class DqixRenderSceneAdapter
                     WriteMatrix3(writer, local);
                 }
             }
+
+            // Slice 3 optional trailing extension block (matches RenderSceneBinary.WriteExtension).
+            writer.Write((uint)0x32535844);
+            writer.Write(1);
+            float[] bounds = (skinSource != null && skinSource.NativeBounds != null) ? skinSource.NativeBounds : new float[0];
+            writer.Write(bounds.Length);
+            for (int i = 0; i < bounds.Length; i++) writer.Write(bounds[i]);
+            writer.Write(skinSource != null ? skinSource.NativeUpScale : 1f);
+            writer.Write(skinSource != null ? skinSource.NativeVersion : 0);
+            writer.Write(skinSource != null ? skinSource.NativeVertexCount : 0);
+            writer.Write(skinSource != null ? skinSource.NativePolygonCount : 0);
+            writer.Write(skinSource != null ? skinSource.NativeQuadCount : 0);
+            writer.Write(skinSource != null && skinSource.NativeHasEmbeddedTextures);
+            WriteString(writer, skinSource != null ? skinSource.NativeSiblingTexture : "");
+            string[] paletteNames = (skinSource != null && skinSource.NativePaletteNames != null) ? skinSource.NativePaletteNames : new string[0];
+            writer.Write(paletteNames.Length);
+            for (int i = 0; i < paletteNames.Length; i++) WriteString(writer, paletteNames[i]);
+            int[][] palettes = (skinSource != null && skinSource.NativePalettes != null) ? skinSource.NativePalettes : new int[0][];
+            writer.Write(palettes.Length);
+            for (int i = 0; i < palettes.Length; i++)
+            {
+                int[] values = palettes[i] ?? new int[0];
+                writer.Write(values.Length);
+                for (int k = 0; k < values.Length; k++) writer.Write(values[k]);
+            }
+            writer.Write(skinSource != null ? skinSource.NativeTexelBlock : 0);
+            writer.Write(skinSource != null ? skinSource.NativePaletteBound : 0);
+            writer.Write(skinSource != null ? skinSource.NativePaletteConflict : 0);
+            WriteString(writer, skinSource != null ? skinSource.NativeProvenance : "");
+
+            writer.Write(materials.Count);
+            for (int i = 0; i < materials.Count; i++)
+            {
+                MatEntry m = materials[i];
+                writer.Write(m.ApplyMaterial);
+                writer.Write(m.MaterialR); writer.Write(m.MaterialG); writer.Write(m.MaterialB);
+                writer.Write(m.ApplyAmbient);
+                writer.Write(m.AmbientR); writer.Write(m.AmbientG); writer.Write(m.AmbientB);
+                writer.Write(m.EmissionR); writer.Write(m.EmissionG); writer.Write(m.EmissionB);
+                writer.Write(m.SpecularR); writer.Write(m.SpecularG); writer.Write(m.SpecularB);
+                writer.Write(m.NativeAlpha); writer.Write(m.ApplyNativeOpacity); writer.Write(m.IntrinsicAlphaMode);
+                writer.Write(m.DiffuseAmbient); writer.Write(m.SpecularEmission); writer.Write(m.PolygonAttr);
+                writer.Write(m.TextureParameters); writer.Write(m.TextureMask);
+                WriteString(writer, m.PaletteName); writer.Write(m.PaletteBase);
+            }
+
+            writer.Write(textures.Count);
+            for (int i = 0; i < textures.Count; i++)
+            {
+                TexEntry t = textures[i];
+                writer.Write(t.Format); writer.Write(t.Parameters);
+                writer.Write(t.OriginalWidth); writer.Write(t.OriginalHeight);
+                writer.Write(t.PaletteIndex); writer.Write(t.PaletteCount);
+                WriteString(writer, t.Bank); WriteString(writer, t.Provenance);
+            }
+
+            writer.Write(parts.Count);
+            for (int i = 0; i < parts.Count; i++)
+            {
+                PartEntry p = parts[i];
+                writer.Write(p.NativeDrawOrdinal); writer.Write(p.NativeShapeIndex);
+                writer.Write(p.NativeNodeIndex); writer.Write(p.NativeMaterialIndex);
+                WriteInts(writer, p.NativeDrawOrdinals);
+                WriteInts(writer, p.NativeShapeIndices);
+                WriteInts(writer, p.NativeNodeIndices);
+            }
         }
 
         stats.Textures = textures.Count;
@@ -495,6 +612,13 @@ public static class DqixRenderSceneAdapter
         writer.Write((float)m.M21); writer.Write((float)m.M22); writer.Write((float)m.M23); writer.Write(0f);
         writer.Write((float)m.M31); writer.Write((float)m.M32); writer.Write((float)m.M33); writer.Write(0f);
         writer.Write((float)m.OffsetX); writer.Write((float)m.OffsetY); writer.Write((float)m.OffsetZ); writer.Write(1f);
+    }
+
+    static void WriteInts(BinaryWriter writer, int[] values)
+    {
+        values = values ?? new int[0];
+        writer.Write(values.Length);
+        for (int i = 0; i < values.Length; i++) writer.Write(values[i]);
     }
 
     static void WriteString(BinaryWriter writer, string value)

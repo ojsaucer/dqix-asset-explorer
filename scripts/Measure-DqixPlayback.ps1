@@ -26,6 +26,19 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){ throw 'Run with powershell.exe -STA.' }
+function Get-CpuLoadPercent {
+    try {
+        $m = Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average
+        if($m.Count -gt 0 -and $null -ne $m.Average){ return [Math]::Round([double]$m.Average, 1) }
+    } catch { }
+    return -1.0
+}
+function Get-FreePhysicalMemoryMB {
+    try {
+        $o = Get-CimInstance Win32_OperatingSystem
+        return [Math]::Round([double]$o.FreePhysicalMemory / 1024.0, 0)
+    } catch { return -1.0 }
+}
 Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -189,12 +202,25 @@ try {
     $stopTimer.Add_Tick($stopHandler)
     $browser.add_FramePresented($probe.Handler)
     [Windows.Forms.Application]::DoEvents()
+    $loadBefore = Get-CpuLoadPercent
+    $memBefore = Get-FreePhysicalMemoryMB
+    $cpuCounter = $null
+    $loadDuring = -1.0
+    try {
+        $cpuCounter = New-Object System.Diagnostics.PerformanceCounter('Processor','% Processor Time','_Total')
+        [void]$cpuCounter.NextValue()
+    } catch { $cpuCounter = $null }
     $probe.Clear()
     $probe.Restart()
     $stopTimer.Start()
     $browser.PlayAnimation($clip.Name)
     [Windows.Forms.Application]::Run()
     $probe.Stop()
+    if($null -ne $cpuCounter){
+        try { $loadDuring = [Math]::Round([double]$cpuCounter.NextValue(), 1); $cpuCounter.Dispose() } catch { $loadDuring = -1.0 }
+    }
+    $loadAfter = Get-CpuLoadPercent
+    $memAfter = Get-FreePhysicalMemoryMB
     $stopTimer.Stop()
     $stopTimer.Remove_Tick($stopHandler)
     $stopTimer.Dispose()
@@ -284,6 +310,11 @@ try {
         FrameIntervalStdevMs = [Math]::Round($stdev * 1000.0, 3)
         RenderWorkMeanMs = [Math]::Round((($samples | ForEach-Object { [double]$_.WorkMs } | Measure-Object -Average).Average), 3)
         RenderWorkMaxMs = [Math]::Round((($samples | ForEach-Object { [double]$_.WorkMs } | Measure-Object -Maximum).Maximum), 3)
+        CpuLoadBeforePercent = $loadBefore
+        CpuLoadDuringPercent = $loadDuring
+        CpuLoadAfterPercent = $loadAfter
+        FreePhysicalMemoryMBBefore = $memBefore
+        FreePhysicalMemoryMBAfter = $memAfter
         DisplaySlotMs = [Math]::Round($slotSeconds * 1000.0, 3)
         LongFramesOver1_5Slots = $longFrames
         FramesOver20Ms = $overTwentyMs

@@ -32,7 +32,8 @@ param(
     [string]$GpuProbeDll = '',
     [switch]$SkipMaps,
     [switch]$SkipModels,
-    [switch]$SkipGpu
+    [switch]$SkipGpu,
+    [string]$Category = ''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -243,7 +244,8 @@ try {
 
     # --- Models -------------------------------------------------------------------------------
     if (!$SkipModels) {
-    foreach ($pick in $ModelPicks) {
+    $selectedModelPicks = if ([String]::IsNullOrWhiteSpace($Category)) { $ModelPicks } else { @($ModelPicks | Where-Object { $_.Category -eq $Category }) }
+    foreach ($pick in $selectedModelPicks) {
         $category = $pick.Category
         $entry = [ordered]@{
             category = $category
@@ -441,11 +443,30 @@ try {
 
             # GPU offscreen probe (OpenGL backend, same exported verified scene).
             if ($gpuAvailable) {
+                # Slice 3: export the verified scene AFTER the software frame loop so the static GPU
+                # scene carries the final frame's evaluated material/UV/pattern state (maps still
+                # compare frame 0 to frame 0).
+                $exportStats = [DqixExportStats]::new()
+                $clock.Restart()
+                $null = [DqixRenderSceneAdapter]::ExportScene($mesh, [string]$ctx.Id, [IO.Path]::GetFileName(($ctx.Source -split ' > ')[-1]), [string]$ctx.Source, [string]$ctx.SourceSHA256, $commit, $resolver, $scenePath, $exportStats)
+                $entry.gpuSceneExportMs = [Math]::Round($clock.Elapsed.TotalMilliseconds, 2)
+                $entry.gpuSceneExport = [ordered]@{
+                    file = $scenePath; bytes = (Get-Item -LiteralPath $scenePath).Length
+                    parts = $exportStats.ExportedParts; vertices = $exportStats.Vertices; triangles = $exportStats.Triangles
+                    materials = $exportStats.Materials; textures = $exportStats.Textures
+                    texturedParts = $exportStats.Textured; flatParts = $exportStats.Flat; missingTextureParts = $exportStats.Missing
+                    hiddenParts = $exportStats.Hidden; skippedDegenerateParts = $exportStats.SkippedDegenerate
+                    skinned = $exportStats.Skinned; joints = $exportStats.Joints; skinnedParts = $exportStats.SkinnedParts; skinnedVertices = $exportStats.SkinnedVertices
+                    stateFrame = $ModelFrames - 1
+                }
                 $gpuPng = Join-Path $E ("gpu\{0}.png" -f $category)
                 $gpuReport = Join-Path $E ("gpu\{0}.json" -f $category)
                 $gpuLog = Join-Path $E ("logs\gpu-{0}.log" -f $category)
                 $probeArgs = @($GpuProbeDll, '--scene', $scenePath, '--out', $gpuPng, '--report', $gpuReport, '--width', [string]$Width, '--height', [string]$Height, '--frames', [string]$ModelFrames, '--backend', 'opengl')
                 $probeArgs += (Get-CameraArgs $camera)
+                if ($options.FallbackTwoSidedWhenBlank) { $probeArgs += '--fallback-two-sided' }
+                if ($options.FallbackIgnoreAlphaWhenBlank) { $probeArgs += '--fallback-ignore-alpha' }
+                if ($options.FallbackTurnedYawWhenBlank) { $probeArgs += @('--fallback-turned-yaw', '--turned-yaw', (Format-Number $options.TurnedYaw)) }
                 if ($posesFile) { $probeArgs += @('--poses', $posesFile) }
                 $probeOutput = & $DotnetPath @probeArgs 2>&1
                 $probeExit = $LASTEXITCODE
@@ -507,6 +528,12 @@ try {
                         partsCulled = if ($gpuJson.PSObject.Properties['partsCulled']) { [int]$gpuJson.partsCulled } else { 0 }
                         partsHidden = [int]$gpuJson.partsHidden
                         trianglesPerFrame = [int]$gpuJson.trianglesPerFrame
+                        hasVisibleGeometry = if ($gpuJson.PSObject.Properties['hasVisibleGeometry']) { [bool]$gpuJson.hasVisibleGeometry } else { $true }
+                        usedIgnoreAlphaFallback = if ($gpuJson.PSObject.Properties['usedIgnoreAlphaFallback']) { [bool]$gpuJson.usedIgnoreAlphaFallback } else { $false }
+                        usedNativeOpacityDisabledFallback = if ($gpuJson.PSObject.Properties['usedNativeOpacityDisabledFallback']) { [bool]$gpuJson.usedNativeOpacityDisabledFallback } else { $false }
+                        usedTwoSidedFallback = if ($gpuJson.PSObject.Properties['usedTwoSidedFallback']) { [bool]$gpuJson.usedTwoSidedFallback } else { $false }
+                        usedTurnedYawFallback = if ($gpuJson.PSObject.Properties['usedTurnedYawFallback']) { [bool]$gpuJson.usedTurnedYawFallback } else { $false }
+                        renderAttempts = if ($gpuJson.PSObject.Properties['renderAttempts']) { [int]$gpuJson.renderAttempts } else { 1 }
                         peakWorkingSetMb = [double]$gpuJson.peakWorkingSetMb
                         pngSha256 = [string]$gpuJson.pngSha256
                         pixelCompare = $pixelCompare
@@ -526,7 +553,7 @@ try {
     }
 
     # --- Maps ---------------------------------------------------------------------------------
-    if (!$SkipMaps) {
+    if (!$SkipMaps -and [String]::IsNullOrWhiteSpace($Category)) {
         $options = $library.ModelOptions
         $options.CacheDirectory = $modelCache
         foreach ($pick in $MapPicks) {

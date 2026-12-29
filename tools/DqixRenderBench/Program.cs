@@ -29,6 +29,8 @@ namespace Dqix.RenderBench
             string camPosText = null, camTargetText = null;
             int width = 256, height = 192, frames = 120;
             float? camFov = null, camNear = null, camFar = null;
+            bool fallbackTwoSided = false, fallbackIgnoreAlpha = false, fallbackTurnedYaw = false;
+            double turnedYaw = 0.0;
             for (int i = 0; i < args.Length; i++)
             {
                 string a = args[i];
@@ -48,8 +50,12 @@ namespace Dqix.RenderBench
                     case "--cam-fov": camFov = float.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--cam-near": camNear = float.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--cam-far": camFar = float.Parse(Next(), CultureInfo.InvariantCulture); break;
+                    case "--fallback-two-sided": fallbackTwoSided = true; break;
+                    case "--fallback-ignore-alpha": fallbackIgnoreAlpha = true; break;
+                    case "--fallback-turned-yaw": fallbackTurnedYaw = true; break;
+                    case "--turned-yaw": turnedYaw = double.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--help": case "-h":
-                        Console.WriteLine("DqixRenderBench --scene <file.dqixscene> --out <frame.png> [--width 256] [--height 192] [--frames 120] [--report report.json] [--backend opengl] [--poses file.dqixposes] [--cam-pos x,y,z --cam-target x,y,z --cam-fov 45 --cam-near 0.01 --cam-far 100]");
+                        Console.WriteLine("DqixRenderBench --scene <file.dqixscene> --out <frame.png> [--width 256] [--height 192] [--frames 120] [--report report.json] [--backend opengl] [--poses file.dqixposes] [--cam-pos x,y,z --cam-target x,y,z --cam-fov 45 --cam-near 0.01 --cam-far 100] [--fallback-two-sided] [--fallback-ignore-alpha] [--fallback-turned-yaw] [--turned-yaw 0]");
                         return 0;
                     default: throw new ArgumentException("Unknown argument: " + a);
                 }
@@ -125,7 +131,14 @@ namespace Dqix.RenderBench
                     float far = camFar ?? Math.Max(near * 2f, scene.BoundsRadius * 100f);
                     camera = RenderCamera.FromOrbit(scene.BoundsCenter, scene.BoundsRadius, distance, 0.5f, 0.15f, fov, near, far, width, height);
                 }
-                var options = new RenderFrameOptions { Width = width, Height = height };
+                var options = new RenderFrameOptions
+                {
+                    Width = width, Height = height,
+                    FallbackTwoSidedWhenBlank = fallbackTwoSided,
+                    FallbackIgnoreAlphaWhenBlank = fallbackIgnoreAlpha,
+                    FallbackTurnedYawWhenBlank = fallbackTurnedYaw,
+                    TurnedYaw = turnedYaw
+                };
                 RenderFrameResult frame = null;
                 var frameMs = new List<double>(frames);
                 long allocated = 0;
@@ -190,6 +203,12 @@ namespace Dqix.RenderBench
                     ["partsCulled"] = frame.PartsCulled,
                     ["partsHidden"] = frame.PartsHidden,
                     ["trianglesPerFrame"] = frame.Triangles,
+                    ["hasVisibleGeometry"] = frame.HasVisibleGeometry,
+                    ["usedIgnoreAlphaFallback"] = frame.UsedIgnoreAlphaFallback,
+                    ["usedNativeOpacityDisabledFallback"] = frame.UsedNativeOpacityDisabledFallback,
+                    ["usedTwoSidedFallback"] = frame.UsedTwoSidedFallback,
+                    ["usedTurnedYawFallback"] = frame.UsedTurnedYawFallback,
+                    ["renderAttempts"] = frame.RenderAttempts,
                     ["peakWorkingSetMb"] = Math.Round(peak / (1024.0 * 1024.0), 1),
                     ["pngPath"] = Path.GetFullPath(outPath),
                     ["pngSha256"] = HashFile(outPath)

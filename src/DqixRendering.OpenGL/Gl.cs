@@ -18,6 +18,7 @@ namespace Dqix.Rendering.OpenGL
         public const uint GL_ARRAY_BUFFER = 0x8892;
         public const uint GL_ELEMENT_ARRAY_BUFFER = 0x8893;
         public const uint GL_STATIC_DRAW = 0x88E4;
+        public const uint GL_DYNAMIC_DRAW = 0x88E8;
         public const uint GL_FRAGMENT_SHADER = 0x8B30;
         public const uint GL_VERTEX_SHADER = 0x8B31;
         public const uint GL_COMPILE_STATUS = 0x8B81;

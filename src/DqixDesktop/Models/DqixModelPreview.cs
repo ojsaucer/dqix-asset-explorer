@@ -3993,6 +3993,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (GpuRenderingRequested())
         {
             if (gpuViewport == null) gpuViewport = new DqixGpuViewport();
+            gpuViewport.RestFallbackClipTime = restFallbackClipTime;
             int gpuTriangles = 0;
             try
             {
@@ -7287,7 +7288,22 @@ public sealed class DqixGpuViewport : IDisposable
     bool sceneSkinned;
     bool lastFrameBlank;
     bool materialAnimated;
+    bool lastUsedIgnoreAlphaFallback, lastUsedNativeOpacityFallback, lastUsedTwoSidedFallback, lastUsedTurnedYawFallback;
+    int lastRenderAttempts;
     readonly System.Collections.Generic.Dictionary<DqixModelTexture, byte[]> rgbaCache = new System.Collections.Generic.Dictionary<DqixModelTexture, byte[]>();
+    readonly System.Collections.Generic.Dictionary<string, int> textureByKey = new System.Collections.Generic.Dictionary<string, int>(StringComparer.Ordinal);
+    readonly System.Collections.Generic.List<DqixModelPart> partSources = new System.Collections.Generic.List<DqixModelPart>();
+    readonly System.Collections.Generic.List<BuildPart> partInfos = new System.Collections.Generic.List<BuildPart>();
+    readonly System.Collections.Generic.List<BuildPart> materialSources = new System.Collections.Generic.List<BuildPart>();
+    // Software rest fallback shows the first clip pose while clipIndex stays -1; the GPU renders
+    // that pose through the skeletal skinning path so it matches DqixModelSkin.Pose.
+    public double RestFallbackClipTime = double.NaN;
+    public bool LastFrameBlank { get { return lastFrameBlank; } }
+    public bool LastUsedIgnoreAlphaFallback { get { return lastUsedIgnoreAlphaFallback; } }
+    public bool LastUsedNativeOpacityFallback { get { return lastUsedNativeOpacityFallback; } }
+    public bool LastUsedTwoSidedFallback { get { return lastUsedTwoSidedFallback; } }
+    public bool LastUsedTurnedYawFallback { get { return lastUsedTurnedYawFallback; } }
+    public int LastRenderAttempts { get { return lastRenderAttempts; } }
 
     public string Status
     {
@@ -7296,7 +7312,7 @@ public sealed class DqixGpuViewport : IDisposable
             if (failed) return "software (fallback: " + failureReason + ")";
             if (backend == null) return "opengl (not initialized)";
             if (!String.IsNullOrEmpty(fallbackReason)) return "opengl: " + backend.DescribeDevice() + " (software fallback: " + fallbackReason + ")";
-            if (materialAnimated) return "opengl: " + backend.DescribeDevice() + " (CPU material evaluation + scene re-upload; skeletal skinning on GPU)";
+            if (materialAnimated) return "opengl: " + backend.DescribeDevice() + " (CPU material evaluation + incremental scene update; skeletal skinning on GPU)";
             return "opengl: " + backend.DescribeDevice();
         }
     }
@@ -7348,6 +7364,8 @@ public sealed class DqixGpuViewport : IDisposable
         public DqixModelTexture Texture;
         public bool Flat, Missing, AnyAlpha, PartialAlpha, ZeroAlpha, Evidence;
         public float R, G, B;
+        public string TextureKey = "";
+        public int TextureId = -1;
     }
 
     public bool TryRender(DqixModelMesh mesh, int clipIndex, double clipTime, bool smooth, DqixModelCamera view,
@@ -7359,10 +7377,31 @@ public sealed class DqixGpuViewport : IDisposable
         if (!EnsureBackend()) return false;
         // Meshes with BTA0/BMA0/BTP0 tracks: the preview has already evaluated this frame's
         // material/UV/pattern state (DqixModelSkin.ApplyMaterialAnimation) before calling the
-        // renderer. The bridge exports that evaluated state and re-uploads the scene each frame;
-        // skeletal skinning stays on the GPU. This is CPU material evaluation, not GPU material animation.
+        // renderer. The bridge updates only the changed material, UV and texture state in place
+        // (IRenderSceneUpdateBackend); geometry buffers and unchanged textures stay on the GPU.
+        // Skeletal skinning stays on the GPU. This is CPU material evaluation, not GPU material animation.
         materialAnimated = (mesh.MaterialTracks != null && mesh.MaterialTracks.Count > 0) || (mesh.PatternClips != null && mesh.PatternClips.Count > 0);
-        if (!EnsureScene(mesh, resolve, materialAnimated)) return false;
+        if (!EnsureScene(mesh, resolve)) return false;
+        if (materialAnimated)
+        {
+            if (UpdateAnimatedScene(mesh, resolve))
+            {
+                try { backend.UpdateScene(scene); }
+                catch (Exception ex)
+                {
+                    failureReason = ex.Message; failed = true; sceneMesh = null; scene = null;
+                    try { backend.Dispose(); } catch (Exception) { }
+                    backend = null;
+                    return false;
+                }
+            }
+            else
+            {
+                // Structure changed (part/vertex/index counts): rebuild and upload once.
+                sceneMesh = null; scene = null;
+                if (!EnsureScene(mesh, resolve)) return false;
+            }
+        }
 
         float aspect = target.Height > 0 ? target.Width / (float)target.Height : 4f / 3f;
         camera.Position = new System.Numerics.Vector3((float)view.Position.X, (float)view.Position.Y, (float)view.Position.Z);
@@ -7381,8 +7420,15 @@ public sealed class DqixGpuViewport : IDisposable
                 poseMatrices = new System.Numerics.Matrix4x4[jointCount];
                 poseFloats = new float[jointCount * 16];
             }
-            if (clipIndex >= 0 && mesh.Clips != null && clipIndex < mesh.Clips.Count
-                && DqixModelSkin.SkinMatricesToFloats(mesh, clipIndex, clipTime, smooth, poseFloats))
+            int poseClip = clipIndex;
+            double poseTime = clipTime;
+            if (poseClip < 0 && !double.IsNaN(RestFallbackClipTime) && mesh.Clips != null && mesh.Clips.Count > 0)
+            {
+                poseClip = 0;
+                poseTime = RestFallbackClipTime;
+            }
+            if (poseClip >= 0 && mesh.Clips != null && poseClip < mesh.Clips.Count
+                && DqixModelSkin.SkinMatricesToFloats(mesh, poseClip, poseTime, smooth, poseFloats))
             {
                 for (int j = 0; j < jointCount; j++)
                 {
@@ -7414,6 +7460,15 @@ public sealed class DqixGpuViewport : IDisposable
         options.DrawTextured = true;
         options.HonorDoubleSided = raster.HonorDoubleSided;
         options.AlphaBlending = true;
+        // Match DqixModelRasterizer.RenderChain inside the backend. The preview keeps ownership of
+        // the edge-on camera turn (ApplyBlankRestFallbacks changes yaw and calls back into the GPU),
+        // so TurnedYawWhenBlank stays false here. Active clips keep the ignore-alpha suppression
+        // from RenderCurrent: a part hidden by alpha 0 during playback stays hidden.
+        bool activeClip = clipIndex >= 0 && mesh.Clips != null && clipIndex < mesh.Clips.Count;
+        options.FallbackTwoSidedWhenBlank = raster.FallbackTwoSidedWhenBlank;
+        options.FallbackIgnoreAlphaWhenBlank = raster.FallbackIgnoreAlphaWhenBlank && !activeClip;
+        options.FallbackTurnedYawWhenBlank = false;
+        options.TurnedYaw = raster.TurnedYaw;
 
         Dqix.Rendering.RenderFrameResult frame = backend.RenderFrame(camera, options, framePose);
         byte[] source = frame.PixelsRgba;
@@ -7427,24 +7482,24 @@ public sealed class DqixGpuViewport : IDisposable
             destination[i] = b; destination[i + 1] = g; destination[i + 2] = r; destination[i + 3] = 255;
             if (!hasGeometry && (r != bgR || g != bgG || b != bgB)) hasGeometry = true;
         }
-        if (!hasGeometry)
-        {
-            // Blank GPU frame: let the software path apply its blank-model fallbacks so a model the
-            // GPU draws empty is not lost. The software result becomes the frame shown.
-            lastFrameBlank = true;
-            fallbackReason = "blank GPU frame handed to the software fallback";
-            return false;
-        }
-        lastFrameBlank = false;
-        target.HasVisibleGeometry = true;
+        lastFrameBlank = !hasGeometry;
+        lastUsedIgnoreAlphaFallback = frame.UsedIgnoreAlphaFallback;
+        lastUsedNativeOpacityFallback = frame.UsedNativeOpacityDisabledFallback;
+        lastUsedTwoSidedFallback = frame.UsedTwoSidedFallback;
+        lastUsedTurnedYawFallback = frame.UsedTurnedYawFallback;
+        lastRenderAttempts = frame.RenderAttempts;
+        // A frame that is still blank after the GPU fallback chain is returned as a blank GPU
+        // frame (not a software fallback): the preview's blank-rest logic then tries the first
+        // clip pose or the turned camera and re-enters the GPU path with that state.
+        target.HasVisibleGeometry = hasGeometry;
         target.UsedTurnedYawFallback = false;
         triangles = frame.Triangles;
         return true;
     }
 
-    bool EnsureScene(DqixModelMesh mesh, Func<DqixModelPart, DqixModelTexture> resolve, bool forceRebuild)
+    bool EnsureScene(DqixModelMesh mesh, Func<DqixModelPart, DqixModelTexture> resolve)
     {
-        if (!forceRebuild && backend.HasScene && ReferenceEquals(sceneMesh, mesh) && scene != null) return true;
+        if (backend.HasScene && ReferenceEquals(sceneMesh, mesh) && scene != null) return true;
         try
         {
             if (!ReferenceEquals(sceneMesh, mesh)) rgbaCache.Clear();
@@ -7465,6 +7520,71 @@ public sealed class DqixGpuViewport : IDisposable
         }
     }
 
+    static string TextureKeyForPart(DqixModelPart part)
+    {
+        return (part.TexturePath ?? "") + "|" + (part.TextureRepeatS ? "s1" : "s0") + (part.TextureRepeatT ? "t1" : "t0")
+            + (part.TextureMirrorS ? "ms1" : "ms0") + (part.TextureMirrorT ? "mt1" : "mt0");
+    }
+
+    // Mirrors DqixModelRasterizer.RenderCore alpha classification (not the export-only Classify),
+    // so the GPU preview frame matches the software preview frame.
+    static void ClassifyPreview(BuildPart info, DqixModelPart part,
+        out Dqix.Rendering.RenderAlphaMode alphaMode, out int intrinsicMode, out bool applyNativeOpacity, out int nativeAlpha,
+        out string disposition, out float r, out float g, out float b, out float a)
+    {
+        int na = Math.Max(0, Math.Min(31, part.NativeAlpha));
+        bool drawable = !info.Missing && (info.Flat || info.Texture != null);
+        bool nativeOpacity = drawable && na >= 1 && na <= 30 && info.Evidence;
+        int mode;
+        if (info.Missing) mode = 0;
+        else if (drawable && na == 0) mode = 3;
+        else mode = (part.HasAlpha || nativeOpacity) ? 2 : 0;
+        alphaMode = (Dqix.Rendering.RenderAlphaMode)mode;
+        intrinsicMode = (info.Missing ? false : part.HasAlpha) ? 2 : 0;
+        applyNativeOpacity = nativeOpacity;
+        nativeAlpha = na;
+        if (info.Missing) { r = 1f; g = 0f; b = 1f; a = 1f; disposition = "missing-texture"; }
+        else if (info.Flat) { r = info.R; g = info.G; b = info.B; a = mode == 3 ? 0f : (nativeOpacity ? na / 31f : 1f); disposition = "flat-color"; }
+        else { r = 1f; g = 1f; b = 1f; a = mode == 3 ? 0f : (nativeOpacity ? na / 31f : 1f); disposition = "textured"; }
+    }
+
+    int ResolveTextureId(DqixModelPart part, DqixModelTexture tex, List<Dqix.Rendering.RenderTexture> textures)
+    {
+        string key = TextureKeyForPart(part);
+        int textureId;
+        if (textureByKey.TryGetValue(key, out textureId)) return textureId;
+        byte[] rgba;
+        if (!rgbaCache.TryGetValue(tex, out rgba) || rgba == null || rgba.Length != tex.Width * tex.Height * 4)
+        {
+            byte[] bgra = tex.Pixels;
+            int bytes = tex.Width * tex.Height * 4;
+            rgba = new byte[bytes];
+            for (int i = 0; i < bytes; i += 4)
+            {
+                rgba[i] = bgra[i + 2]; rgba[i + 1] = bgra[i + 1]; rgba[i + 2] = bgra[i]; rgba[i + 3] = bgra[i + 3];
+            }
+            rgbaCache[tex] = rgba;
+        }
+        var rt = new Dqix.Rendering.RenderTexture();
+        rt.Name = System.IO.Path.GetFileName(part.TexturePath ?? "");
+        rt.Width = tex.Width; rt.Height = tex.Height; rt.PixelsRgba = rgba;
+        rt.RepeatS = part.TextureRepeatS; rt.RepeatT = part.TextureRepeatT;
+        rt.MirrorS = part.TextureMirrorS; rt.MirrorT = part.TextureMirrorT;
+        rt.Sha256 = part.TextureSHA256 ?? "";
+        rt.Format = part.NativeTextureFormat;
+        rt.Parameters = part.NativeTextureRawParameters;
+        rt.OriginalWidth = part.NativeTextureOriginalWidth;
+        rt.OriginalHeight = part.NativeTextureOriginalHeight;
+        rt.PaletteIndex = part.NativeTexturePaletteIndex;
+        rt.PaletteCount = part.NativeTexturePaletteCount;
+        rt.Bank = part.NativeTextureBank ?? "";
+        rt.Provenance = part.NativeTextureProvenance ?? "";
+        textureId = textures.Count;
+        textures.Add(rt);
+        textureByKey[key] = textureId;
+        return textureId;
+    }
+
     Dqix.Rendering.RenderScene BuildScene(DqixModelMesh mesh, Func<DqixModelPart, DqixModelTexture> resolve)
     {
         var result = new Dqix.Rendering.RenderScene();
@@ -7473,12 +7593,26 @@ public sealed class DqixGpuViewport : IDisposable
         DqixModelCameraBounds.Fit(mesh, out boundsCenter, out boundsRadius);
         result.BoundsCenter = ToVector3(boundsCenter);
         result.BoundsRadius = (float)boundsRadius;
+        // Optional native scene data (Agent 1 contract gaps); defaults mean not provided.
+        result.DeclaredBounds = mesh.NativeBounds ?? new float[0];
+        result.UpScale = mesh.NativeUpScale;
+        result.NativeVersion = mesh.NativeVersion;
+        result.NativeVertexCount = mesh.NativeVertexCount;
+        result.NativePolygonCount = mesh.NativePolygonCount;
+        result.NativeQuadCount = mesh.NativeQuadCount;
+        result.HasEmbeddedTextures = mesh.NativeHasEmbeddedTextures;
+        result.SiblingTexture = mesh.NativeSiblingTexture ?? "";
+        result.PaletteNames = mesh.NativePaletteNames ?? new string[0];
+        result.Palettes = mesh.NativePalettes ?? new int[0][];
+        result.TexelBlock = mesh.NativeTexelBlock;
+        result.PaletteBound = mesh.NativePaletteBound;
+        result.PaletteConflict = mesh.NativePaletteConflict;
+        result.Provenance = mesh.NativeProvenance ?? "";
         var materials = new System.Collections.Generic.List<Dqix.Rendering.RenderMaterial>();
         var materialByKey = new System.Collections.Generic.Dictionary<string, int>(StringComparer.Ordinal);
         var textures = new System.Collections.Generic.List<Dqix.Rendering.RenderTexture>();
-        var textureByKey = new System.Collections.Generic.Dictionary<string, int>(StringComparer.Ordinal);
+        textureByKey.Clear(); partSources.Clear(); partInfos.Clear(); materialSources.Clear();
         var parts = new System.Collections.Generic.List<BuildPart>();
-        bool anyHiddenAtRest = false, anyVisibleAtRest = false;
         for (int pi = 0; pi < mesh.Parts.Count; pi++)
         {
             DqixModelPart part = mesh.Parts[pi];
@@ -7507,14 +7641,9 @@ public sealed class DqixGpuViewport : IDisposable
                 }
                 else info.Missing = true;
             }
-            if (info.Missing || info.Flat == false) anyVisibleAtRest = true;
-            else if (part.NativeAlpha == 0) anyHiddenAtRest = true;
-            else anyVisibleAtRest = true;
             parts.Add(info);
         }
-        bool allHiddenAtRest = anyHiddenAtRest && !anyVisibleAtRest;
         bool skinned = mesh.Clips != null && mesh.Clips.Count > 0 ? DqixModelSkin.Supported(mesh) : false;
-        DqixModelMesh skinMesh = skinned ? mesh : null;
         bool skinUsable = skinned && mesh.JointParent != null && mesh.JointParent.Length > 0 && mesh.BindPositions != null
             && mesh.InfluenceCount != null && mesh.InfluenceJoint != null && mesh.InfluenceWeight != null;
         // Only enable GPU skinning when every drawable part carries the full shared bind vertex set.
@@ -7533,51 +7662,30 @@ public sealed class DqixGpuViewport : IDisposable
         {
             BuildPart info = parts[pi];
             DqixModelPart part = info.Part;
-            double factor;
-            DqixExportAlphaMode mode = DqixExportMaterialAlpha.Classify(info.Missing, info.Flat, part.NativeAlpha, info.Evidence,
-                info.AnyAlpha, info.PartialAlpha, info.ZeroAlpha, allHiddenAtRest, out factor);
-            Dqix.Rendering.RenderAlphaMode alphaMode = Dqix.Rendering.RenderAlphaMode.Opaque;
-            if (mode == DqixExportAlphaMode.Mask) alphaMode = Dqix.Rendering.RenderAlphaMode.Mask;
-            else if (mode == DqixExportAlphaMode.Blend) alphaMode = Dqix.Rendering.RenderAlphaMode.Blend;
-            else if (mode == DqixExportAlphaMode.Hidden) alphaMode = Dqix.Rendering.RenderAlphaMode.Hidden;
-            float r, g, b, a = (float)factor;
+            Dqix.Rendering.RenderAlphaMode alphaMode;
+            int alphaModeInt = 0, intrinsicMode;
+            bool applyNativeOpacity;
+            int nativeAlpha;
             string disposition;
+            float r, g, b, a;
+            ClassifyPreview(info, part, out alphaMode, out intrinsicMode, out applyNativeOpacity, out nativeAlpha, out disposition, out r, out g, out b, out a);
+            alphaModeInt = (int)alphaMode;
             int textureId = -1;
-            if (info.Missing) { r = 1f; g = 0f; b = 1f; a = 1f; disposition = "missing-texture"; }
-            else if (info.Flat) { r = info.R; g = info.G; b = info.B; disposition = "flat-color"; }
-            else
+            info.TextureKey = TextureKeyForPart(part);
+            if (!info.Missing && !info.Flat)
             {
-                r = 1f; g = 1f; b = 1f; disposition = "textured";
-                string key = (part.TexturePath ?? "") + "|" + (part.TextureRepeatS ? "s1" : "s0") + (part.TextureRepeatT ? "t1" : "t0")
-                    + (part.TextureMirrorS ? "ms1" : "ms0") + (part.TextureMirrorT ? "mt1" : "mt0");
-                if (!textureByKey.TryGetValue(key, out textureId))
-                {
-                    DqixModelTexture tex = info.Texture;
-                    byte[] rgba;
-                    if (!rgbaCache.TryGetValue(tex, out rgba) || rgba == null || rgba.Length != tex.Width * tex.Height * 4)
-                    {
-                        byte[] bgra = tex.Pixels;
-                        int bytes = tex.Width * tex.Height * 4;
-                        rgba = new byte[bytes];
-                        for (int i = 0; i < bytes; i += 4)
-                        {
-                            rgba[i] = bgra[i + 2]; rgba[i + 1] = bgra[i + 1]; rgba[i + 2] = bgra[i]; rgba[i + 3] = bgra[i + 3];
-                        }
-                        rgbaCache[tex] = rgba;
-                    }
-                    var rt = new Dqix.Rendering.RenderTexture();
-                    rt.Name = System.IO.Path.GetFileName(part.TexturePath ?? "");
-                    rt.Width = tex.Width; rt.Height = tex.Height; rt.PixelsRgba = rgba;
-                    rt.RepeatS = part.TextureRepeatS; rt.RepeatT = part.TextureRepeatT;
-                    rt.MirrorS = part.TextureMirrorS; rt.MirrorT = part.TextureMirrorT;
-                    rt.Sha256 = part.TextureSHA256 ?? "";
-                    textureId = textures.Count;
-                    textures.Add(rt);
-                    textureByKey[key] = textureId;
-                }
+                textureId = ResolveTextureId(part, info.Texture, textures);
+                info.TextureId = textureId;
             }
             string materialKey = (part.MaterialName ?? "") + "|" + textureId.ToString() + "|" + r.ToString("R") + "," + g.ToString("R") + "," + b.ToString("R") + "," + a.ToString("R")
-                + "|" + ((int)alphaMode).ToString() + "|" + (part.DoubleSided ? "ds" : "ss");
+                + "|" + alphaModeInt.ToString() + "|" + (part.DoubleSided ? "ds" : "ss") +
+                "|" + (part.ApplyMaterial ? "am1" : "am0") + "," + part.MaterialR + "," + part.MaterialG + "," + part.MaterialB +
+                "|" + (part.ApplyAmbient ? "aa1" : "aa0") + "," + part.AmbientR + "," + part.AmbientG + "," + part.AmbientB +
+                "," + part.EmissionR + "," + part.EmissionG + "," + part.EmissionB +
+                "," + part.SpecularR + "," + part.SpecularG + "," + part.SpecularB +
+                "|" + nativeAlpha + "|" + (applyNativeOpacity ? "no1" : "no0") + "|" + intrinsicMode.ToString() +
+                "|" + part.NativeDiffuseAmbient + "," + part.NativeSpecularEmission + "," + part.NativePolygonAttr +
+                "," + part.NativeTextureParameters + "," + part.NativeTextureMask + "|" + (part.NativePaletteName ?? "") + "," + part.NativePaletteBase;
             int materialIndex;
             if (!materialByKey.TryGetValue(materialKey, out materialIndex))
             {
@@ -7589,8 +7697,22 @@ public sealed class DqixGpuViewport : IDisposable
                 material.AlphaMode = alphaMode;
                 material.AlphaCutoff = 0.5f;
                 material.Disposition = disposition;
+                material.DoubleSided = part.DoubleSided;
+                material.ApplyMaterial = part.ApplyMaterial;
+                material.MaterialR = part.MaterialR; material.MaterialG = part.MaterialG; material.MaterialB = part.MaterialB;
+                material.ApplyAmbient = part.ApplyAmbient;
+                material.AmbientR = part.AmbientR; material.AmbientG = part.AmbientG; material.AmbientB = part.AmbientB;
+                material.EmissionR = part.EmissionR; material.EmissionG = part.EmissionG; material.EmissionB = part.EmissionB;
+                material.SpecularR = part.SpecularR; material.SpecularG = part.SpecularG; material.SpecularB = part.SpecularB;
+                material.NativeAlpha = nativeAlpha; material.ApplyNativeOpacity = applyNativeOpacity;
+                material.IntrinsicAlphaMode = (Dqix.Rendering.RenderAlphaMode)intrinsicMode;
+                material.DiffuseAmbient = part.NativeDiffuseAmbient; material.SpecularEmission = part.NativeSpecularEmission;
+                material.PolygonAttr = part.NativePolygonAttr; material.TextureParameters = part.NativeTextureParameters;
+                material.TextureMask = part.NativeTextureMask;
+                material.PaletteName = part.NativePaletteName ?? ""; material.PaletteBase = part.NativePaletteBase;
                 materialIndex = materials.Count;
                 materials.Add(material);
+                materialSources.Add(info);
                 materialByKey[materialKey] = materialIndex;
             }
 
@@ -7604,6 +7726,13 @@ public sealed class DqixGpuViewport : IDisposable
             rp.DoubleSided = part.DoubleSided;
             rp.Visible = !part.HiddenByNodeVisibility;
             rp.NativeOpacity = Math.Max(0, Math.Min(31, part.NativeAlpha)) / 31f;
+            rp.NativeDrawOrdinal = part.NativeDrawOrdinal;
+            rp.NativeShapeIndex = part.NativeShapeIndex;
+            rp.NativeNodeIndex = part.NativeNodeIndex;
+            rp.NativeMaterialIndex = part.NativeMaterialIndex;
+            rp.NativeDrawOrdinals = part.NativeDrawOrdinals ?? new int[0];
+            rp.NativeShapeIndices = part.NativeShapeIndices ?? new int[0];
+            rp.NativeNodeIndices = part.NativeNodeIndices ?? new int[0];
             rp.Vertices = new Dqix.Rendering.RenderVertex[vertexCount];
             for (int i = 0; i < vertexCount; i++)
             {
@@ -7617,35 +7746,23 @@ public sealed class DqixGpuViewport : IDisposable
             }
             if (skinUsable)
             {
-                int[] joints = new int[vertexCount * 4];
-                float[] weights = new float[vertexCount * 4];
+                // Carry all five loader influences (already normalized), matching software Pose().
+                int[] joints = new int[vertexCount * 5];
+                float[] weights = new float[vertexCount * 5];
                 for (int i = 0; i < vertexCount; i++)
                 {
                     int influences = Math.Min(5, mesh.InfluenceCount[i]);
                     int offset = i * 5;
-                    int selected = 0;
-                    int[] best = new int[4];
-                    double[] bestWeight = new double[4];
-                    for (int k = 0; k < influences; k++)
+                    for (int k = 0; k < 5; k++)
                     {
-                        double w = mesh.InfluenceWeight[offset + k];
-                        int joint = mesh.InfluenceJoint[offset + k];
-                        if (w <= 0 || joint < 0 || joint >= jointCount) continue;
-                        if (selected < 4) { best[selected] = joint; bestWeight[selected] = w; selected++; }
-                        else
+                        if (k < influences)
                         {
-                            int smallest = 0;
-                            for (int q = 1; q < 4; q++) if (bestWeight[q] < bestWeight[smallest]) smallest = q;
-                            if (w > bestWeight[smallest]) { best[smallest] = joint; bestWeight[smallest] = w; }
+                            int joint = mesh.InfluenceJoint[offset + k];
+                            double w = mesh.InfluenceWeight[offset + k];
+                            joints[i * 5 + k] = (joint >= 0 && joint < jointCount && w > 0) ? joint : 0;
+                            weights[i * 5 + k] = (joint >= 0 && joint < jointCount && w > 0) ? (float)w : 0f;
                         }
-                    }
-                    double total = 0;
-                    for (int k = 0; k < selected; k++) total += bestWeight[k];
-                    if (total <= 0) continue;
-                    for (int k = 0; k < 4; k++)
-                    {
-                        if (k < selected) { joints[i * 4 + k] = best[k]; weights[i * 4 + k] = (float)(bestWeight[k] / total); }
-                        else { joints[i * 4 + k] = 0; weights[i * 4 + k] = 0f; }
+                        else { joints[i * 5 + k] = 0; weights[i * 5 + k] = 0f; }
                     }
                 }
                 rp.SkinJointIndices = joints;
@@ -7663,6 +7780,8 @@ public sealed class DqixGpuViewport : IDisposable
             if (used != indices.Length) Array.Resize(ref indices, used);
             rp.Indices = indices;
             result.Parts.Add(rp);
+            partSources.Add(part);
+            partInfos.Add(info);
         }
         result.Materials = materials;
         result.Textures = textures;
@@ -7700,6 +7819,97 @@ public sealed class DqixGpuViewport : IDisposable
         return result;
     }
 
+    void RefreshPartTexture(BuildPart info, DqixModelPart part, Func<DqixModelPart, DqixModelTexture> resolve,
+        List<Dqix.Rendering.RenderTexture> textures)
+    {
+        DqixModelTexture tex = null;
+        if (!String.IsNullOrEmpty(part.TexturePath) && resolve != null)
+        {
+            try { tex = resolve(part); } catch (Exception) { tex = null; }
+        }
+        if (tex != null && tex.Width > 0 && tex.Height > 0 && tex.Pixels != null && tex.Pixels.Length >= tex.Width * tex.Height * 4)
+        {
+            if (!ReferenceEquals(tex, info.Texture))
+            {
+                bool any, partial, zero;
+                DqixExportMaterialAlpha.TextureStats(tex.Pixels, out any, out partial, out zero);
+                info.Texture = tex;
+                info.AnyAlpha = any; info.PartialAlpha = partial; info.ZeroAlpha = zero;
+            }
+            info.Missing = false;
+            info.Evidence = part.HasAlpha || tex.HasAlphaEvidence;
+            string key = TextureKeyForPart(part);
+            if (key != info.TextureKey || info.TextureId < 0 || info.TextureId >= textures.Count)
+            {
+                info.TextureKey = key;
+                info.TextureId = ResolveTextureId(part, tex, textures);
+            }
+        }
+        else
+        {
+            info.Missing = true; info.Texture = null; info.TextureId = -1; info.TextureKey = "";
+        }
+    }
+
+    // In-place update of the evaluated material/UV/pattern state written by
+    // DqixModelSkin.ApplyMaterialAnimation. Only changed UVs and materials reach the backend's
+    // incremental update; static vertex/index buffers and unchanged textures are kept.
+    bool UpdateAnimatedScene(DqixModelMesh mesh, Func<DqixModelPart, DqixModelTexture> resolve)
+    {
+        if (scene == null || !ReferenceEquals(sceneMesh, mesh)) return false;
+        if (scene.Parts.Count != partSources.Count || scene.Materials.Count != materialSources.Count) return false;
+        for (int i = 0; i < scene.Parts.Count; i++)
+        {
+            DqixModelPart part = partSources[i];
+            BuildPart info = partInfos[i];
+            Dqix.Rendering.RenderPart rp = scene.Parts[i];
+            if (part == null || info == null || rp == null || rp.Vertices == null || part.Positions == null) return false;
+            if (part.Positions.Count != rp.Vertices.Length) return false;
+            if (!info.Flat) RefreshPartTexture(info, part, resolve, scene.Textures);
+            rp.NativeOpacity = Math.Max(0, Math.Min(31, part.NativeAlpha)) / 31f;
+            if (part.UV != null && part.UV.Count == rp.Vertices.Length)
+            {
+                for (int k = 0; k < rp.Vertices.Length; k++)
+                {
+                    System.Windows.Point uv = part.UV[k];
+                    rp.Vertices[k].Uv = new System.Numerics.Vector2((float)uv.X, (float)uv.Y);
+                }
+            }
+        }
+        for (int mi = 0; mi < scene.Materials.Count; mi++)
+        {
+            BuildPart info = materialSources[mi];
+            Dqix.Rendering.RenderMaterial m = scene.Materials[mi];
+            if (info == null || info.Part == null || m == null) return false;
+            DqixModelPart part = info.Part;
+            Dqix.Rendering.RenderAlphaMode alphaMode;
+            int intrinsicMode;
+            bool applyNativeOpacity;
+            int nativeAlpha;
+            string disposition;
+            float r, g, b, a;
+            ClassifyPreview(info, part, out alphaMode, out intrinsicMode, out applyNativeOpacity, out nativeAlpha, out disposition, out r, out g, out b, out a);
+            m.Texture = info.TextureId;
+            m.DiffuseColor = new System.Numerics.Vector4(r, g, b, a);
+            m.AlphaMode = alphaMode;
+            m.Disposition = disposition;
+            m.DoubleSided = part.DoubleSided;
+            m.ApplyMaterial = part.ApplyMaterial;
+            m.MaterialR = part.MaterialR; m.MaterialG = part.MaterialG; m.MaterialB = part.MaterialB;
+            m.ApplyAmbient = part.ApplyAmbient;
+            m.AmbientR = part.AmbientR; m.AmbientG = part.AmbientG; m.AmbientB = part.AmbientB;
+            m.EmissionR = part.EmissionR; m.EmissionG = part.EmissionG; m.EmissionB = part.EmissionB;
+            m.SpecularR = part.SpecularR; m.SpecularG = part.SpecularG; m.SpecularB = part.SpecularB;
+            m.NativeAlpha = nativeAlpha; m.ApplyNativeOpacity = applyNativeOpacity;
+            m.IntrinsicAlphaMode = (Dqix.Rendering.RenderAlphaMode)intrinsicMode;
+            m.DiffuseAmbient = part.NativeDiffuseAmbient; m.SpecularEmission = part.NativeSpecularEmission;
+            m.PolygonAttr = part.NativePolygonAttr; m.TextureParameters = part.NativeTextureParameters;
+            m.TextureMask = part.NativeTextureMask;
+            m.PaletteName = part.NativePaletteName ?? ""; m.PaletteBase = part.NativePaletteBase;
+        }
+        return true;
+    }
+
     public void Dispose()
     {
         try { if (backend != null) backend.Dispose(); } catch (Exception) { }
@@ -7707,6 +7917,7 @@ public sealed class DqixGpuViewport : IDisposable
         scene = null;
         sceneMesh = null;
         rgbaCache.Clear();
+        textureByKey.Clear(); partSources.Clear(); partInfos.Clear(); materialSources.Clear();
         materialAnimated = false;
     }
 }

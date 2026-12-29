@@ -13,6 +13,10 @@ namespace Dqix.Rendering
     {
         public const string Magic = "DQIXSCN1";
         public const int Version = 1;
+        // Optional trailing extension block (slice 3 Agent 1 contract gaps). Version 1 readers
+        // stop after the skeleton and ignore these bytes, so old and new files stay compatible.
+        public const uint ExtensionMagic = 0x32535844;
+        public const int ExtensionVersion = 1;
 
         public static void Write(string path, RenderScene scene)
         {
@@ -104,6 +108,7 @@ namespace Dqix.Rendering
                     WriteMatrices(writer, s.InverseBind);
                     WriteMatrices(writer, s.RestLocal);
                 }
+                WriteExtension(writer, scene);
             }
         }
 
@@ -216,8 +221,155 @@ namespace Dqix.Rendering
                     s.RestLocal = ReadMatrices(reader);
                     scene.Skeleton = s;
                 }
+                if (stream.Position < stream.Length) ReadExtension(reader, scene);
                 return scene;
             }
+        }
+
+        static void WriteExtension(BinaryWriter writer, RenderScene scene)
+        {
+            writer.Write(ExtensionMagic);
+            writer.Write(ExtensionVersion);
+            float[] bounds = scene.DeclaredBounds ?? Array.Empty<float>();
+            writer.Write(bounds.Length);
+            foreach (float value in bounds) writer.Write(value);
+            writer.Write(scene.UpScale);
+            writer.Write(scene.NativeVersion); writer.Write(scene.NativeVertexCount);
+            writer.Write(scene.NativePolygonCount); writer.Write(scene.NativeQuadCount);
+            writer.Write(scene.HasEmbeddedTextures);
+            WriteString(writer, scene.SiblingTexture);
+            string[] paletteNames = scene.PaletteNames ?? Array.Empty<string>();
+            writer.Write(paletteNames.Length);
+            foreach (string value in paletteNames) WriteString(writer, value);
+            int[][] palettes = scene.Palettes ?? Array.Empty<int[]>();
+            writer.Write(palettes.Length);
+            foreach (int[] palette in palettes)
+            {
+                int[] values = palette ?? Array.Empty<int>();
+                writer.Write(values.Length);
+                foreach (int value in values) writer.Write(value);
+            }
+            writer.Write(scene.TexelBlock); writer.Write(scene.PaletteBound); writer.Write(scene.PaletteConflict);
+            WriteString(writer, scene.Provenance);
+
+            writer.Write(scene.Materials.Count);
+            foreach (RenderMaterial m in scene.Materials)
+            {
+                writer.Write(m.ApplyMaterial);
+                writer.Write(m.MaterialR); writer.Write(m.MaterialG); writer.Write(m.MaterialB);
+                writer.Write(m.ApplyAmbient);
+                writer.Write(m.AmbientR); writer.Write(m.AmbientG); writer.Write(m.AmbientB);
+                writer.Write(m.EmissionR); writer.Write(m.EmissionG); writer.Write(m.EmissionB);
+                writer.Write(m.SpecularR); writer.Write(m.SpecularG); writer.Write(m.SpecularB);
+                writer.Write(m.NativeAlpha); writer.Write(m.ApplyNativeOpacity); writer.Write((int)m.IntrinsicAlphaMode);
+                writer.Write(m.DiffuseAmbient); writer.Write(m.SpecularEmission); writer.Write(m.PolygonAttr);
+                writer.Write(m.TextureParameters); writer.Write(m.TextureMask);
+                WriteString(writer, m.PaletteName); writer.Write(m.PaletteBase);
+            }
+
+            writer.Write(scene.Textures.Count);
+            foreach (RenderTexture t in scene.Textures)
+            {
+                writer.Write(t.Format); writer.Write(t.Parameters);
+                writer.Write(t.OriginalWidth); writer.Write(t.OriginalHeight);
+                writer.Write(t.PaletteIndex); writer.Write(t.PaletteCount);
+                WriteString(writer, t.Bank); WriteString(writer, t.Provenance);
+            }
+
+            writer.Write(scene.Parts.Count);
+            foreach (RenderPart p in scene.Parts)
+            {
+                writer.Write(p.NativeDrawOrdinal); writer.Write(p.NativeShapeIndex);
+                writer.Write(p.NativeNodeIndex); writer.Write(p.NativeMaterialIndex);
+                WriteInts(writer, p.NativeDrawOrdinals);
+                WriteInts(writer, p.NativeShapeIndices);
+                WriteInts(writer, p.NativeNodeIndices);
+            }
+        }
+
+        static void ReadExtension(BinaryReader reader, RenderScene scene)
+        {
+            uint magic = reader.ReadUInt32();
+            if (magic != ExtensionMagic) return;
+            int version = reader.ReadInt32();
+            if (version != ExtensionVersion) throw new InvalidDataException("Unsupported .dqixscene extension version " + version + ".");
+            int boundsCount = ReadCount(reader);
+            scene.DeclaredBounds = new float[boundsCount];
+            for (int i = 0; i < boundsCount; i++) scene.DeclaredBounds[i] = reader.ReadSingle();
+            scene.UpScale = reader.ReadSingle();
+            scene.NativeVersion = reader.ReadInt32(); scene.NativeVertexCount = reader.ReadInt32();
+            scene.NativePolygonCount = reader.ReadInt32(); scene.NativeQuadCount = reader.ReadInt32();
+            scene.HasEmbeddedTextures = reader.ReadBoolean();
+            scene.SiblingTexture = ReadString(reader);
+            int paletteNames = ReadCount(reader);
+            scene.PaletteNames = new string[paletteNames];
+            for (int i = 0; i < paletteNames; i++) scene.PaletteNames[i] = ReadString(reader);
+            int palettes = ReadCount(reader);
+            scene.Palettes = new int[palettes][];
+            for (int i = 0; i < palettes; i++)
+            {
+                int length = ReadCount(reader);
+                int[] values = new int[length];
+                for (int k = 0; k < length; k++) values[k] = reader.ReadInt32();
+                scene.Palettes[i] = values;
+            }
+            scene.TexelBlock = reader.ReadInt32(); scene.PaletteBound = reader.ReadInt32(); scene.PaletteConflict = reader.ReadInt32();
+            scene.Provenance = ReadString(reader);
+
+            int materials = ReadCount(reader);
+            if (materials != scene.Materials.Count) throw new InvalidDataException("Extension material count mismatch.");
+            for (int i = 0; i < materials; i++)
+            {
+                RenderMaterial m = scene.Materials[i];
+                m.ApplyMaterial = reader.ReadBoolean();
+                m.MaterialR = reader.ReadInt32(); m.MaterialG = reader.ReadInt32(); m.MaterialB = reader.ReadInt32();
+                m.ApplyAmbient = reader.ReadBoolean();
+                m.AmbientR = reader.ReadInt32(); m.AmbientG = reader.ReadInt32(); m.AmbientB = reader.ReadInt32();
+                m.EmissionR = reader.ReadInt32(); m.EmissionG = reader.ReadInt32(); m.EmissionB = reader.ReadInt32();
+                m.SpecularR = reader.ReadInt32(); m.SpecularG = reader.ReadInt32(); m.SpecularB = reader.ReadInt32();
+                m.NativeAlpha = reader.ReadInt32(); m.ApplyNativeOpacity = reader.ReadBoolean(); m.IntrinsicAlphaMode = (RenderAlphaMode)reader.ReadInt32();
+                m.DiffuseAmbient = reader.ReadUInt32(); m.SpecularEmission = reader.ReadUInt32(); m.PolygonAttr = reader.ReadUInt32();
+                m.TextureParameters = reader.ReadUInt32(); m.TextureMask = reader.ReadUInt32();
+                m.PaletteName = ReadString(reader); m.PaletteBase = reader.ReadInt32();
+            }
+
+            int textures = ReadCount(reader);
+            if (textures != scene.Textures.Count) throw new InvalidDataException("Extension texture count mismatch.");
+            for (int i = 0; i < textures; i++)
+            {
+                RenderTexture t = scene.Textures[i];
+                t.Format = reader.ReadInt32(); t.Parameters = reader.ReadUInt32();
+                t.OriginalWidth = reader.ReadInt32(); t.OriginalHeight = reader.ReadInt32();
+                t.PaletteIndex = reader.ReadInt32(); t.PaletteCount = reader.ReadInt32();
+                t.Bank = ReadString(reader); t.Provenance = ReadString(reader);
+            }
+
+            int parts = ReadCount(reader);
+            if (parts != scene.Parts.Count) throw new InvalidDataException("Extension part count mismatch.");
+            for (int i = 0; i < parts; i++)
+            {
+                RenderPart p = scene.Parts[i];
+                p.NativeDrawOrdinal = reader.ReadInt32(); p.NativeShapeIndex = reader.ReadInt32();
+                p.NativeNodeIndex = reader.ReadInt32(); p.NativeMaterialIndex = reader.ReadInt32();
+                p.NativeDrawOrdinals = ReadInts(reader);
+                p.NativeShapeIndices = ReadInts(reader);
+                p.NativeNodeIndices = ReadInts(reader);
+            }
+        }
+
+        static void WriteInts(BinaryWriter writer, int[] values)
+        {
+            values = values ?? Array.Empty<int>();
+            writer.Write(values.Length);
+            foreach (int value in values) writer.Write(value);
+        }
+
+        static int[] ReadInts(BinaryReader reader)
+        {
+            int count = ReadCount(reader);
+            int[] values = new int[count];
+            for (int i = 0; i < count; i++) values[i] = reader.ReadInt32();
+            return values;
         }
 
         static int ReadCount(BinaryReader reader)

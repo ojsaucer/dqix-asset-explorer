@@ -53,6 +53,17 @@ namespace Dqix.Rendering
         public int[] SkinJointIndices = Array.Empty<int>();
         public float[] SkinWeights = Array.Empty<float>();
         public string ModelName = "";
+        // Slice 3 optional native identity (Agent 1 contract gaps). A render part can group
+        // several native SBC draws; the arrays keep every draw's ordinal and shape/node index in
+        // native render-script order. The scalar fields hold the value when exactly one draw maps
+        // to this part, otherwise -1. Defaults mean "not provided".
+        public int NativeDrawOrdinal = -1;
+        public int NativeShapeIndex = -1;
+        public int NativeNodeIndex = -1;
+        public int NativeMaterialIndex = -1;
+        public int[] NativeDrawOrdinals = Array.Empty<int>();
+        public int[] NativeShapeIndices = Array.Empty<int>();
+        public int[] NativeNodeIndices = Array.Empty<int>();
     }
 
     public sealed class RenderMaterial
@@ -72,6 +83,30 @@ namespace Dqix.Rendering
         public float UvRotation;
         public float UvTranslateX, UvTranslateY;
         public string Disposition = "textured";
+        // Slice 3: evaluated native material state (BMA0 colour/alpha tracks plus static material
+        // properties). The software rasterizer applies these with integer math; GPU backends match it.
+        public bool ApplyMaterial;
+        public int MaterialR = 255, MaterialG = 255, MaterialB = 255;
+        public bool ApplyAmbient;
+        public int AmbientR = 255, AmbientG = 255, AmbientB = 255;
+        public int EmissionR, EmissionG, EmissionB;
+        public int SpecularR, SpecularG, SpecularB;
+        // Native 5-bit polygon alpha and the intrinsic alpha class (without NativeAlpha scaling),
+        // used to disable native opacity in the blank-model fallback. ApplyNativeOpacity is true
+        // when NativeAlpha 1..30 scales texel alpha with real alpha evidence.
+        public int NativeAlpha = 31;
+        public bool ApplyNativeOpacity;
+        public RenderAlphaMode IntrinsicAlphaMode = RenderAlphaMode.Opaque;
+        // Slice 3 optional native raw material words (Agent 1 contract gaps): full lighting and
+        // polygon-mode state plus palette binding. Zero/empty means not provided. The bits are
+        // carried unchanged; interpreting them is left to fidelity checks and future shaders.
+        public uint DiffuseAmbient;
+        public uint SpecularEmission;
+        public uint PolygonAttr;
+        public uint TextureParameters;
+        public uint TextureMask;
+        public string PaletteName = "";
+        public int PaletteBase;
     }
 
     // Straight-alpha RGBA8888 texels, top row first. Pixels is read-only after upload.
@@ -83,6 +118,17 @@ namespace Dqix.Rendering
         public byte[] PixelsRgba = Array.Empty<byte>();
         public bool RepeatS, RepeatT, MirrorS, MirrorT;
         public string Sha256 = "";
+        // Slice 3 optional native texture data (Agent 1 contract gaps): source format, raw
+        // TEXIMAGE_PARAMS, native dimensions before sampling, palette binding and provenance.
+        // Defaults (Format -1, PaletteIndex -1, empty strings) mean "not provided".
+        public int Format = -1;
+        public uint Parameters;
+        public int OriginalWidth;
+        public int OriginalHeight;
+        public int PaletteIndex = -1;
+        public int PaletteCount;
+        public string Bank = "";
+        public string Provenance = "";
     }
 
     // One decoded animation clip. Pose data is supplied separately as a RenderPose so playback
@@ -155,6 +201,13 @@ namespace Dqix.Rendering
         public bool HonorDoubleSided = true;
         // When true, straight-alpha parts (partial alpha, animated opacity, cut-out masks) blend.
         public bool AlphaBlending = true;
+        // Slice 3 blank-model fallback opt-ins, matching DqixModelRasterOptions. A backend retries
+        // only when the previous attempt produced no pixel different from the background.
+        public bool FallbackTwoSidedWhenBlank;
+        public bool FallbackIgnoreAlphaWhenBlank;
+        public bool FallbackTurnedYawWhenBlank;
+        // Fallback camera yaw in radians (same parameterisation as RenderCamera.FromOrbit).
+        public double TurnedYaw = 0.0;
     }
 
     public sealed class RenderFrameResult
@@ -170,6 +223,14 @@ namespace Dqix.Rendering
         public int PartsCulled;
         public int PartsHidden;
         public double CpuMilliseconds;
+        // Slice 3: true when at least one output pixel differs from the background colour.
+        public bool HasVisibleGeometry;
+        // Slice 3: which blank-model fallback produced the returned frame.
+        public bool UsedIgnoreAlphaFallback;
+        public bool UsedNativeOpacityDisabledFallback;
+        public bool UsedTwoSidedFallback;
+        public bool UsedTurnedYawFallback;
+        public int RenderAttempts;
     }
 
     public sealed class RenderScene
@@ -187,6 +248,23 @@ namespace Dqix.Rendering
         public List<RenderTexture> Textures = new List<RenderTexture>();
         public List<RenderAnimationClip> Animations = new List<RenderAnimationClip>();
         public RenderSkeleton Skeleton;
+        // Slice 3 optional native scene data (Agent 1 contract gaps): declared bounds (x/y/z min
+        // and size, six floats), model scale, native counts, palette tables and provenance.
+        // Defaults mean "not provided"; nothing existing changes.
+        public float[] DeclaredBounds = Array.Empty<float>();
+        public float UpScale = 1f;
+        public int NativeVersion;
+        public int NativeVertexCount;
+        public int NativePolygonCount;
+        public int NativeQuadCount;
+        public bool HasEmbeddedTextures;
+        public string SiblingTexture = "";
+        public string[] PaletteNames = Array.Empty<string>();
+        public int[][] Palettes = Array.Empty<int[]>();
+        public int TexelBlock;
+        public int PaletteBound;
+        public int PaletteConflict;
+        public string Provenance = "";
         public int Triangles
         {
             get { int n = 0; foreach (RenderPart p in Parts) if (p != null && p.Indices != null) n += p.Indices.Length / 3; return n; }
@@ -209,6 +287,16 @@ namespace Dqix.Rendering
         // Draws one frame from the uploaded scene. Thread-affine: call on the initializing thread.
         RenderFrameResult RenderFrame(RenderCamera camera, RenderFrameOptions options, RenderPose pose = null);
         void ReleaseScene();
+    }
+
+    // Optional incremental update capability (slice 3). A backend that implements it can apply
+    // per-frame material, texture and UV changes to the currently uploaded scene without
+    // recreating unchanged vertex/index buffers or textures. Callers fall back to UploadScene when
+    // the backend does not implement it. Part count, vertex count and index count must match the
+    // uploaded scene; otherwise the backend rebuilds the scene.
+    public interface IRenderSceneUpdateBackend
+    {
+        RenderUploadStats UpdateScene(RenderScene scene);
     }
 
     public sealed class RenderUploadStats

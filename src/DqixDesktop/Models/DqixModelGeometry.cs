@@ -67,6 +67,24 @@ public sealed class DqixModelPart
     // Optional authored per-vertex normals, transformed to world space. Empty when the source has none;
     // the rasterizer falls back to the geometric face normal in that case.
     public List<Vector3D> Normals = new List<Vector3D>();
+    // Slice 3 optional native identity/palette/provenance copied from the verified NSBMD decode.
+    // Defaults mean "not provided"; contract export carries them unchanged.
+    public int NativeMaterialIndex = -1;
+    public uint NativeDiffuseAmbient, NativeSpecularEmission, NativePolygonAttr, NativeTextureParameters, NativeTextureMask;
+    public string NativePaletteName = "";
+    public int NativePaletteBase;
+    public int NativeDrawOrdinal = -1;
+    public int NativeShapeIndex = -1;
+    public int NativeNodeIndex = -1;
+    public int[] NativeDrawOrdinals = new int[0];
+    public int[] NativeShapeIndices = new int[0];
+    public int[] NativeNodeIndices = new int[0];
+    public int NativeTextureFormat = -1;
+    public uint NativeTextureRawParameters;
+    public int NativeTextureOriginalWidth, NativeTextureOriginalHeight;
+    public int NativeTexturePaletteIndex = -1, NativeTexturePaletteCount;
+    public string NativeTextureBank = "";
+    public string NativeTextureProvenance = "";
 }
 
 public sealed class DqixModelMesh
@@ -103,6 +121,17 @@ public sealed class DqixModelMesh
     public int[] InfluenceCount;
     public int[] InfluenceJoint;
     public double[] InfluenceWeight;
+    // Slice 3 optional native scene metadata (declared bounds, counts, palettes, provenance).
+    public float[] NativeBounds = new float[0];
+    public float NativeUpScale = 1f;
+    public int NativeVersion;
+    public int NativeVertexCount, NativePolygonCount, NativeQuadCount;
+    public bool NativeHasEmbeddedTextures;
+    public string NativeSiblingTexture = "";
+    public string[] NativePaletteNames = new string[0];
+    public int[][] NativePalettes = new int[0][];
+    public int NativeTexelBlock, NativePaletteBound, NativePaletteConflict;
+    public string NativeProvenance = "";
 }
 
 public sealed class DqixModelJointTrack
@@ -168,14 +197,15 @@ public static class DqixModelGeometry
     public const string Version = "dqix-animated-dae-10-sbc-node-visibility";
     public static DqixModelMesh Read(string path, CancellationToken token)
     {
-        return new Reader(token).Read(path, null, null);
+        return new Reader(token).Read(path, null, null, null, null);
     }
     // Optional native SBC visibility map: one entry per converter primitive in draw order. It is
     // applied only when the converter primitive count and material-index sequence match the SBC
     // draw list exactly; otherwise the map is ignored so no geometry is hidden on a guess.
-    public static DqixModelMesh Read(string path, CancellationToken token, bool[] hiddenPrimitives, int[] primitiveMaterials)
+    // primitiveShapes/primitiveNodes carry the native draw identity arrays for the same proof.
+    public static DqixModelMesh Read(string path, CancellationToken token, bool[] hiddenPrimitives, int[] primitiveMaterials, int[] primitiveShapes = null, int[] primitiveNodes = null)
     {
-        return new Reader(token).Read(path, hiddenPrimitives, primitiveMaterials);
+        return new Reader(token).Read(path, hiddenPrimitives, primitiveMaterials, primitiveShapes, primitiveNodes);
     }
     private sealed class Reader
     {
@@ -342,7 +372,7 @@ public static class DqixModelGeometry
                 "No unambiguous interior diagonal for concave quad.");
             return new[] { 0, 1, 3, 1, 2, 3 };
         }
-        public DqixModelMesh Read(string path, bool[] hiddenPrimitives, int[] primitiveMaterials)
+        public DqixModelMesh Read(string path, bool[] hiddenPrimitives, int[] primitiveMaterials, int[] primitiveShapes, int[] primitiveNodes)
         {
             token.ThrowIfCancellationRequested();
             DqixViewerStartup.NoLinks(path);
@@ -567,6 +597,8 @@ public static class DqixModelGeometry
                     if (m < 0 || m != primitiveMaterials[p]) useHidden = false;
                 }
             }
+            bool useDrawIdentity = useHidden && primitiveShapes != null && primitiveNodes != null &&
+                primitiveShapes.Length == primitiveElements.Length && primitiveNodes.Length == primitiveElements.Length;
             int primitiveOrdinal = 0;
             foreach (var primitive in primitiveElements)
             {
@@ -583,6 +615,14 @@ public static class DqixModelGeometry
                 var counts = primitive.Name == N + "triangles" ? Enumerable.Repeat(3, count).ToArray() : Indices(primitive.Element(N + "vcount").Value);
                 Check(counts.Length == count && counts.Sum(x => (long)x) == indexes.Length, "Primitive index count mismatch.");
                 var part = new DqixModelPart { MaterialIndex = material, MaterialName = result.MaterialNames[material], HiddenByNodeVisibility = hiddenByNode };
+                if (useDrawIdentity)
+                {
+                    int draw = primitiveOrdinal - 1;
+                    part.NativeMaterialIndex = primitiveMaterials[draw];
+                    part.NativeDrawOrdinal = draw;
+                    part.NativeShapeIndex = primitiveShapes[draw];
+                    part.NativeNodeIndex = primitiveNodes[draw];
+                }
                 if (uv == null)
                 {
                     part.Disposition = "explicit-untextured";
@@ -646,7 +686,18 @@ public static class DqixModelGeometry
             long triangleIndices = result.Parts.Sum(p => (long)p.Indices.Count);
             Check(result.Parts.Count > 0 && triangleIndices > 0 && triangleIndices <= 180000, "Empty geometry or triangle limit.");
             result.Parts = result.Parts.GroupBy(p => new { p.MaterialIndex, p.HiddenByNodeVisibility }).Select(group => {
-                var p = group.First(); p.Indices = group.SelectMany(x => x.Indices).ToList(); return p;
+                var p = group.First(); p.Indices = group.SelectMany(x => x.Indices).ToList();
+                if (useDrawIdentity)
+                {
+                    var members = group.ToList();
+                    p.NativeDrawOrdinals = members.Select(x => x.NativeDrawOrdinal).ToArray();
+                    p.NativeShapeIndices = members.Select(x => x.NativeShapeIndex).ToArray();
+                    p.NativeNodeIndices = members.Select(x => x.NativeNodeIndex).ToArray();
+                    p.NativeDrawOrdinal = p.NativeDrawOrdinals[0];
+                    p.NativeShapeIndex = p.NativeShapeIndices[0];
+                    p.NativeNodeIndex = p.NativeNodeIndices[0];
+                }
+                return p;
             }).ToList();
             var animationLibraries = doc.Descendants(N + "library_animations").ToArray();
             var clipsLibraries = doc.Descendants(N + "library_animation_clips").ToArray();
