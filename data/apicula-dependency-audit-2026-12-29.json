@@ -19720,7 +19720,7 @@
                                                              "nativeMilliseconds":  null,
                                                              "apiculaMilliseconds":  null,
                                                              "pixelDifferentCount":  null,
-                                                             "reason":  "Apicula info: [ERROR] couldn't parse as a Nitro file: ran out of data; Got 0 models, 0 textures, 0 palettes."
+                                                             "reason":  "Apicula info: [ERROR] couldn\u0027t parse as a Nitro file: ran out of data; Got 0 models, 0 textures, 0 palettes."
                                                          },
                                                          {
                                                              "context":  "a004957",
@@ -19730,7 +19730,7 @@
                                                              "nativeMilliseconds":  null,
                                                              "apiculaMilliseconds":  null,
                                                              "pixelDifferentCount":  null,
-                                                             "reason":  "Apicula info: [ERROR] couldn't parse as a Nitro file: ran out of data; Got 0 models, 0 textures, 0 palettes."
+                                                             "reason":  "Apicula info: [ERROR] couldn\u0027t parse as a Nitro file: ran out of data; Got 0 models, 0 textures, 0 palettes."
                                                          }
                                                      ],
                          "thumbnailMismatchDiagnosis":  {
@@ -20448,7 +20448,352 @@
                                                                                      "context":  "a002619"
                                                                                  }
                                                                              ]
-                                                              }
+                                                              },
+                         "thumbnailKnownOpenDefect":  {
+                                                          "status":  "open",
+                                                          "scope":  "GenerateMaster canonical thumbnail output; not interactive preview",
+                                                          "modelCount":  40,
+                                                          "differentModelCount":  25,
+                                                          "equalModelCount":  15,
+                                                          "differingPixelsTotal":  43966,
+                                                          "instrumentedComparisonNeeded":  [
+                                                                                               "dump per-part UVs from both paths for one model",
+                                                                                               "dump per-part vertex colours from both paths for one model",
+                                                                                               "dump raster colour arithmetic from both paths for one model",
+                                                                                               "dump draw state from both paths for one model",
+                                                                                               "diff the records and only then assign a cause"
+                                                                                           ]
+                                                      },
+                         "textureExportParitySample":  {
+                                                           "schemaVersion":  1,
+                                                           "date":  "2026-12-29T18:01:34.9013101Z",
+                                                           "scope":  "Small real-ROM native DqixTextureEvidence decode/PNG write compared with Export-DqixTextures Apicula convert; not a whole-ROM timing",
+                                                           "romRegion":  "USA",
+                                                           "sampleItems":  3,
+                                                           "skippedItems":  0,
+                                                           "byteEqualItems":  0,
+                                                           "differentItems":  3,
+                                                           "totalApiculaMilliseconds":  800.068,
+                                                           "totalNativeMilliseconds":  1220.524,
+                                                           "sampleGainMilliseconds":  420.456,
+                                                           "peakTempBytes":  206242,
+                                                           "tempBudgetBytes":  524288000,
+                                                           "preparedWorkspaceWritten":  false,
+                                                           "romWritten":  false,
+                                                           "items":  [
+                                                                         {
+                                                                             "context":  "a001449",
+                                                                             "model":  "T00GDS01.nsbmd",
+                                                                             "sourceBytes":  2848,
+                                                                             "apiculaExitCode":  0,
+                                                                             "apiculaMilliseconds":  217.268,
+                                                                             "nativeMilliseconds":  658.939,
+                                                                             "apiculaPngCount":  1,
+                                                                             "nativePngCount":  1,
+                                                                             "comparedPngCount":  1,
+                                                                             "skippedItems":  0,
+                                                                             "byteEqualPngCount":  0,
+                                                                             "differingPngCount":  1,
+                                                                             "files":  [
+                                                                                           {
+                                                                                               "name":  "T00GDS01.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  4717,
+                                                                                               "nativeBytes":  1361,
+                                                                                               "apiculaSHA256":  "9e4bdc9fb7d4eb3cb9555b31fda433917c24f2139b0da268d17f9e4e4eba987f",
+                                                                                               "nativeSHA256":  "6f802e91df45a757efc0c9a2aa6a49a8fc6784e105e9b858a9bd1a2f1c5f82b6",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           }
+                                                                                       ],
+                                                                             "apiculaSummary":  "Got 1 model, 1 texture, 1 palette, 0 animations, 0 pattern animations, 0 material animations."
+                                                                         },
+                                                                         {
+                                                                             "context":  "a002180",
+                                                                             "model":  "s224a.nsbmd",
+                                                                             "sourceBytes":  43148,
+                                                                             "apiculaExitCode":  0,
+                                                                             "apiculaMilliseconds":  271.321,
+                                                                             "nativeMilliseconds":  432.598,
+                                                                             "apiculaPngCount":  20,
+                                                                             "nativePngCount":  20,
+                                                                             "comparedPngCount":  20,
+                                                                             "skippedItems":  0,
+                                                                             "byteEqualPngCount":  0,
+                                                                             "differingPngCount":  20,
+                                                                             "files":  [
+                                                                                           {
+                                                                                               "name":  "224gds01.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  4416,
+                                                                                               "nativeBytes":  1376,
+                                                                                               "apiculaSHA256":  "3d3d707b859211afa04847a42f7345ab5f10f22126e679d873af9650a4b96f0a",
+                                                                                               "nativeSHA256":  "8facf4df6445550d11df45b0dcb60978901322ebd663cb4c51969e33876d829c",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "224gds02.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  2159,
+                                                                                               "nativeBytes":  642,
+                                                                                               "apiculaSHA256":  "bb1e4596ce7d6e2387ce58c3b3708873a9713773dfc0af0ff442e33917deebdf",
+                                                                                               "nativeSHA256":  "194837e24ebe749c83169dbb483f816b7627126c36290164860ab5fc247f9ab6",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "224sdw01.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  6142,
+                                                                                               "nativeBytes":  3025,
+                                                                                               "apiculaSHA256":  "08d5c5ec6677e297eb07177d5ddb947bce252cd9e80b5cd9b8d9421ad9fba157",
+                                                                                               "nativeSHA256":  "89a151b8d16df9e5f82580935e8312ea53a7b80b854ffd443f9db1a8f0b1edc4",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "m12m01gds10.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  3054,
+                                                                                               "nativeBytes":  979,
+                                                                                               "apiculaSHA256":  "8a6ae5c6ad27b8a6c285e1effbaba6f4c49c9228e27d069afe429bd37bda54d6",
+                                                                                               "nativeSHA256":  "eaf10050890cb00d7f760a2fe606a3e581fe0a83245693dba5f25dfec43d4d83",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "r01m01bok01.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  1783,
+                                                                                               "nativeBytes":  449,
+                                                                                               "apiculaSHA256":  "b748aa9d45af3bc6b045febf172fbee4bd458447c26e442938b0486993ce0284",
+                                                                                               "nativeSHA256":  "640a646c64617a71cb3f38e250da68ff4c14b4d9a2522b959ae388cdfe0b7018",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "r01m01box01.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  3157,
+                                                                                               "nativeBytes":  991,
+                                                                                               "apiculaSHA256":  "613596e6cd8ee73e7a3485e25cf74126bc0d740302510c2d8f7619ba9cb5eacf",
+                                                                                               "nativeSHA256":  "124e55fe450fac15d8e84c7020e2f1d69fd0b6865300f2962abde89ad3ebedaa",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "r01m01fir01.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  2758,
+                                                                                               "nativeBytes":  976,
+                                                                                               "apiculaSHA256":  "317a9781f2d1a44bd421b4d9e3339c7e6aea91a5f02a0544ada3a642e9588cd7",
+                                                                                               "nativeSHA256":  "6e1751f5410b47ebf5dce086cdbdc447a8c453cf57d52d747fd57db266c9c6eb",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "r01m01fir02.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  2812,
+                                                                                               "nativeBytes":  993,
+                                                                                               "apiculaSHA256":  "d65f41623a69fa7c07606f2c66867ea9e3d1be73d8ce8f65b99a2e9abb4d3863",
+                                                                                               "nativeSHA256":  "09c4faf11d760fef0e9e08e5b4daf5fb8a302361e0f150d914c8120f98b4db4d",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "r01m01fir03.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  2990,
+                                                                                               "nativeBytes":  1003,
+                                                                                               "apiculaSHA256":  "d0d0656bbb737b7061a321111a66f52bed63cb516c074649aef660845dca1a16",
+                                                                                               "nativeSHA256":  "a54a39dd803d214ab82259454f7b6558bcad7916ac25de7df035808798b145c6",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "r01m01gds03.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  920,
+                                                                                               "nativeBytes":  374,
+                                                                                               "apiculaSHA256":  "62667d51c875c2e3116e614b62a4978a6819145d1c857be8cb1faaf9df6c5a96",
+                                                                                               "nativeSHA256":  "4c1f3918b8b8944f5863a7ad51431d9fdd5f0182d12160cd5479a41a98b705ee",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "r01m01gds05.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  4829,
+                                                                                               "nativeBytes":  1617,
+                                                                                               "apiculaSHA256":  "789d416c8c09bb6026b92177560c23d05eed378d1c0e47e437c55762cd458c24",
+                                                                                               "nativeSHA256":  "2aeb24cb11c0082688c0d8a9800df09e461ef15a474ad716aa977ab90a1ff08e",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "r01m01gds06.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  2056,
+                                                                                               "nativeBytes":  730,
+                                                                                               "apiculaSHA256":  "efe56abcbf7a80ccf25dd454bcfd9a393c218f6737ea2917bcdee66425d367c2",
+                                                                                               "nativeSHA256":  "b8dac51a4a502a3fc483f2dff60a4277151e81581a0aaebdb572f288849f1429",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "r01m01gds09.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  8327,
+                                                                                               "nativeBytes":  2532,
+                                                                                               "apiculaSHA256":  "f5d31973aed7a8f25df8d4344176850df08d5624fb6a1fa09f1875602a3d6f34",
+                                                                                               "nativeSHA256":  "c0accfd528d95f3100a401c498f65ce9d211bb3afbd72af7873b90e971482595",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "r01m01gds10.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  3948,
+                                                                                               "nativeBytes":  1174,
+                                                                                               "apiculaSHA256":  "f6fb8776aae2182dd0b64a0850374553b77d6b258922ba4e158b848cc0da1fad",
+                                                                                               "nativeSHA256":  "bbf36ee654a65381591eab38e734ae963cf7d285cfc853a8f3552dfa2a13ae83",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "r01m01gds11.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  1901,
+                                                                                               "nativeBytes":  764,
+                                                                                               "apiculaSHA256":  "412e5c458ecf2e9a16063d947f79876e2ea5893964b266cdc83a937d737cec8f",
+                                                                                               "nativeSHA256":  "a622887bd1db7c49b7e90ef8da4241722ae33d93d2dacb930cb92d6475ca55d2",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "r01m01grd02.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  8434,
+                                                                                               "nativeBytes":  2908,
+                                                                                               "apiculaSHA256":  "fe02ff0fd6b2ce7aea94f852414975925648ac5de0ca3a1424cba7d18a64397e",
+                                                                                               "nativeSHA256":  "a7c8e8523bbab2746429e4fdfc1c6ceb866b01d1b7dd8049a4ae21ec5acbe3a5",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "r01m01lgt01.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  1413,
+                                                                                               "nativeBytes":  585,
+                                                                                               "apiculaSHA256":  "7e891e1e915ccd2afaa69e328398128eff14a11d010684a6b2abc1a575aeee57",
+                                                                                               "nativeSHA256":  "6f44d15f2428322572f890977ee396be787583d02fbd290273481c94d1c1b8a5",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "r01m01sdw03.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  3534,
+                                                                                               "nativeBytes":  1298,
+                                                                                               "apiculaSHA256":  "3e24f1e145c96500e029af3b3ffccf864cc5c9cdade14f8f71606a7ac7d15c39",
+                                                                                               "nativeSHA256":  "9aeab2ebe1c9e5a3b3d2ff6c034ea4c0b7b9d5fc6d947c9d625cd3802c324ddf",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "r01m01sdw04.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  1055,
+                                                                                               "nativeBytes":  564,
+                                                                                               "apiculaSHA256":  "420e0bb5841453208670e8d979cf0ac5cb800ed5a350e7bc8f9029e4a4b07576",
+                                                                                               "nativeSHA256":  "a33baec8de6a0a777f282b7cfac631df6c46eb5dee397a7565800ee1b308cded",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "r01m01wal01.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  8796,
+                                                                                               "nativeBytes":  2440,
+                                                                                               "apiculaSHA256":  "4bb4c677eddde1e1dee86175dde2908b90e6aaf477c5cdbcb6ea43225a68cbb1",
+                                                                                               "nativeSHA256":  "1bcd803206e3fe00ed5da3366963010fa50100a4ef23faa101188ab944986af5",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           }
+                                                                                       ],
+                                                                             "apiculaSummary":  "Got 1 model, 20 textures, 20 palettes, 0 animations, 0 pattern animations, 0 material animations."
+                                                                         },
+                                                                         {
+                                                                             "context":  "a002600",
+                                                                             "model":  "em1610.nsbmd",
+                                                                             "sourceBytes":  11868,
+                                                                             "apiculaExitCode":  0,
+                                                                             "apiculaMilliseconds":  311.479,
+                                                                             "nativeMilliseconds":  128.987,
+                                                                             "apiculaPngCount":  5,
+                                                                             "nativePngCount":  5,
+                                                                             "comparedPngCount":  5,
+                                                                             "skippedItems":  0,
+                                                                             "byteEqualPngCount":  0,
+                                                                             "differingPngCount":  5,
+                                                                             "files":  [
+                                                                                           {
+                                                                                               "name":  "kiariku_01.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  668,
+                                                                                               "nativeBytes":  286,
+                                                                                               "apiculaSHA256":  "d4a5d37b07fb3ce0c5e6b74a026e2e9b44655a8bf739e9a38dc029fc56ec218a",
+                                                                                               "nativeSHA256":  "fd8f2e65f6453feb6300402f74cdde822ef8998a875cec5d53a7289028aceadc",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "kiariku_02.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  1107,
+                                                                                               "nativeBytes":  432,
+                                                                                               "apiculaSHA256":  "7a1db2e071a1a1d2cc3794c9da4128c11c5e6571208f6e5433c5bc58b1ec165e",
+                                                                                               "nativeSHA256":  "5b3267ca9f6c0ee8451ce2d6d3c56facda64d225fad51317ef62e348c6a755c2",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "kiariku_03.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  774,
+                                                                                               "nativeBytes":  344,
+                                                                                               "apiculaSHA256":  "7059a140feba977e207c9222d51046cd7385ca0eb28076944059d2cffc4b632e",
+                                                                                               "nativeSHA256":  "2e05ada980d9d020650f0885079d81042a5d204933f10336409ee5a42117295b",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "kiariku_04.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  853,
+                                                                                               "nativeBytes":  510,
+                                                                                               "apiculaSHA256":  "7bb70d4610a3619a9d0a99af55a59bf5a5531bf9d3e1951c0fca25d9fe72cca3",
+                                                                                               "nativeSHA256":  "3dcf8c2ee8fdcd96efdc0adb77f54c6a3b5d832ec70dd196cff524e48f513ac8",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           },
+                                                                                           {
+                                                                                               "name":  "kiariku_05.png",
+                                                                                               "status":  "pixels-equal-bytes-differ",
+                                                                                               "apiculaBytes":  733,
+                                                                                               "nativeBytes":  314,
+                                                                                               "apiculaSHA256":  "d48fa07767308eac8b3fd7046a63cbf5d06b3b4afa3fdc2c5c771e3b2c174f4f",
+                                                                                               "nativeSHA256":  "7ea1d5a088edeff78a7c748584188db21221ab07fa2aa1d42b4cff1a4425d1d7",
+                                                                                               "byteEqual":  false,
+                                                                                               "pixelEqual":  true
+                                                                                           }
+                                                                                       ],
+                                                                             "apiculaSummary":  "Got 1 model, 5 textures, 5 palettes, 0 animations, 0 pattern animations, 0 material animations."
+                                                                         }
+                                                                     ]
+                                                       }
                      },
     "phases2to6":  [
                        {

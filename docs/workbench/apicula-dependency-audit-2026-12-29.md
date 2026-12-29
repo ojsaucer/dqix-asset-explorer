@@ -204,6 +204,23 @@ I selected 20 different USA BMD0 inputs from contexts `a002600` through `a002619
 ### Untextured model search
 
 There is still no successful untextured native thumbnail parity result. The two original probes remain as documented above. Two more USA files without an embedded `TEX0` marker were checked with Apicula `info`; both failed before a model could be rendered with the same exact parser text, `[ERROR] couldn't parse as a Nitro file: ...: ran out of data`: `a004955/B01M0500.nsbmd` (10,921 bytes) and `a004957/B01M0600.nsbmd` (11,434 bytes). I stopped this no-`TEX0` candidate route after the repeated parser failure. These are not parity comparisons and are not evidence that native rendering is correct for an untextured mesh.
+
+### Known open defect: native thumbnail pixels
+
+Across the same 20-model rerun and 20 additional textured models, 25/40 thumbnails differ, totaling 43,966 differing pixels; the per-model counts are in the sample tables above. To isolate this defect, instrument both paths for one model to dump per-part UVs, vertex colours, raster colour arithmetic, and draw state, then diff those records. No cause is assigned here.
+
+## Texture export native comparison sample
+
+This is a small real-USA BMD0 sample, not a whole-ROM texture-stage timing. The Apicula side used the same `apicula convert <input> --more-textures -o <output>` path as `Export-DqixTextures.ps1`; the native side used `DqixTextureEvidence.Read` / `Decode` and wrote PNGs with the native .NET image writer. Each context folder was removed after comparison; peak temp use was 206,242 bytes under the 500 MiB cap.
+
+| Context / model | PNGs each way | Apicula ms | Native ms | Byte-equal PNGs | Pixel-equal PNGs |
+|---|---:|---:|---:|---:|---:|
+| `a001449` / `T00GDS01.nsbmd` | 1 / 1 | 217.268 | 658.939 | 0 / 1 | 1 / 1 |
+| `a002180` / `s224a.nsbmd` | 20 / 20 | 271.321 | 432.598 | 0 / 20 | 20 / 20 |
+| `a002600` / `em1610.nsbmd` | 5 / 5 | 311.479 | 128.987 | 0 / 5 | 5 / 5 |
+| **Sample total** | **26 / 26** | **800.068** | **1,220.524** | **0 / 26** | **26 / 26** |
+
+All three items ran; none were skipped, and every output name and count matched. The 26 PNG files differed byte-for-byte while decoding to exactly equal pixels. They are grouped as PNG serialization differences; this sample did not isolate whether compression, chunk layout, or metadata accounts for the bytes. Native took 420.456 ms longer in total on these three items. This result is a sample only and is not extrapolated to the whole ROM.
 ## Ranked plan â€” phases 2 to 6
 
 | Rank / phase | Work | Files likely touched | Risk |
