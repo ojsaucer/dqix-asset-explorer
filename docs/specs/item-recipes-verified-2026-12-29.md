@@ -522,9 +522,11 @@ the initial 100 from the base row), rolls `NextRandomMax(GetBTRandom(), 10000) /
 (integer 0..99 vs chance percent), and sets success bit `0x40`. `func_ov006_0215a384` then loads
 the **variant result** on success or the **base result** on failure into `state+0x17c`. If field 16
 is 0 (normal recipe), state 5 skips the roll and goes through state 0x96 → 0x65 → 0x66 to craft the
-base result directly. Success/failure therefore only exists for the 22 base alchemiracle rows
-(448 non-variant menu rows are fixed 100% with no roll); variant rows have `baseRecipeId > 0` and
-are hidden from the recipe menu by the sort helpers (`0207214c`/`0207218c`).
+base result directly. Success/failure therefore only exists for the 22 base alchemiracle rows.
+The 470 rows split into 22 base alchemiracle rows (roll their variant's chance), 22 variant rows
+(hidden from the menu because `baseRecipeId > 0` via sort helpers `0207214c`/`0207218c`), and 426
+ordinary rows fixed at 100% with no roll. The 448 rows storing chance stat 0 are those 426 ordinary
+rows plus the 22 base rows.
 
 **Failure consumption and state.** `func_ov006_0215759c` adds `batchCount` result items
 (`AddItem_0207d300`) and removes each ingredient (`RemoveItemFromBagsOrHeldItems`) for the recipe
