@@ -34,7 +34,6 @@ if ($LASTEXITCODE -ne 0) { throw "Avalonia publish failed with exit code $LASTEX
 
 $appExe = Join-Path $appStage 'DQIXAssetExplorer.Avalonia.exe'
 if (-not (Test-Path -LiteralPath $appExe)) { throw "Avalonia publish did not create $appExe" }
-Move-Item -LiteralPath $appExe -Destination (Join-Path $appStage 'DQIXAssetExplorer.exe')
 $apiculaDirectory = Join-Path $appStage 'apicula-latest-windows'
 if (-not (Test-Path -LiteralPath $apiculaDirectory)) {
     New-Item -ItemType Directory -Path $apiculaDirectory | Out-Null
