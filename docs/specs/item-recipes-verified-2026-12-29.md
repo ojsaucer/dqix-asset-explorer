@@ -33,6 +33,12 @@ object on every recipe record. Existing keys and types are unchanged. The item/r
 now runs 152 assertions in `-WriteIndex` mode (153 including the verify-mode committed-index check);
 the semantic regression remains 22/22. No Avalonia shell or rendering file was edited.
 
+Equipment Unknown follow-up (base `1dd1d7a`): the index adds per-item `style`, `style_status` and
+`visual_effect` fields plus top-level `equipment_style` and `equipment_visual_effect` evidence
+objects (additive; existing keys/types unchanged). The item/recipe regression now runs 157
+assertions in `-WriteIndex` mode (158 including the verify-mode committed-index check); see §9.2.
+The semantic regression remains 22/22. No Avalonia shell or rendering file was edited.
+
 ## Evidence classes
 
 | Class | Meaning in this document |
@@ -207,10 +213,11 @@ field name or type changed. Regression: `Invoke-DqixSemanticActionsRegression.ps
 | Vocation mask | word 4 bits 0–11 | Corroborated | wiki cites USA `0x020dd4c4` and vocation presets |
 | Coup-de-grâce bonus | word 4 bits 20–26 | Corroborated | wiki cites USA `func_02085038`; five items |
 | Sex bits | word 4 bits 27 male / 28 female, bit 29 cannot be lifted by 18048 | Corroborated | wiki cites USA `0x020dd6a0` code path |
-| Word 0, words 1–2 | entry bytes 0–11 | Unknown | raw words |
+| Word 0, words 1–2 | entry bytes 0–11 | Unknown (Style candidate) | raw words; 8 non-overlap rows carry word 0 bits 20–29, Noscar 18054 = 60; no decoded per-item Style field (§9.2) |
 | Word 3 top bits / word 4 bits 12–15 | — | Unknown | raw |
 | Word 5 bits 20–29 | wands/staves only | Unknown | set on 24 wand/staff rows per wiki; meaning not established |
 | 100-byte gap | `64N..64N+100` | Unknown | not read |
+| Item record visual selector | item record `+0x0C`, file offset `0x1C+32*record_index` | Verified | bits 0–9 male graphic, 10–19 female graphic, 20–27 record letter, 28–31 zero; decoded on all 944 equipment rows, 24 rows asserted, all 8 character-assembly models matched (§9.2) |
 
 ### 4. Bag/sort table — `prm/itemsort.gp2!itemsort_en.bin`
 
@@ -576,6 +583,53 @@ shop slots; the other 7 rows correctly stay empty. New ROM assertions check the 
 totals and every one of the 22 sampled row counts. The Avalonia Equipment record still needs Agent 3
 to read/attach these additive fields by item id (shell and rendering were not edited here).
 
+### 9.2 Equipment Style and visual effect (ROM evidence)
+
+**Visual effect driver — Verified.** The field is the u32 at **item record offset `+0x0C`** (file
+offset `0x1C + 32*record_index` in each `itemdt_<c>_en.nat` item member). Its layout:
+
+| Bits | Meaning |
+|---|---|
+| 0–9 | male graphic number |
+| 10–19 | female graphic number |
+| 20–27 | record letter (ASCII code) |
+| 28–31 | unused; 0 on all 944 equipment rows |
+
+Proof: the 8 character-assembly sample items decode exactly to their known model bases through this
+word, and the decoded number is read by `GetPreferredPackedField 0x020de234` and formatted into the
+model/icon path by `0x02072e94` (existing native-behavior evidence). The index exports
+`visual_effect` with `field_offset`, `file_offset`, `graphic_word`, `letter`, `graphic_male`,
+`graphic_female`, `male_model` `p_<letter><nnn>`, `female_model`, `male_icon` `d_<letter><nnn>` and
+`female_icon` for every item. All 944 equipment rows decode to the eight category letters:
+`w` 268, `s` 45, `b` 183, `p` 85, `m` 132, `g` 78, `r` 101, `c` 52; bits 28–31 are 0 on all.
+Eight assembly samples matched: rusty sword 20024 `p_w024`; rusty shield 21009 `p_s009`; Alefgard
+helm 12193 `p_m193`; dragon warrior armour 13162 `p_b162`; dragon warrior gloves 15286 `p_g286`;
+dragon warrior trousers 16256 `p_p256`; celestial shoes 17120 `p_r120`; strength ring 18000
+`p_c000`. Fifteen more rows were checked against the raw record bytes (24 rows total): 8 weapons,
+7 shields and 9 body rows; examples: copper sword 20004 word `0x07701004` male/female 4 -> `p_w004`;
+soldier's sword 20005 `0x07701405` -> `p_w005`; steel broadsword 20007 `0x07701806` -> `p_w006`;
+warrior's shield 21000 `0x07300000` -> `p_s000`; shell shield 21001 `0x07300401` -> `p_s001`;
+tussler's top 13001 `0x06200401` -> `p_b001`; leather armour 13101 `0x06219465` -> `p_b101`;
+Ragnar's armour 13193 `0x062304C1` -> `p_b193`; ascetic robe 13300 `0x0624B12C` -> `p_b300`.
+The male and female numbers differ where the game has separate models: celestial suit 13007 has
+male 7 -> `p_b007` and female 8 -> `p_b008`. What each referenced asset does (separate geometry,
+texture-only, or no dedicated model) is **not** proved for the 936 rows without assembly evidence;
+those asset roles remain Unknown. The field that chooses the resource is now decoded for all 944 rows.
+
+**Style — documented fact; no per-item value in the item rows.** No per-item Style/charm value exists
+in the `itemdt` item records or in the equipment stats rows. Style (charm) is a character stat in the
+level-table column 5 (`str_sta` status order: charm; alchemy stat id 5). The static item fields
+verified in §3 are attack, defence, block, evasion, critical, deftness, agility, magical might,
+weapon kind, vocation mask, coup bonus and sex bits; no Style field is among them. Equipment rows
+keep `style: null` and `style_status: "no_per_item_value"` (tools: `"not_equipment"`), and the
+top-level `equipment_style` object records this fact and its trace target. Residual raw candidate:
+8 non-overlap rows set stats word 0 bits 20–29; Noscar 18054 (`seriously supplements style`) stores
+60 there. Word 0 is an unverified raw word; the runtime item record begins at word 3 (`0x020dd4c4`
+proof), so this candidate is not a decoded item field and is not asserted as Style. If a later pass
+must resolve it, trace **`0x02083e28`** (ARM9, size `0xc3c`, stat recompute) and reads of equipment
+stats **word 0 bits 20–29** from the stats table; no value is guessed here. Assertion counts: 944
+style rows remain null; 8 candidate rows and Noscar = 60 are asserted only as a trace lead.
+
 ---
 
 ## 10. Alchemy behaviour — USA handler proof
@@ -730,7 +784,9 @@ gigasteel lance, #70 spiked steel whip, #456 densinium ×3); lava lump 22093 is 
 | Item price regression | 18 | 18 proof rows | `Invoke-DqixItemPrices.ps1` passes (1,178 records, 849 priced, 329 code 0); proof table corrected |
 | Per-item join proof | 22 / 22 sampled equipment rows | 15 rows with links: 26 recipe, 17 book, 10 shop = 53 links materialized; 7 rows empty; 4 join fields on all 1,178 item records (944 equipment) |
 | Success range proof | 6 / 6 sample rows | 3 shell-sampled (#18, #35, #330) + 3 extra (#51, #307, #409); 470 / 470 records carry `success_range` (448 fixed, 22 variant) |
-| Regression checks | 152 | 152 ROM assertions | plus 1 committed-index equality check in verify mode (153); `-WriteIndex` regenerates index; semantic and itemprice checks are separate above |
+| Visual effect driver | 944 / 944 equipment rows | one `visual_effect` object per item; 24 rows asserted across 8 weapons, 7 shields and 9 body pieces; all 8 character-assembly sample models matched; bits 0–9 male, 10–19 female, 20–27 letter, 28–31 zero |
+| Style finding | 944 / 944 equipment rows | no per-item Style field in `itemdt` item/stats rows; all rows `style: null`; raw candidate Noscar word0 bits20–29 = 60 and 8 candidate rows recorded as trace lead only; trace target `0x02083e28` |
+| Regression checks | 157 | 157 ROM assertions | plus 1 committed-index equality check in verify mode (158); `-WriteIndex` regenerates index; semantic and itemprice checks are separate above |
 
 ### Item/equipment field ledger (28 definitions)
 
@@ -764,8 +820,13 @@ gigasteel lance, #70 spiked steel whip, #456 densinium ×3); lava lump 22093 is 
 | 26 | sex bits | Corroborated |
 | 27 | stats raw words 0/1/2 | Unknown |
 | 28 | legacy rule sell = buy/2 | Conflicting |
+| 29 | visual selector item record +0x0C | Verified |
+| 30 | per-item Style value | Not applicable (no per-item field; character stat recomputed at runtime `0x02083e28`) |
 
-Totals: **Verified 13/28, Corroborated 12/28, Unknown 2/28, Conflicting 1/28.**
+Totals on the original 28 definitions: **Verified 13/28, Corroborated 12/28, Unknown 2/28,
+Conflicting 1/28.** Added definitions 29 (visual selector) is Verified and 30 (per-item Style) is Not
+applicable; adjusted 30-definition totals: **Verified 14/30, Corroborated 12/30, Unknown 2/30,
+Conflicting 1/30, Not applicable 1/30.**
 
 ---
 
@@ -814,15 +875,26 @@ Totals: **Verified 13/28, Corroborated 12/28, Unknown 2/28, Conflicting 1/28.**
    both changes are additive. The 22-row before/after counts are in §9.1 and the six-row range
    proof is in §7. The Avalonia shell still needs Agent 3 to read/attach these fields to Equipment
    detail records and display the range; shell and rendering files were not edited here.
+10. **Equipment Style and visual effect follow-up — Index part resolved (§9.2).** The index now
+    carries the verified visual selector decoded from item record `+0x0C` for all 944 equipment rows
+    (`visual_effect`, 24 asserted rows across weapons/shields/body, 8 assembly models matched) and
+    documents Style as no per-item field in `itemdt` rows (`style: null`, `style_status`), with the
+    unverified Noscar word0 candidate left Unknown. Asset roles (geometry vs texture vs absent)
+    remain Verified only for the 8 assembly samples; the other 936 roles stay Unknown. No shell or
+    rendering edit; Agent 3 can consume the additive fields by item id.
 
 ---
 
 ## Integration, next actions, blockers
 
-- Deliverables on `work/agent4-items-2026-12-29`: accepted commits `2cfac21` and `8a49318` plus
-  this acceptance follow-up (additive per-item join fields, additive recipe `success_range`, ROM
-  join/range assertions, regenerated index). No exe build, no full gate, no ROM writes, no
-  ROM-derived assets committed; push to `gitlab-dqix` only, no merge.
+- Deliverables on `work/agent4-items-2026-12-29`: accepted commits `2cfac21`, `8a49318` and
+  `1dd1d7a` plus this equipment Unknown follow-up (additive `style`/`style_status`/`visual_effect`
+  fields, top-level evidence objects, ROM assertions for the visual selector and Style candidate;
+  regenerated index). No exe build, no full gate, no ROM writes, no ROM-derived assets committed;
+  push to `gitlab-dqix` only, no merge.
+- Equipment residual blockers: resolving the raw Noscar Style candidate needs a runtime trace of
+  `0x02083e28` and equipment stats word 0 bits 20–29; asset role classification for the 936 rows
+  outside the 8 assembly samples needs archive-member/assembly evidence (no value guessed).
 - Remaining next actions (not defects in this piece): Agent 3 wires the additive per-item joins to
   Equipment detail records and displays `success_range` in the shell; add recipe/alchemy/shop/book
   views if the UI owner wants them; classify the 245 unnamed combined item ids and the extra

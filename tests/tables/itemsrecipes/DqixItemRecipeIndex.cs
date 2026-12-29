@@ -20,6 +20,9 @@ public sealed class DqixIrItem
     public int Attack = -1, Defence = -1, Block = -1, Evasion = -1, Critical = -1;
     public int Deftness = -1, Agility = -1, MagicalMight = -1, WeaponKind = -1, Vocations = -1, Coup = -1;
     public bool Male, Female;
+    public int GraphicOffset, GraphicMale, GraphicFemale;
+    public uint GraphicWord;
+    public char GraphicLetter;
 }
 
 public sealed class DqixIrRecipe
@@ -107,6 +110,7 @@ public static class DqixItemRecipeIndex
     }
     static string Clean(string name) { return name.Replace("<1>", "'"); }
     static string Hex(uint value) { return "0x" + value.ToString("X8", Inv); }
+    static string GraphicRef(char family, char letter, int number) { return family + "_" + letter + number.ToString("000", Inv); }
 
     // ---- ROM access ---------------------------------------------------------------------------
     static string Sha256(string path)
@@ -397,11 +401,16 @@ public static class DqixItemRecipeIndex
             {
                 int p = 32 + 32 * i;
                 int id = U16(d, p + 4), sell = U16(d, p + 6), code = U16(d, p + 8);
+                int graphicAt = p - 4;
+                uint graphicWord = U32u(d, graphicAt);
                 if (!cleanNames.ContainsKey(id)) throw new InvalidDataException("itemdt_" + ch + " id " + id + " has no name");
                 if (itemsById.ContainsKey(id)) throw new InvalidDataException("duplicate item id " + id);
                 DqixIrItem it = new DqixIrItem();
                 it.Id = id; it.Cat = ch; it.RecordIndex = i; it.RecordOffset = p;
                 it.Sell = sell; it.Code = code; it.Buy = BuyFromCode(sell, code);
+                it.GraphicOffset = graphicAt; it.GraphicWord = graphicWord;
+                it.GraphicMale = (int)(graphicWord & 0x3FF); it.GraphicFemale = (int)((graphicWord >> 10) & 0x3FF);
+                it.GraphicLetter = (char)((graphicWord >> 20) & 0xFF);
                 if (it.Buy >= 0) priced++;
                 if (sell == 0) sellZero++;
                 if (code == 0 && sell == 0) { }
@@ -447,6 +456,7 @@ public static class DqixItemRecipeIndex
         Check(act252 == 159, "159 of 234 tools carry actions 252,252");
 
         // ---- equipment stats ----------------------------------------------------------------
+        int styleCandidateRows = 0, noscarStyleCandidate = -1;
         Dictionary<string, int[]> statsAnchors = new Dictionary<string, int[]>();
         // category -> [nameIndex? handled separately]. Read rows and verify anchors.
         for (int ci = 0; ci < 8; ci++)
@@ -474,6 +484,11 @@ public static class DqixItemRecipeIndex
                 if (mapped == null || mapped.Cat != ch) throw new InvalidDataException("stats row " + k + " of " + ch + " has no item record: " + nm);
                 if (mapped.HasStats) throw new InvalidDataException("item " + mapped.Id + " assigned stats twice");
                 mapped.HasStats = true;
+                if (k > 0 && ((w0 >> 20) & 0x3FF) != 0)
+                {
+                    styleCandidateRows++;
+                    if (mapped.Id == 18054) noscarStyleCandidate = (int)((w0 >> 20) & 0x3FF);
+                }
                 mapped.Attack = (int)(w5 & 0x3FF); mapped.Defence = (int)((w5 >> 10) & 0x3FF);
                 mapped.Block = (int)(w6 & 0x3FF); mapped.Evasion = (int)((w6 >> 10) & 0x3FF); mapped.Critical = (int)((w6 >> 20) & 0x3FF);
                 mapped.Deftness = (int)(w7 & 0x3FF); mapped.Agility = (int)((w7 >> 10) & 0x3FF); mapped.MagicalMight = (int)((w7 >> 20) & 0x3FF);
@@ -507,6 +522,61 @@ public static class DqixItemRecipeIndex
         }
         int withStats = 0; foreach (DqixIrItem it in items) if (it.HasStats) withStats++;
         Check(withStats == 944, "944 of 1,178 items have a stats entry (all equipment); 234 tools do not");
+
+        // ---- equipment visual selector (item record +0x0C) and Style evidence -----------------
+        int visualRows = 0, visualUnusedHighBad = 0;
+        Dictionary<char, int> visualCategoryLetters = new Dictionary<char, int>();
+        foreach (DqixIrItem it in items)
+        {
+            if (!it.HasStats) continue;
+            visualRows++;
+            if (((it.GraphicWord >> 28) & 0xF) != 0) visualUnusedHighBad++;
+            int seen; visualCategoryLetters.TryGetValue(it.GraphicLetter, out seen); visualCategoryLetters[it.GraphicLetter] = seen + 1;
+            if (it.GraphicOffset != 28 + 32 * it.RecordIndex) throw new InvalidDataException("graphic word offset mismatch on item " + it.Id);
+        }
+        char[] visualExpectedLetters = new char[] { 'w', 's', 'b', 'p', 'm', 'g', 'r', 'c' };
+        int[] visualExpectedCounts = new int[] { 268, 45, 183, 85, 132, 78, 101, 52 };
+        bool visualLettersOk = visualCategoryLetters.Count == 8;
+        for (int i = 0; i < visualExpectedLetters.Length; i++)
+        {
+            int got; visualCategoryLetters.TryGetValue(visualExpectedLetters[i], out got);
+            if (got != visualExpectedCounts[i]) visualLettersOk = false;
+        }
+        Check(visualRows == 944 && visualUnusedHighBad == 0 && visualLettersOk,
+            "visual selector at item record +0x0C: 944 equipment rows decode to category letters w268 s45 b183 p85 m132 g78 r101 c52; bits 28-31 are 0 on all");
+        int[] sampleAssemblyIds = new int[] { 20024, 21009, 12193, 13162, 15286, 16256, 17120, 18000 };
+        string[] sampleAssemblyModels = new string[] { "p_w024", "p_s009", "p_m193", "p_b162", "p_g286", "p_p256", "p_r120", "p_c000" };
+        int sampleAssemblyBad = 0;
+        for (int i = 0; i < sampleAssemblyIds.Length; i++)
+        {
+            DqixIrItem it = itemsById[sampleAssemblyIds[i]];
+            if (GraphicRef('p', it.GraphicLetter, it.GraphicMale) != sampleAssemblyModels[i]
+                || GraphicRef('p', it.GraphicLetter, it.GraphicFemale) != sampleAssemblyModels[i]) sampleAssemblyBad++;
+        }
+        Check(sampleAssemblyBad == 0, "visual selector agrees with all 8 character-assembly samples: rusty sword p_w024, rusty shield p_s009, Alefgard helm p_m193, dragon warrior armour p_b162, gloves p_g286, trousers p_p256, celestial shoes p_r120, strength ring p_c000");
+        int[] visualCheckedIds = new int[] {
+            20000, 20004, 20005, 20007, 20008, 20017, 20020, 20024,
+            21000, 21001, 21002, 21003, 21009, 21010, 21011,
+            13001, 13007, 13031, 13097, 13100, 13101, 13162, 13193, 13300 };
+        string[] visualCheckedWords = new string[] {
+            "0x07700000", "0x07701004", "0x07701405", "0x07701806", "0x07701806", "0x07704411", "0x07704C13", "0x07706018",
+            "0x07300000", "0x07300401", "0x07300802", "0x07300C03", "0x07302409", "0x0730280A", "0x0730280A",
+            "0x06200401", "0x06202007", "0x06207C1F", "0x06218461", "0x06219064", "0x06219465", "0x062288A2", "0x062304C1", "0x0624B12C" };
+        int[] visualCheckedMale = new int[] { 0, 4, 5, 6, 6, 17, 19, 24, 0, 1, 2, 3, 9, 10, 10, 1, 7, 31, 97, 100, 101, 162, 193, 300 };
+        int[] visualCheckedFemale = new int[] { 0, 4, 5, 6, 6, 17, 19, 24, 0, 1, 2, 3, 9, 10, 10, 1, 8, 31, 97, 100, 101, 162, 193, 300 };
+        char[] visualCheckedLetters = new char[] { 'w','w','w','w','w','w','w','w','s','s','s','s','s','s','s','b','b','b','b','b','b','b','b','b' };
+        int visualCheckedBad = 0;
+        for (int i = 0; i < visualCheckedIds.Length; i++)
+        {
+            DqixIrItem it = itemsById[visualCheckedIds[i]];
+            if (Hex(it.GraphicWord) != visualCheckedWords[i] || it.GraphicMale != visualCheckedMale[i] || it.GraphicFemale != visualCheckedFemale[i] || it.GraphicLetter != visualCheckedLetters[i]) visualCheckedBad++;
+        }
+        Check(visualCheckedIds.Length == 24 && visualCheckedBad == 0,
+            "visual selector checked on 24 rows (8 weapons, 7 shields, 9 body): exact word, male/female graphic number and record letter match the item record bytes");
+        Check(itemsById[13007].GraphicMale == 7 && itemsById[13007].GraphicFemale == 8 && GraphicRef('p', 'b', 7) == "p_b007" && GraphicRef('p', 'b', 8) == "p_b008",
+            "visual selector has separate male/female graphic numbers: celestial suit 13007 male 7 -> p_b007, female 8 -> p_b008");
+        Check(styleCandidateRows == 8 && noscarStyleCandidate == 60,
+            "Style has no decoded item field: 8 non-overlap rows carry raw stats word0 bits20-29; Noscar 18054 raw candidate = 60; trace 0x02083e28 before asserting any Style value");
 
         // ---- itemsort -----------------------------------------------------------------------
         byte[] sortData = Member(fullRom, 227249664L, 63032, "itemsort_en");
@@ -1105,6 +1175,8 @@ public static class DqixItemRecipeIndex
         JsonKey(sb, "shop_items_multi_shop"); Num(sb, 122); sb.Append(',');
         JsonKey(sb, "shop_identical_stock_groups"); Num(sb, 2); sb.Append(',');
         JsonKey(sb, "alchemy_alchemiracle_pairs"); Num(sb, 22); sb.Append(',');
+        JsonKey(sb, "visual_effect_rows"); Num(sb, 944); sb.Append(',');
+        JsonKey(sb, "style_unknown_rows"); Num(sb, 944); sb.Append(',');
         JsonKey(sb, "assertions_passed"); Num(sb, checks);
         sb.Append("},\n");
         sb.Append("  \"categories\":[");
@@ -1128,6 +1200,15 @@ public static class DqixItemRecipeIndex
             sb.Append(",\"deftness\":"); Num(sb, it.Deftness); sb.Append(",\"agility\":"); Num(sb, it.Agility); sb.Append(",\"magical_might\":"); Num(sb, it.MagicalMight);
             sb.Append(",\"weapon_kind\":"); Num(sb, it.WeaponKind); sb.Append(",\"vocations_mask\":"); Num(sb, it.Vocations); sb.Append(",\"coup_bonus\":"); Num(sb, it.Coup);
             sb.Append(",\"male\":"); sb.Append(it.Male ? "true" : "false"); sb.Append(",\"female\":"); sb.Append(it.Female ? "true" : "false");
+            sb.Append(",\"style\":null,\"style_status\":"); JsonStr(sb, it.HasStats ? "no_per_item_value" : "not_equipment");
+            sb.Append(",\"visual_effect\":{\"field_offset\":\"item_record+0x0C\",\"file_offset\":"); Num(sb, it.GraphicOffset);
+            sb.Append(",\"graphic_word\":"); sb.Append(((long)it.GraphicWord).ToString(Inv));
+            sb.Append(",\"letter\":"); JsonStr(sb, it.GraphicLetter.ToString());
+            sb.Append(",\"male_graphic\":"); Num(sb, it.GraphicMale); sb.Append(",\"female_graphic\":"); Num(sb, it.GraphicFemale);
+            sb.Append(",\"male_model\":"); JsonStr(sb, GraphicRef('p', it.GraphicLetter, it.GraphicMale));
+            sb.Append(",\"female_model\":"); JsonStr(sb, GraphicRef('p', it.GraphicLetter, it.GraphicFemale));
+            sb.Append(",\"male_icon\":"); JsonStr(sb, GraphicRef('d', it.GraphicLetter, it.GraphicMale));
+            sb.Append(",\"female_icon\":"); JsonStr(sb, GraphicRef('d', it.GraphicLetter, it.GraphicFemale)); sb.Append('}');
             List<int> itemMade, itemUsed;
             sb.Append(",\"recipes_made\":["); AppendIntList(sb, recipesMadeByItem.TryGetValue(it.Id, out itemMade) ? itemMade : null); sb.Append(']');
             sb.Append(",\"recipes_used\":["); AppendIntList(sb, recipesUsedByItem.TryGetValue(it.Id, out itemUsed) ? itemUsed : null); sb.Append(']');
@@ -1251,6 +1332,8 @@ public static class DqixItemRecipeIndex
         JsonKey(sb, "failure_consumes_evidence"); JsonStr(sb, "func_ov006_0215759c called on confirm for success and failure; no success flag parameter"); sb.Append(',');
         JsonKey(sb, "cancel_consumes_ingredients"); sb.Append("false"); sb.Append(',');
         JsonKey(sb, "recipe_gate"); sb.Append("{\"known_bit\":\"GameState alchemy entry bit0 isKnown\",\"made_bit\":\"bit1 isMade\",\"placeholder_text_id\":37,\"confirm_unknown_blocked\":true,\"bookshelf_sets_known\":true,\"bookshelf_requires_global_flag\":\"0x777\",\"bookshelf_once_flag\":\"0x114c + book id\",\"trigger_action_sets_known\":\"0x0a1\",\"success_marks_variant_made_known_and_base_known\":true,\"failure_marks_base_made_known\":true,\"pair_rows_taught_by_books\":0,\"base_alchemiracle_row_learning_source\":\"unknown\"}"); sb.Append('}'); sb.Append(",\n");
+        sb.Append("  \"equipment_style\":{\"value\":null,\"status\":\"no_per_item_value\",\"finding\":\"No per-item Style value is present in the itemdt item records or equipment stats rows. Style (charm) is a character stat in level table column 5; equipment rows keep style null.\",\"candidate\":\"Noscar 18054 raw stats word0 bits20-29 = 60; word0 is unverified and the runtime item record begins at word3.\",\"trace_target\":\"0x02083e28 (size 0xc3c) and reads of equipment stats word0 bits20-29\"},\n");
+        sb.Append("  \"equipment_visual_effect\":{\"field\":\"item record word +0x0C (file offset 0x1C+32*record_index)\",\"meaning\":\"bits0-9 male graphic number, bits10-19 female graphic number, bits20-27 record letter, bits28-31 unused (0 on all 944 rows)\",\"native_code\":\"GetPreferredPackedField 0x020de234 and model path builder 0x02072e94; model base p_<letter><nnn>, icon base d_<letter><nnn>\",\"rows_decoded\":944,\"checked_rows\":24,\"sample_rows_matched\":8,\"sample_models\":[\"p_w024\",\"p_s009\",\"p_m193\",\"p_b162\",\"p_g286\",\"p_p256\",\"p_r120\",\"p_c000\"]},\n");
         sb.Append("  \"validation\":{\"attacks\":{\"20004\":7,\"20005\":13,\"20000\":63,\"20007\":45,\"20008\":62},\"steel_recipe\":{\"number\":2,\"result\":20007,\"ingredients\":[[20006,1],[22071,1],[22093,1]],\"success\":100,\"book\":7,\"used_in_recipe\":3},\"counts\":{\"recipe_2_taught_by_book_7\":true,\"result_20007_used_only_in_recipe_3\":true,\"iron_ore_recipes\":29,\"lava_lump_recipes\":13}}\n");
         sb.Append("}\n");
         string indexText = sb.ToString();
