@@ -1,0 +1,1091 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using DqixAvalonia.Models;
+
+namespace DqixAvalonia.Services;
+
+/// <summary>
+/// Thin read-only adapter over prepared workspace catalog files. It reads existing exports:
+/// TEXTURE_LIBRARY/assets.csv, SEMANTIC_INDEX/semantic-index.json, TEXTURE_EXPORT/files.csv and
+/// FONT_MASK_LIBRARY/manifest.json. It does not decode ROM containers or copy game parsers.
+/// </summary>
+public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
+{
+    private static readonly Regex MonsterGroupPattern = new(@"([A-Za-z0-9_]+)\.mon\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex EnemyGroupPattern = new(@"enemy\.gp2!([A-Za-z0-9_]+)\.mon", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex LayoutOffsetPattern = new(@"x=(\d+);\s*y=(\d+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex LayoutFramePattern = new(@"frame=(d+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    private readonly string? _workspaceRoot;
+
+    public PreparedWorkspaceCatalogService(string? workspaceRoot)
+    {
+        _workspaceRoot = workspaceRoot;
+    }
+
+    public async Task<CatalogSnapshot> LoadAsync(CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(_workspaceRoot))
+        {
+            throw new InvalidOperationException("No prepared workspace is available.");
+        }
+
+        var total = Stopwatch.StartNew();
+        var warnings = new List<string>();
+        var timings = new Dictionary<string, double>();
+
+        var texturesTask = Task.Run(() => LoadTextures(_workspaceRoot, cancellationToken), cancellationToken);
+        var semanticTask = Task.Run(() => LoadSemantic(_workspaceRoot, cancellationToken), cancellationToken);
+        var inventoryTask = Task.Run(() => LoadInventory(_workspaceRoot, cancellationToken), cancellationToken);
+        var fontsTask = Task.Run(() => LoadFonts(_workspaceRoot, cancellationToken), cancellationToken);
+
+        await Task.WhenAll(texturesTask, semanticTask, inventoryTask, fontsTask).ConfigureAwait(false);
+
+        var textures = await texturesTask.ConfigureAwait(false);
+        var semantic = await semanticTask.ConfigureAwait(false);
+        var inventory = await inventoryTask.ConfigureAwait(false);
+        var fonts = await fontsTask.ConfigureAwait(false);
+
+        timings["textures"] = textures.Milliseconds;
+        timings["semantic"] = semantic.Milliseconds;
+        timings["inventory"] = inventory.Milliseconds;
+        timings["fonts"] = fonts.Milliseconds;
+        warnings.AddRange(textures.Warnings);
+        warnings.AddRange(semantic.Warnings);
+        warnings.AddRange(inventory.Warnings);
+        warnings.AddRange(fonts.Warnings);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var linkWatch = Stopwatch.StartNew();
+        var references = LinkSemanticRecords(textures.Records, semantic, warnings);
+        linkWatch.Stop();
+        timings["links"] = Math.Round(linkWatch.Elapsed.TotalMilliseconds, 1);
+
+        var categories = BuildCategories(textures, semantic, inventory, fonts);
+
+        var searchPool = new List<ResourceRecord>(
+            semantic.Monsters.Count + semantic.Equipment.Count + semantic.Items.Count
+            + textures.Records.Count + inventory.Records.Count + fonts.Records.Count);
+        searchPool.AddRange(semantic.Monsters);
+        searchPool.AddRange(semantic.Equipment);
+        searchPool.AddRange(semantic.Items);
+        searchPool.AddRange(textures.Records);
+        searchPool.AddRange(inventory.Records);
+        searchPool.AddRange(fonts.Records);
+
+        var recordsById = new Dictionary<string, ResourceRecord>(searchPool.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var record in searchPool)
+        {
+            recordsById.TryAdd(record.Id, record);
+        }
+
+        total.Stop();
+        timings["total"] = Math.Round(total.Elapsed.TotalMilliseconds, 1);
+
+        return new CatalogSnapshot
+        {
+            WorkspaceRoot = _workspaceRoot,
+            Categories = categories,
+            SearchPool = searchPool,
+            RecordsById = recordsById,
+            ReferencesByRecordId = references,
+            TimingsMs = timings,
+            Warnings = warnings,
+            TextureCount = textures.Records.Count,
+            SemanticEntityCount = semantic.Monsters.Count + semantic.Equipment.Count + semantic.Items.Count,
+            InventoryCount = inventory.Records.Count,
+            FontCount = fonts.Records.Count
+        };
+    }
+
+    private static TextureLoadResult LoadTextures(string root, CancellationToken cancellationToken)
+    {
+        var watch = Stopwatch.StartNew();
+        var path = Path.Combine(root, "TEXTURE_LIBRARY", "assets.csv");
+        var records = new List<ResourceRecord>();
+        var warnings = new List<string>();
+        if (!File.Exists(path))
+        {
+            warnings.Add("TEXTURE_LIBRARY/assets.csv is not present in this workspace. Texture categories are empty.");
+            return new TextureLoadResult(records, warnings, 0);
+        }
+
+        using var reader = new CsvReader(path);
+        var header = reader.ReadRow();
+        if (header is null)
+        {
+            warnings.Add("TEXTURE_LIBRARY/assets.csv is empty.");
+            return new TextureLoadResult(records, warnings, 0);
+        }
+
+        var index = BuildIndex(header);
+        while (reader.ReadRow() is { } row)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var assetId = Field(row, index, "AssetId");
+            if (string.IsNullOrWhiteSpace(assetId))
+            {
+                continue;
+            }
+
+            var sourceTexture = Field(row, index, "SourceTexture");
+            var source = Field(row, index, "Source");
+            var rawCategory = Field(row, index, "Category");
+            var subcategory = Field(row, index, "Subcategory");
+            var fileName = Path.GetFileNameWithoutExtension(source.Replace('\\', '/'));
+            var name = !string.IsNullOrWhiteSpace(sourceTexture)
+                ? sourceTexture
+                : !string.IsNullOrWhiteSpace(fileName) ? fileName : assetId;
+
+            var subTitleParts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(rawCategory))
+            {
+                subTitleParts.Add(FriendlyTextureCategory(rawCategory));
+            }
+
+            if (!string.IsNullOrWhiteSpace(subcategory)
+                && !string.Equals(subcategory, "Unresolved context", StringComparison.OrdinalIgnoreCase))
+            {
+                subTitleParts.Add(subcategory);
+            }
+
+            var thumb = NormalizeRelative(Field(row, index, "ThumbnailPath"));
+            var full = NormalizeRelative(Field(row, index, "Path"));
+
+            var record = new ResourceRecord
+            {
+                Id = "texture:" + assetId,
+                Name = name,
+                CategoryId = "textures",
+                CategoryLabel = "Textures",
+                TypeLabel = "Texture",
+                Type = ResourceType.Texture,
+                Subtitle = string.Join(" · ", subTitleParts),
+                ThumbnailPath = string.IsNullOrEmpty(thumb) ? null : "TEXTURE_LIBRARY/" + thumb,
+                PreviewPath = string.IsNullOrEmpty(full) ? null : "TEXTURE_LIBRARY/" + full,
+                Source = source,
+                SourcePath = Field(row, index, "SourcePath"),
+                OriginalId = Field(row, index, "OriginalId"),
+                RawCategory = rawCategory,
+                Subcategory = subcategory,
+                AssetKind = Field(row, index, "Kind"),
+                Tags = Field(row, index, "Tags"),
+                Palette = Field(row, index, "Palette"),
+                PaletteSource = Field(row, index, "PaletteSource"),
+                Layout = Field(row, index, "Layout"),
+                Language = Field(row, index, "Language"),
+                PixelHash = Field(row, index, "PixelHash"),
+                SourceSha256 = Field(row, index, "SourceSHA256"),
+                ReplacementReadiness = Field(row, index, "ReplacementReadiness"),
+                ClassificationConfidence = Field(row, index, "ClassificationConfidence"),
+                Width = ParseInt(Field(row, index, "Width")),
+                Height = ParseInt(Field(row, index, "Height")),
+                OccurrenceCount = ParseInt(Field(row, index, "OccurrenceCount")) ?? 0,
+                PreviewNote = "Existing texture library image. Nearest-neighbour scaling keeps pixel edges crisp."
+            };
+            records.Add(record);
+        }
+
+        watch.Stop();
+        return new TextureLoadResult(records, warnings, Math.Round(watch.Elapsed.TotalMilliseconds, 1));
+    }
+
+    private static SemanticLoadResult LoadSemantic(string root, CancellationToken cancellationToken)
+    {
+        var watch = Stopwatch.StartNew();
+        var monsters = new List<ResourceRecord>();
+        var equipment = new List<ResourceRecord>();
+        var itemsAll = new List<ResourceRecord>();
+        var iconHints = new Dictionary<ResourceRecord, string>();
+        var warnings = new List<string>();
+        var path = Path.Combine(root, "SEMANTIC_INDEX", "semantic-index.json");
+        if (!File.Exists(path))
+        {
+            warnings.Add("SEMANTIC_INDEX/semantic-index.json is not present in this workspace. Named Monsters, Equipment and Items are empty.");
+            return new SemanticLoadResult(monsters, equipment, new List<ResourceRecord>(), iconHints, warnings, 0);
+        }
+
+        using var stream = File.OpenRead(path);
+        using var doc = JsonDocument.Parse(stream);
+        if (!doc.RootElement.TryGetProperty("Entities", out var entities) || entities.ValueKind != JsonValueKind.Array)
+        {
+            warnings.Add("SEMANTIC_INDEX/semantic-index.json has no Entities array.");
+            return new SemanticLoadResult(monsters, equipment, new List<ResourceRecord>(), iconHints, warnings, 0);
+        }
+
+        var equipmentIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entity in entities.EnumerateArray())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var entityType = GetString(entity, "EntityType") ?? "";
+            var entityId = GetString(entity, "EntityId");
+            if (string.IsNullOrWhiteSpace(entityId))
+            {
+                continue;
+            }
+
+            if (entityType.Equals("equipment", StringComparison.OrdinalIgnoreCase))
+            {
+                equipmentIds.Add(entityId);
+            }
+        }
+
+        foreach (var entity in entities.EnumerateArray())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var entityType = (GetString(entity, "EntityType") ?? "").ToLowerInvariant();
+            var entityId = GetString(entity, "EntityId");
+            if (string.IsNullOrWhiteSpace(entityId) || (entityType != "monster" && entityType != "equipment" && entityType != "item"))
+            {
+                continue;
+            }
+
+            var names = entity.TryGetProperty("Names", out var namesElement) && namesElement.ValueKind == JsonValueKind.Array
+                ? namesElement
+                : default;
+            var name = ExtractEnglishName(names) ?? entityId;
+            var relations = new List<ResourceRelation>();
+            if (entity.TryGetProperty("Resources", out var resources) && resources.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var resource in resources.EnumerateArray())
+                {
+                    var role = GetString(resource, "Role") ?? "resource";
+                    var relativePath = GetString(resource, "RelativePath") ?? "";
+                    var confidence = GetString(resource, "Confidence");
+                    if (!string.IsNullOrWhiteSpace(relativePath))
+                    {
+                        relations.Add(new ResourceRelation(role, relativePath, confidence));
+                    }
+                }
+            }
+
+            var metadata = entity.TryGetProperty("Metadata", out var metadataElement) && metadataElement.ValueKind == JsonValueKind.Object
+                ? metadataElement
+                : default;
+            var statistics = new List<DetailRow>();
+            var sharedGroup = GetString(metadata, "SharedModelGroup");
+            var itemId = GetString(metadata, "ItemId") ?? GetString(metadata, "MonsterListNumbers");
+            var rawItemCategory = GetString(metadata, "Category");
+            var displayCategory = entityType == "monster" ? "Monster" : FriendlyItemCategory(rawItemCategory);
+            var itemIconPath = ExtractItemIconPath(metadata);
+
+            string categoryId;
+            string categoryLabel;
+            string typeLabel;
+            ResourceType type;
+            string subtitle;
+            if (entityType == "monster")
+            {
+                categoryId = "monsters";
+                categoryLabel = "Monsters";
+                typeLabel = "Monster";
+                type = ResourceType.Monster;
+                var level = GetString(metadata, "Level");
+                subtitle = !string.IsNullOrWhiteSpace(sharedGroup)
+                    ? $"Model {sharedGroup}" + (!string.IsNullOrWhiteSpace(level) ? $" · Lv {level}" : "")
+                    : "Monster entity";
+                AddStat(statistics, "Shared model group", sharedGroup);
+                AddStat(statistics, "Level", level);
+                AddStat(statistics, "HP", GetString(metadata, "Hp"));
+                AddStat(statistics, "MP", GetString(metadata, "Mp"));
+                AddStat(statistics, "Attack", GetString(metadata, "Attack"));
+                AddStat(statistics, "Defence", GetString(metadata, "Defense"));
+                AddStat(statistics, "Agility", GetString(metadata, "Agility"));
+                AddStat(statistics, "Experience", GetString(metadata, "Experience"));
+                AddStat(statistics, "Gold", GetString(metadata, "Gold"));
+                AddStat(statistics, "Family", GetString(metadata, "Family"));
+                AddStat(statistics, "Metal body", GetBoolLabel(metadata, "Metal"));
+                AddStat(statistics, "Texture count", GetString(metadata, "TextureCount"));
+                AddStat(statistics, "Animation count", GetString(metadata, "AnimationCount"));
+                AddStat(statistics, "Variant count", GetString(metadata, "VariantCount"));
+                AddStat(statistics, "Rendering support", GetString(metadata, "RenderingSupport"));
+                AddStat(statistics, "Export support", GetString(metadata, "ExportSupport"));
+            }
+            else if (entityType == "equipment")
+            {
+                categoryId = "equipment";
+                categoryLabel = "Equipment";
+                typeLabel = "Equipment";
+                type = ResourceType.Equipment;
+                subtitle = displayCategory + (!string.IsNullOrWhiteSpace(itemId) ? $" · ID {itemId}" : "");
+                AddItemStatistics(statistics, metadata, displayCategory, itemId);
+                AddStat(statistics, "Model availability", GetString(metadata, "ModelAvailability"));
+                AddStat(statistics, "Model selection", GetString(metadata, "ModelSelection"));
+                AddStat(statistics, "Technical filename status", GetString(metadata, "TechnicalFilenameStatus"));
+            }
+            else
+            {
+                categoryId = "items";
+                categoryLabel = "Items";
+                typeLabel = "Item";
+                type = ResourceType.Item;
+                subtitle = displayCategory + (!string.IsNullOrWhiteSpace(itemId) ? $" · ID {itemId}" : "");
+                AddItemStatistics(statistics, metadata, displayCategory, itemId);
+            }
+
+            var record = new ResourceRecord
+            {
+                Id = entityId,
+                Name = name,
+                CategoryId = categoryId,
+                CategoryLabel = categoryLabel,
+                TypeLabel = typeLabel,
+                Type = type,
+                Subtitle = subtitle,
+                OriginalId = entityId,
+                EntityType = entityType,
+                SharedModelGroup = sharedGroup,
+                RawCategory = rawItemCategory,
+                DisplayCategory = displayCategory,
+                AssetKind = entityType,
+                Source = "SEMANTIC_INDEX/semantic-index.json",
+                Relations = relations,
+                Statistics = statistics,
+                UnavailableMessage = entityType switch
+                {
+                    "monster" => "No cached texture preview is mapped for this monster model group yet.",
+                    "equipment" => "No cached icon texture is mapped for this equipment item yet.",
+                    _ => "No cached icon texture is mapped for this item yet."
+                }
+            };
+
+            if (entityType == "monster")
+            {
+                if (string.IsNullOrWhiteSpace(sharedGroup))
+                {
+                    sharedGroup = ExtractMonsterGroupFromRelations(relations);
+                    record.SharedModelGroup = sharedGroup;
+                }
+
+                monsters.Add(record);
+            }
+            else if (entityType == "equipment")
+            {
+                equipment.Add(record);
+                if (!string.IsNullOrWhiteSpace(itemIconPath))
+                {
+                    iconHints[record] = itemIconPath;
+                }
+            }
+            else
+            {
+                // Item entities include equipment records. Library > Items shows the non-equipment items.
+                var equipmentKey = entityId.StartsWith("item:", StringComparison.OrdinalIgnoreCase)
+                    ? "equipment:" + entityId[5..]
+                    : entityId;
+                if (!equipmentIds.Contains(equipmentKey))
+                {
+                    itemsAll.Add(record);
+                }
+
+                if (!string.IsNullOrWhiteSpace(itemIconPath))
+                {
+                    iconHints[record] = itemIconPath;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(itemIconPath) && !iconHints.ContainsKey(record))
+            {
+                iconHints[record] = itemIconPath;
+            }
+        }
+
+        watch.Stop();
+        return new SemanticLoadResult(
+            monsters,
+            equipment,
+            itemsAll,
+            iconHints,
+            warnings,
+            Math.Round(watch.Elapsed.TotalMilliseconds, 1));
+    }
+
+    private static Dictionary<string, List<ResourceRecord>> LinkSemanticRecords(
+        List<ResourceRecord> textures,
+        SemanticLoadResult semantic,
+        List<string> warnings)
+    {
+        var references = new Dictionary<string, List<ResourceRecord>>(StringComparer.OrdinalIgnoreCase);
+
+        var spriteMap = new Dictionary<string, List<ResourceRecord>>(StringComparer.OrdinalIgnoreCase);
+        var monsterMap = new Dictionary<string, List<ResourceRecord>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var texture in textures)
+        {
+            if (string.IsNullOrWhiteSpace(texture.Source))
+            {
+                continue;
+            }
+
+            var normalizedSource = texture.Source.Replace('\\', '/');
+            var lastSegment = normalizedSource[(normalizedSource.LastIndexOfAny(new[] { '/', '>' }) + 1)..].Trim();
+            if (lastSegment.EndsWith(".spr", StringComparison.OrdinalIgnoreCase))
+            {
+                var spriteBase = lastSegment[..^4].Trim();
+                if (!string.IsNullOrEmpty(spriteBase))
+                {
+                    AddToList(spriteMap, spriteBase, texture);
+                }
+            }
+
+            foreach (Match match in MonsterGroupPattern.Matches(normalizedSource))
+            {
+                var group = match.Groups[1].Value;
+                if (!string.IsNullOrEmpty(group))
+                {
+                    AddToList(monsterMap, group, texture);
+                }
+            }
+        }
+
+        foreach (var monster in semantic.Monsters)
+        {
+            var code = monster.SharedModelGroup;
+            if (string.IsNullOrWhiteSpace(code))
+            {
+                continue;
+            }
+
+            if (!monsterMap.TryGetValue(code, out var hits) || hits.Count == 0)
+            {
+                continue;
+            }
+
+            var ordered = OrderTextures(hits);
+            var best = ordered[0];
+            monster.RelatedTextures.AddRange(ordered);
+            monster.ThumbnailPath = best.ThumbnailPath;
+            monster.PreviewPath = best.PreviewPath ?? best.ThumbnailPath;
+            monster.Width = best.Width;
+            monster.Height = best.Height;
+            monster.PreviewNote = $"Cached source texture part ({best.Name}"
+                + (best.Width is > 0 && best.Height is > 0 ? $", {best.Width}×{best.Height}" : "")
+                + ") from the existing texture library. Rendered model preview awaits the GPU viewport contract.";
+            foreach (var texture in ordered)
+            {
+                AddToList(references, texture.Id, monster);
+            }
+        }
+
+        var iconTargets = new List<ResourceRecord>();
+        iconTargets.AddRange(semantic.Equipment);
+        iconTargets.AddRange(semantic.Items);
+        foreach (var entity in iconTargets)
+        {
+            if (!semantic.IconHints.TryGetValue(entity, out var iconPath) || string.IsNullOrWhiteSpace(iconPath))
+            {
+                iconPath = FindIconRelationPath(entity);
+            }
+
+            var iconBase = ExtractFileBase(iconPath);
+            if (string.IsNullOrEmpty(iconBase) || !spriteMap.TryGetValue(iconBase, out var parts) || parts.Count == 0)
+            {
+                continue;
+            }
+
+            var ordered = OrderIconParts(parts);
+            var best = ordered[0];
+            entity.RelatedTextures.AddRange(ordered);
+            entity.ThumbnailPath = best.ThumbnailPath;
+            entity.PreviewPath = best.PreviewPath ?? best.ThumbnailPath;
+            entity.Width = best.Width;
+            entity.Height = best.Height;
+            entity.PreviewNote = $"Cached icon sprite part ({best.Name}"
+                + (best.Width is > 0 && best.Height is > 0 ? $", {best.Width}×{best.Height}" : "")
+                + ") from the existing thumbnail cache. Composed icon preview awaits the shared resource contract.";
+            if (TryComputeCompositeSize(ordered, out var compositeWidth, out var compositeHeight, out var compositeParts))
+            {
+                entity.Width = compositeWidth;
+                entity.Height = compositeHeight;
+                entity.IsComposedPreview = true;
+                entity.PreviewNote = $"Composed from {compositeParts} cached icon sprite parts ({iconBase}.spr) at their cached offsets. The UI composites existing cache images; native icon assembly awaits the shared contract.";
+            }
+            foreach (var part in ordered)
+            {
+                AddToList(references, part.Id, entity);
+            }
+        }
+
+        return references;
+    }
+
+    private static InventoryLoadResult LoadInventory(string root, CancellationToken cancellationToken)
+    {
+        var watch = Stopwatch.StartNew();
+        var path = Path.Combine(root, "TEXTURE_EXPORT", "files.csv");
+        var records = new List<ResourceRecord>();
+        var warnings = new List<string>();
+        if (!File.Exists(path))
+        {
+            warnings.Add("TEXTURE_EXPORT/files.csv is not present in this workspace. Inventory categories are empty.");
+            return new InventoryLoadResult(records, warnings, 0);
+        }
+
+        using var reader = new CsvReader(path);
+        var header = reader.ReadRow();
+        if (header is null)
+        {
+            warnings.Add("TEXTURE_EXPORT/files.csv is empty.");
+            return new InventoryLoadResult(records, warnings, 0);
+        }
+
+        var index = BuildIndex(header);
+        var rowNumber = 0;
+        while (reader.ReadRow() is { } row)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            rowNumber++;
+            var sourceId = Field(row, index, "Id");
+            var source = Field(row, index, "Source");
+            var fullPath = Field(row, index, "Path");
+            var extension = Field(row, index, "Extension").ToLowerInvariant();
+            if (string.IsNullOrEmpty(extension) && !string.IsNullOrEmpty(fullPath))
+            {
+                extension = System.IO.Path.GetExtension(fullPath).ToLowerInvariant();
+            }
+
+            var name = ExtractFileNameFromSource(source, fullPath, sourceId, rowNumber);
+            var bytes = ParseLong(Field(row, index, "Bytes"));
+            var status = Field(row, index, "Status");
+            var (type, typeLabel, unavailable) = ClassifyInventory(extension, source);
+            var size = FormatSize(bytes);
+            var subtitleParts = new List<string>();
+            if (!string.IsNullOrEmpty(extension))
+            {
+                subtitleParts.Add(extension);
+            }
+
+            if (!string.IsNullOrEmpty(size))
+            {
+                subtitleParts.Add(size);
+            }
+
+            if (!string.IsNullOrEmpty(status))
+            {
+                subtitleParts.Add(status);
+            }
+
+            var record = new ResourceRecord
+            {
+                Id = $"file:{sourceId}#{rowNumber}",
+                Name = name,
+                CategoryId = "all",
+                CategoryLabel = "All files",
+                TypeLabel = typeLabel,
+                Type = type,
+                Subtitle = string.Join(" · ", subtitleParts),
+                Source = source,
+                SourcePath = fullPath,
+                OriginalId = sourceId,
+                ParentId = Field(row, index, "Parent"),
+                Extension = extension,
+                Status = status,
+                Signature = Field(row, index, "Signature"),
+                SourceSha256 = Field(row, index, "SHA256"),
+                ByteSize = bytes,
+                RawCategory = extension.TrimStart('.'),
+                AssetKind = extension.TrimStart('.'),
+                UnavailableMessage = unavailable
+            };
+            records.Add(record);
+        }
+
+        watch.Stop();
+        return new InventoryLoadResult(records, warnings, Math.Round(watch.Elapsed.TotalMilliseconds, 1));
+    }
+
+    private static FontLoadResult LoadFonts(string root, CancellationToken cancellationToken)
+    {
+        var watch = Stopwatch.StartNew();
+        var path = Path.Combine(root, "FONT_MASK_LIBRARY", "manifest.json");
+        var records = new List<ResourceRecord>();
+        var warnings = new List<string>();
+        if (!File.Exists(path))
+        {
+            warnings.Add("FONT_MASK_LIBRARY/manifest.json is not present in this workspace. Fonts are empty.");
+            return new FontLoadResult(records, warnings, 0);
+        }
+
+        try
+        {
+            using var stream = File.OpenRead(path);
+            using var doc = JsonDocument.Parse(stream);
+            if (!doc.RootElement.TryGetProperty("Entries", out var entries) || entries.ValueKind != JsonValueKind.Array)
+            {
+                warnings.Add("FONT_MASK_LIBRARY/manifest.json has no Entries array.");
+                return new FontLoadResult(records, warnings, 0);
+            }
+
+            foreach (var entry in entries.EnumerateArray())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var id = GetString(entry, "Id");
+                if (string.IsNullOrWhiteSpace(id))
+                {
+                    continue;
+                }
+
+                var bank = GetString(entry, "Bank") ?? "";
+                var rawKey = GetString(entry, "RawKeyHex") ?? "";
+                var label = GetString(entry, "Label") ?? "Font glyph";
+                var png = NormalizeRelative(GetString(entry, "Png"));
+                var metadataOnly = entry.TryGetProperty("MetadataOnly", out var metadataOnlyElement) && metadataOnlyElement.ValueKind == JsonValueKind.True;
+                var meaning = entry.TryGetProperty("Meaning", out var meaningElement) && meaningElement.ValueKind == JsonValueKind.Object ? meaningElement : default;
+                var meaningStatus = GetString(meaning, "Status");
+                var meaningDescription = GetString(meaning, "Description");
+                var width = ParseInt(GetString(entry, "Width"));
+                var height = ParseInt(GetString(entry, "Height"));
+                var indexValue = GetString(entry, "Index");
+                var relative = string.IsNullOrEmpty(png) ? null : "FONT_MASK_LIBRARY/" + png;
+                var stats = new List<DetailRow>();
+                AddStat(stats, "Bank", bank);
+                AddStat(stats, "Raw key", rawKey);
+                AddStat(stats, "Glyph index", indexValue);
+                AddStat(stats, "Meaning status", meaningStatus);
+                AddStat(stats, "Meaning", meaningDescription);
+                AddStat(stats, "Metadata only", metadataOnly ? "Yes" : "No");
+                AddStat(stats, "Mask image", string.IsNullOrEmpty(png) ? "None" : png);
+
+                records.Add(new ResourceRecord
+                {
+                    Id = "font:" + id,
+                    Name = string.IsNullOrEmpty(rawKey) ? $"{bank} · glyph {indexValue}" : $"{bank} · {rawKey}",
+                    CategoryId = "fonts",
+                    CategoryLabel = "Fonts",
+                    TypeLabel = "Font glyph",
+                    Type = ResourceType.Font,
+                    Subtitle = $"{label} · mask {width ?? 0}×{height ?? 0}",
+                    ThumbnailPath = relative,
+                    PreviewPath = relative,
+                    PreviewNote = "Font glyph occupancy mask from FONT_MASK_LIBRARY. The mask does not show game colors.",
+                    Source = "FONT_MASK_LIBRARY/manifest.json",
+                    SourcePath = relative,
+                    OriginalId = id,
+                    RawCategory = "fonts",
+                    AssetKind = meaningStatus ?? "font-glyph",
+                    Tags = label,
+                    Status = metadataOnly ? "metadata-only" : "mask ready",
+                    Width = width,
+                    Height = height,
+                    Statistics = stats,
+                    UnavailableMessage = metadataOnly ? "This glyph is metadata-only in FONT_MASK_LIBRARY; no mask image exists." : null
+                });
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            warnings.Add("FONT_MASK_LIBRARY/manifest.json could not be read: " + ex.Message);
+        }
+
+        watch.Stop();
+        return new FontLoadResult(records, warnings, Math.Round(watch.Elapsed.TotalMilliseconds, 1));
+    }
+
+    private static Dictionary<string, CategoryData> BuildCategories(
+        TextureLoadResult textures,
+        SemanticLoadResult semantic,
+        InventoryLoadResult inventory,
+        FontLoadResult fonts)
+    {
+        var categories = new Dictionary<string, CategoryData>(StringComparer.OrdinalIgnoreCase);
+
+        void Add(string id, string title, string subtitle, IEnumerable<ResourceRecord> records, string emptyMessage = "")
+        {
+            categories[id] = new CategoryData
+            {
+                Id = id,
+                Title = title,
+                Subtitle = subtitle,
+                Records = records as List<ResourceRecord> ?? records.ToList(),
+                EmptyMessage = emptyMessage
+            };
+        }
+
+        Add("monsters", "Monsters", "Named monsters from the semantic index. Previews use mapped cached texture parts.",
+            semantic.Monsters, "No named monsters are present in this workspace. Texture-only monster sheets are under Textures.");
+        Add("characters", "Characters", "Character source textures from the existing texture library.",
+            textures.Records.Where(r => string.Equals(r.RawCategory, "Characters", StringComparison.OrdinalIgnoreCase)));
+        Add("equipment", "Equipment", "Named equipment with mapped cached icon parts and model links.",
+            semantic.Equipment, "No equipment entities are present in this workspace.");
+        Add("items", "Items", "Non-equipment items (tools and consumables) from the semantic index.",
+            semantic.Items, "No non-equipment items are present in this workspace.");
+        Add("maps", "Maps", "Area files from the universal inventory. Map previews await the GPU map viewport contract.",
+            inventory.Records.Where(r => r.Extension == ".amdj"), "No .amdj area files are present in this workspace.");
+        Add("skills", "Skills", "Skill definitions and references.",
+            Array.Empty<ResourceRecord>(), "No skill catalog is present in this prepared workspace yet. Effect textures are available under Effects.");
+        Add("effects", "Effects", "Effect and skill textures from the existing texture library.",
+            textures.Records.Where(r => string.Equals(r.RawCategory, "Effects", StringComparison.OrdinalIgnoreCase)));
+
+        Add("models", "Models", "Model files from the universal inventory. GPU preview integration is pending.",
+            inventory.Records.Where(r => r.Extension == ".nsbmd"), "No .nsbmd models are present in this workspace.");
+        Add("animations", "Animations", "Animation files from the universal inventory.",
+            inventory.Records.Where(r => r.Extension is ".nsbca" or ".nsbta" or ".nsbma" or ".nsbtp"),
+            "No animation files are present in this workspace.");
+        Add("textures", "Textures", "Canonical textures from the existing texture library with cached thumbnails.",
+            textures.Records, "No texture library entries are present in this workspace.");
+        Add("sprites", "Sprites", "Sprite sheets from the universal inventory.",
+            inventory.Records.Where(r => r.Extension == ".spr"), "No .spr sprite sheets are present in this workspace.");
+        Add("audio", "Audio", "Sound archives and descriptors from the universal inventory.",
+            inventory.Records.Where(r => IsAudio(r.Extension, r.Source)), "No audio resources are present in this workspace.");
+        Add("movies", "Movies", "Movie files from the universal inventory.",
+            inventory.Records.Where(r => r.Extension == ".mods"), "No .mods movie files are present in this workspace.");
+        Add("fonts", "Fonts", "Font glyph occupancy masks from FONT_MASK_LIBRARY. Masks are not game colors.",
+            fonts.Records, "No font mask entries are present in this workspace.");
+        Add("text", "Text", "Text and name tables from the universal inventory.",
+            inventory.Records.Where(r => r.Extension == ".nat"), "No .nat text tables are present in this workspace.");
+        Add("scripts", "Scripts", "Script resources from the universal inventory.",
+            inventory.Records.Where(r => r.Extension == ".scr" || (!string.IsNullOrEmpty(r.Source) && r.Source.Contains("data\\script", StringComparison.OrdinalIgnoreCase))),
+            "No script catalog is present in this prepared workspace yet.");
+        Add("datatables", "Data tables", "Data table files from the universal inventory.",
+            inventory.Records.Where(r => r.Extension == ".dat"), "No .dat data tables are present in this workspace.");
+        Add("all", "All files", "Every row in the universal inventory.",
+            inventory.Records, "No inventory files are present in this workspace.");
+
+        Add("favorites", "Favorites", "Resources marked as favorites in this workspace.",
+            Array.Empty<ResourceRecord>(), "No favorites yet. Select a resource and press Ctrl+D or use the star button.");
+        Add("recent", "Recent", "Recently opened resources.",
+            Array.Empty<ResourceRecord>(), "No recent resources yet. Select a resource to add it here.");
+        categories["settings"] = new CategoryData
+        {
+            Id = "settings",
+            Title = "Settings",
+            Subtitle = "Preferences stored on this computer.",
+            EmptyMessage = "Preferences apply to the whole workspace."
+        };
+
+        return categories;
+    }
+
+    private static bool IsAudio(string? extension, string? source)
+    {
+        if (extension is ".sdat" or ".sadl" or ".sseq" or ".swav" or ".swar" or ".sbnk" or ".strm")
+        {
+            return true;
+        }
+
+        return !string.IsNullOrEmpty(source)
+            && source.Replace('\\', '/').Contains("data/sound/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static (ResourceType Type, string TypeLabel, string UnavailableMessage) ClassifyInventory(string extension, string? source)
+    {
+        return extension switch
+        {
+            ".amdj" => (ResourceType.Map, "Map", "Map previews need the GPU map viewport contract. This area is indexed from the existing inventory."),
+            ".nsbmd" => (ResourceType.InventoryFile, "Model", "Model previews need the GPU viewport contract. This model is indexed from the existing inventory."),
+            ".nsbca" or ".nsbta" or ".nsbma" or ".nsbtp" => (ResourceType.InventoryFile, "Animation", "Animation playback needs the shared animation state contract. This clip is indexed from the existing inventory."),
+            ".spr" => (ResourceType.InventoryFile, "Sprite", "Sprite previews are connected through the texture library. This sprite sheet is indexed from the inventory."),
+            ".sdat" or ".sadl" or ".sseq" or ".swav" or ".swar" or ".sbnk" or ".strm" => (ResourceType.InventoryFile, "Audio", "Audio playback is not connected in this shell."),
+            ".mods" => (ResourceType.InventoryFile, "Movie", "Movie playback is not connected in this shell."),
+            ".nat" => (ResourceType.InventoryFile, "Text table", "Text contents need the portable text reader contract."),
+            ".dat" => (ResourceType.InventoryFile, "Data table", "Data-table previews need the portable table reader contract."),
+            _ => (ResourceType.InventoryFile, string.IsNullOrEmpty(extension) ? "File" : extension.TrimStart('.').ToUpperInvariant() + " file",
+                "No preview is connected for this resource family yet.")
+        };
+    }
+
+    private static List<ResourceRecord> OrderTextures(List<ResourceRecord> hits)
+    {
+        return hits
+            .OrderByDescending(r => (r.Width ?? 0) * (r.Height ?? 0))
+            .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static bool TryComputeCompositeSize(List<ResourceRecord> parts, out int width, out int height, out int usedParts)
+    {
+        width = 0; height = 0; usedParts = 0;
+        foreach (var part in parts)
+        {
+            if (string.IsNullOrWhiteSpace(part.Layout)) return false;
+            var frame = LayoutFramePattern.Match(part.Layout);
+            if (frame.Success && frame.Groups[1].Value != "0") continue;
+            var offset = LayoutOffsetPattern.Match(part.Layout);
+            if (!offset.Success || part.Width is not > 0 || part.Height is not > 0) return false;
+            var x = int.Parse(offset.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            var y = int.Parse(offset.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+            width = Math.Max(width, x + part.Width.Value);
+            height = Math.Max(height, y + part.Height.Value);
+            usedParts++;
+        }
+        return usedParts > 1 && width is > 0 and <= 512 && height is > 0 and <= 512;
+    }
+
+    private static List<ResourceRecord> OrderIconParts(List<ResourceRecord> parts)
+    {
+        return parts
+            .OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static string? ExtractEnglishName(JsonElement names)
+    {
+        if (names.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        string? fallback = null;
+        foreach (var item in names.EnumerateArray())
+        {
+            var name = GetString(item, "Name");
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                continue;
+            }
+
+            var language = GetString(item, "Language");
+            if (string.Equals(language, "en", StringComparison.OrdinalIgnoreCase))
+            {
+                return name;
+            }
+
+            fallback ??= name;
+        }
+
+        return fallback;
+    }
+
+    private static string? ExtractItemIconPath(JsonElement metadata)
+    {
+        if (metadata.ValueKind != JsonValueKind.Object
+            || !metadata.TryGetProperty("ItemIcon", out var icon)
+            || icon.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        return GetString(icon, "RelativePath") ?? GetString(icon, "Member");
+    }
+
+    private static string? FindIconRelationPath(ResourceRecord record)
+    {
+        return record.Relations.FirstOrDefault(r => r.Role.Equals("icon", StringComparison.OrdinalIgnoreCase))?.RelativePath;
+    }
+
+    private static string? ExtractMonsterGroupFromRelations(IEnumerable<ResourceRelation> relations)
+    {
+        foreach (var relation in relations)
+        {
+            if (relation.Role.Contains("model", StringComparison.OrdinalIgnoreCase))
+            {
+                var match = EnemyGroupPattern.Match(relation.RelativePath);
+                if (match.Success)
+                {
+                    return match.Groups[1].Value;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static string ExtractFileBase(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return "";
+        }
+
+        var normalized = path.Replace('\\', '/');
+        var last = normalized[(normalized.LastIndexOf('/') + 1)..];
+        var dot = last.LastIndexOf('.');
+        return dot > 0 ? last[..dot] : last;
+    }
+
+    private static void AddItemStatistics(List<DetailRow> stats, JsonElement metadata, string displayCategory, string? itemId)
+    {
+        AddStat(stats, "Category", displayCategory);
+        AddStat(stats, "Item ID", itemId);
+        AddStat(stats, "Attack", GetString(metadata, "Attack"));
+        AddStat(stats, "Defence", GetString(metadata, "Defense"));
+        AddStat(stats, "Magical might", GetString(metadata, "MagicalMight"));
+        AddStat(stats, "Magical mending", GetString(metadata, "MagicalMending"));
+        AddStat(stats, "Max HP", GetString(metadata, "MaxHp"));
+        AddStat(stats, "Max MP", GetString(metadata, "MaxMp"));
+        AddStat(stats, "Agility", GetString(metadata, "Agility"));
+        AddStat(stats, "Deftness", GetString(metadata, "Deftness"));
+        AddStat(stats, "Block chance", GetString(metadata, "BlockChanceTenthPercent"));
+        AddStat(stats, "Evasion", GetString(metadata, "EvasionTenthPercent"));
+        AddStat(stats, "Critical", GetString(metadata, "CriticalTenthPercent"));
+        AddStat(stats, "Price", GetString(metadata, "Price"));
+    }
+
+    private static void AddStat(List<DetailRow> stats, string label, string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            stats.Add(new DetailRow(label, value));
+        }
+    }
+
+    private static string? GetBoolLabel(JsonElement parent, string name)
+    {
+        if (!parent.TryGetProperty(name, out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind == JsonValueKind.True || value.ValueKind == JsonValueKind.False)
+        {
+            return value.GetBoolean() ? "Yes" : "No";
+        }
+
+        return value.ValueKind == JsonValueKind.Null ? null : value.ToString();
+    }
+
+    private static string? GetString(JsonElement parent, string name)
+    {
+        if (parent.ValueKind != JsonValueKind.Object || !parent.TryGetProperty(name, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Number => value.GetRawText(),
+            JsonValueKind.True => "Yes",
+            JsonValueKind.False => "No",
+            JsonValueKind.Null or JsonValueKind.Undefined => null,
+            _ => value.GetRawText()
+        };
+    }
+
+    private static string FriendlyTextureCategory(string raw)
+    {
+        return raw switch
+        {
+            "Items_Equipment" => "Items and equipment",
+            "Unclassified" => "Unclassified",
+            _ => raw
+        };
+    }
+
+    private static string FriendlyItemCategory(string? raw)
+    {
+        return raw?.ToLowerInvariant() switch
+        {
+            "head" => "Headgear",
+            "body" => "Body armour",
+            "gloves" => "Gloves",
+            "legwear" => "Legwear",
+            "footwear" => "Footwear",
+            "accessory" => "Accessory",
+            "weapon" => "Weapon",
+            "shield" => "Shield",
+            "tool" => "Tool or consumable",
+            null or "" => "Item",
+            _ => char.ToUpperInvariant(raw![0]) + raw[1..]
+        };
+    }
+
+    private static string ExtractFileNameFromSource(string source, string fullPath, string id, int rowNumber)
+    {
+        var value = source;
+        if (!string.IsNullOrEmpty(value))
+        {
+            var arrow = value.LastIndexOf('>');
+            if (arrow >= 0)
+            {
+                value = value[(arrow + 1)..].Trim();
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(value) && !string.IsNullOrWhiteSpace(fullPath))
+        {
+            value = fullPath;
+        }
+
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            var normalized = value.Replace('\\', '/');
+            var last = normalized[(normalized.LastIndexOf('/') + 1)..].Trim();
+            if (!string.IsNullOrWhiteSpace(last))
+            {
+                return last;
+            }
+        }
+
+        return string.IsNullOrWhiteSpace(id) ? $"file-{rowNumber}" : id;
+    }
+
+    private static Dictionary<string, int> BuildIndex(string[] header)
+    {
+        var index = new Dictionary<string, int>(header.Length, StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < header.Length; i++)
+        {
+            var key = header[i].Trim().TrimStart('\uFEFF');
+            if (!index.ContainsKey(key))
+            {
+                index[key] = i;
+            }
+        }
+
+        return index;
+    }
+
+    private static string Field(string[] row, Dictionary<string, int> index, string name)
+    {
+        return index.TryGetValue(name, out var i) && i < row.Length ? row[i].Trim() : "";
+    }
+
+    private static int? ParseInt(string? value)
+    {
+        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result) ? result : null;
+    }
+
+    private static long? ParseLong(string? value)
+    {
+        return long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result) ? result : null;
+    }
+
+    private static string FormatSize(long? bytes)
+    {
+        if (bytes is null)
+        {
+            return "";
+        }
+
+        if (bytes < 1024)
+        {
+            return $"{bytes} B";
+        }
+
+        if (bytes < 1024 * 1024)
+        {
+            return $"{bytes / 1024.0:0.#} KB";
+        }
+
+        return $"{bytes / (1024.0 * 1024.0):0.##} MB";
+    }
+
+    private static string NormalizeRelative(string? value)
+    {
+        return (value ?? "").Replace('\\', '/').Trim().TrimStart('/');
+    }
+
+    private static void AddToList<T>(Dictionary<string, List<T>> map, string key, T value)
+    {
+        if (!map.TryGetValue(key, out var list))
+        {
+            list = new List<T>();
+            map[key] = list;
+        }
+
+        list.Add(value);
+    }
+
+    private sealed record TextureLoadResult(List<ResourceRecord> Records, List<string> Warnings, double Milliseconds);
+    private sealed record SemanticLoadResult(
+        List<ResourceRecord> Monsters,
+        List<ResourceRecord> Equipment,
+        List<ResourceRecord> Items,
+        Dictionary<ResourceRecord, string> IconHints,
+        List<string> Warnings,
+        double Milliseconds);
+    private sealed record InventoryLoadResult(List<ResourceRecord> Records, List<string> Warnings, double Milliseconds);
+    private sealed record FontLoadResult(List<ResourceRecord> Records, List<string> Warnings, double Milliseconds);
+}

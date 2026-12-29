@@ -1,0 +1,142 @@
+namespace DqixAvalonia.Models;
+
+public enum ResourceType
+{
+    Monster,
+    Equipment,
+    Item,
+    Map,
+    Texture,
+    Font,
+    InventoryFile
+}
+
+public sealed record ResourceRelation(string Role, string RelativePath, string? Confidence);
+
+public sealed record DetailRow(string Label, string Value);
+
+/// <summary>
+/// Portable record shape proposed for the shared catalog contract (see docs/workbench/avalonia-shell-2026-12-29.md).
+/// The UI never reads game files directly. A catalog service fills these records from existing prepared output.
+/// </summary>
+public sealed class ResourceRecord
+{
+    public required string Id { get; init; }
+    public required string Name { get; init; }
+    public required string CategoryId { get; init; }
+    public required string CategoryLabel { get; init; }
+    public required string TypeLabel { get; init; }
+    public ResourceType Type { get; init; }
+    public string Subtitle { get; init; } = "";
+
+    // Relative to the prepared workspace root, using forward slashes.
+    public string? ThumbnailPath { get; set; }
+    public string? PreviewPath { get; set; }
+    public string? PreviewNote { get; set; }
+    public bool IsComposedPreview { get; set; }
+    public string? UnavailableMessage { get; set; }
+
+    public string? Source { get; init; }
+    public string? SourcePath { get; init; }
+    public string? OriginalId { get; init; }
+    public string? RawCategory { get; init; }
+    public string? Subcategory { get; init; }
+    public string? AssetKind { get; init; }
+    public string? Tags { get; init; }
+    public string? Palette { get; init; }
+    public string? PaletteSource { get; init; }
+    public string? Layout { get; init; }
+    public string? Language { get; init; }
+    public string? PixelHash { get; init; }
+    public string? SourceSha256 { get; init; }
+    public string? ReplacementReadiness { get; init; }
+    public string? Status { get; init; }
+    public string? Extension { get; init; }
+    public string? ParentId { get; init; }
+    public string? ClassificationConfidence { get; init; }
+    public string? Signature { get; init; }
+    public int? Width { get; set; }
+    public int? Height { get; set; }
+    public long? ByteSize { get; init; }
+    public int OccurrenceCount { get; init; }
+
+    public string? EntityType { get; init; }
+    public string? SharedModelGroup { get; set; }
+    public string? DisplayCategory { get; init; }
+    public List<ResourceRelation> Relations { get; init; } = new();
+    public List<ResourceRecord> RelatedTextures { get; init; } = new();
+    public List<DetailRow> Statistics { get; init; } = new();
+
+    public string SizeLabel
+    {
+        get
+        {
+            if (ByteSize is null)
+            {
+                return "";
+            }
+
+            var bytes = ByteSize.Value;
+            if (bytes < 1024)
+            {
+                return $"{bytes} B";
+            }
+
+            if (bytes < 1024 * 1024)
+            {
+                return $"{bytes / 1024.0:0.#} KB";
+            }
+
+            return $"{bytes / (1024.0 * 1024.0):0.##} MB";
+        }
+    }
+
+    public string DimensionsLabel => Width is > 0 && Height is > 0 ? $"{Width} × {Height}" : "";
+
+    public string PlaceholderGlyph
+    {
+        get
+        {
+            if (Type == ResourceType.Monster) return "M";
+            if (Type == ResourceType.Equipment) return "E";
+            if (Type == ResourceType.Item) return "I";
+            if (Type == ResourceType.Map) return "MAP";
+            if (Type == ResourceType.Texture) return "T";
+            if (Type == ResourceType.Font) return "A";
+            return Extension?.ToLowerInvariant() switch
+            {
+                ".nsbmd" => "3D",
+                ".nsbca" or ".nsbta" or ".nsbma" or ".nsbtp" => "AN",
+                ".spr" or ".bncg" => "SP",
+                ".mods" => "MV",
+                ".nat" => "TX",
+                ".dat" => "DT",
+                ".sdat" or ".sadl" => "AU",
+                ".amdj" => "MAP",
+                _ => "•"
+            };
+        }
+    }
+
+    public bool Matches(string query)
+    {
+        return Contains(Name, query)
+            || Contains(Id, query)
+            || Contains(Subtitle, query)
+            || Contains(Source, query)
+            || Contains(SourcePath, query)
+            || Contains(OriginalId, query)
+            || Contains(RawCategory, query)
+            || Contains(Subcategory, query)
+            || Contains(Tags, query)
+            || Contains(CategoryLabel, query)
+            || Contains(TypeLabel, query)
+            || Contains(AssetKind, query)
+            || Contains(PlaceholderGlyph, query);
+    }
+
+    private static bool Contains(string? value, string query)
+    {
+        return !string.IsNullOrEmpty(value) && value.Contains(query, StringComparison.OrdinalIgnoreCase);
+    }
+}
