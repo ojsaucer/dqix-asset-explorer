@@ -134,10 +134,13 @@
       <!-- Asset list column -->
       <Border Grid.Column="2" x:Name="BrowserPanel" Background="#101923" BorderBrush="{StaticResource Border}" BorderThickness="0,0,1,0">
         <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
-          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="15,13,9,8">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" Margin="15,13,9,8">
             <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="Bold" Classes="ellipsis" VerticalAlignment="Center"
-                       ToolTip.Tip="{Binding CountLabel}" AutomationProperties.AutomationId="BrowserTitle" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="1" VerticalAlignment="Center" IsVisible="{Binding ShowBrowserControls}">
+                       AutomationProperties.AutomationId="BrowserTitle" />
+            <TextBlock Grid.Column="1" Text="{Binding CountLabel}" Foreground="{StaticResource TextMuted}" FontSize="11"
+                       VerticalAlignment="Center" Margin="0,0,7,0" IsVisible="{Binding ShowBrowserControls}"
+                       AutomationProperties.AutomationId="BrowserCount" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="1" VerticalAlignment="Center" IsVisible="{Binding ShowBrowserControls}">
               <ToggleButton x:Name="FavoritesFilterToggle" Classes="iconToggle" IsChecked="{Binding FavoritesOnly, Mode=TwoWay}" ToolTip.Tip="Show favorites only"
                             AutomationProperties.AutomationId="FavoritesFilterToggle" AutomationProperties.Name="Show favorites only">
                 <Path Data="{StaticResource IconFilter}" Fill="{StaticResource TextSecondary}" Width="15" Height="15" Stretch="Uniform" />

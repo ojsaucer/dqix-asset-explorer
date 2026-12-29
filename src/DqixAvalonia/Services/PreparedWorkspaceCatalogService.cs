@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using DqixAvalonia.Models;
@@ -17,6 +18,16 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
     private static readonly Regex EnemyGroupPattern = new(@"enemy\.gp2!([A-Za-z0-9_]+)\.mon", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex LayoutOffsetPattern = new(@"x=(\d+);\s*y=(\d+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex LayoutFramePattern = new(@"frame=(d+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly (string Key, string Label)[] MonsterDataFieldOrder =
+    {
+        ("internalMonsterId", "Internal monster ID"), ("bestiaryNumber", "Bestiary number"),
+        ("localizedNames", "Localized names"), ("modelCode", "Model code"), ("maxHp", "Max HP"),
+        ("maxMp", "Max MP"), ("attack", "Attack"), ("defence", "Defence"), ("agility", "Agility"),
+        ("experience", "Experience"), ("gold", "Gold"), ("elementResistances", "Element resistances"),
+        ("plainAttackResistance", "Plain attack resistance"), ("ailmentResistances", "Ailment resistances"),
+        ("commonDrop", "Common drop"), ("rareDrop", "Rare drop"), ("extraActions", "Extra actions"),
+        ("actionNumbers", "Action numbers")
+    };
 
     private readonly string? _workspaceRoot;
 
@@ -208,6 +219,12 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
             return new SemanticLoadResult(monsters, equipment, new List<ResourceRecord>(), iconHints, warnings, 0);
         }
 
+        if (!TryValidateSemanticIndex(root, path, out var indexProblem))
+        {
+            warnings.Add(indexProblem);
+            return new SemanticLoadResult(monsters, equipment, new List<ResourceRecord>(), iconHints, warnings, 0);
+        }
+
         using var stream = File.OpenRead(path);
         using var doc = JsonDocument.Parse(stream);
         if (!doc.RootElement.TryGetProperty("Entities", out var entities) || entities.ValueKind != JsonValueKind.Array)
@@ -266,6 +283,7 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
                 ? metadataElement
                 : default;
             var statistics = new List<DetailRow>();
+            var monsterFieldCount = entityType == "monster" ? AddMonsterDataFields(entity, statistics) : 0;
             var sharedGroup = GetString(metadata, "SharedModelGroup");
             var itemId = GetString(metadata, "ItemId") ?? GetString(metadata, "MonsterListNumbers");
             var rawItemCategory = GetString(metadata, "Category");
@@ -289,13 +307,21 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
                     : "Monster entity";
                 AddStat(statistics, "Shared model group", sharedGroup);
                 AddStat(statistics, "Level", level);
-                AddStat(statistics, "HP", GetString(metadata, "Hp"));
-                AddStat(statistics, "MP", GetString(metadata, "Mp"));
-                AddStat(statistics, "Attack", GetString(metadata, "Attack"));
-                AddStat(statistics, "Defence", GetString(metadata, "Defense"));
-                AddStat(statistics, "Agility", GetString(metadata, "Agility"));
-                AddStat(statistics, "Experience", GetString(metadata, "Experience"));
-                AddStat(statistics, "Gold", GetString(metadata, "Gold"));
+                if (monsterFieldCount == 0)
+                {
+                    AddStat(statistics, "Gameplay fields", "The 18-field provenance extension is not present in this workspace index.");
+                    AddStat(statistics, "HP", GetString(metadata, "Hp"));
+                    AddStat(statistics, "MP", GetString(metadata, "Mp"));
+                    AddStat(statistics, "Attack", GetString(metadata, "Attack"));
+                    AddStat(statistics, "Defence", GetString(metadata, "Defense"));
+                    AddStat(statistics, "Agility", GetString(metadata, "Agility"));
+                    AddStat(statistics, "Experience", GetString(metadata, "Experience"));
+                    AddStat(statistics, "Gold", GetString(metadata, "Gold"));
+                }
+                else if (monsterFieldCount < MonsterDataFieldOrder.Length)
+                {
+                    AddStat(statistics, "Gameplay field coverage", $"{monsterFieldCount} of {MonsterDataFieldOrder.Length} contract fields are present.");
+                }
                 AddStat(statistics, "Family", GetString(metadata, "Family"));
                 AddStat(statistics, "Metal body", GetBoolLabel(metadata, "Metal"));
                 AddStat(statistics, "Texture count", GetString(metadata, "TextureCount"));
@@ -401,6 +427,168 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
             iconHints,
             warnings,
             Math.Round(watch.Elapsed.TotalMilliseconds, 1));
+    }
+
+    private static bool TryValidateSemanticIndex(string workspaceRoot, string indexPath, out string problem)
+    {
+        problem = "";
+        try
+        {
+            var folder = Path.GetDirectoryName(indexPath)!;
+            var manifestPath = Path.Combine(folder, "semantic-index.manifest.json");
+            if (!File.Exists(manifestPath))
+            {
+                problem = "The semantic index has no manifest, so named records are not admitted.";
+                return false;
+            }
+
+            using var manifestDoc = JsonDocument.Parse(File.ReadAllText(manifestPath));
+            var manifest = manifestDoc.RootElement;
+            if (GetString(manifest, "Kind") != "dqix-semantic-index-manifest"
+                || !manifest.TryGetProperty("SchemaVersion", out var manifestSchema)
+                || manifestSchema.GetInt32() != 1)
+            {
+                problem = "The semantic index manifest uses an unsupported contract.";
+                return false;
+            }
+
+            if (!string.Equals(GetString(manifest, "Status"), "complete", StringComparison.OrdinalIgnoreCase))
+            {
+                problem = "The semantic index manifest is incomplete; named records were not admitted.";
+                return false;
+            }
+
+            var checkpointPath = Path.Combine(workspaceRoot, "checkpoint", "viewer-checkpoint.json");
+            if (!File.Exists(checkpointPath))
+            {
+                problem = "The workspace has no checkpoint ROM hash, so the semantic index freshness cannot be checked.";
+                return false;
+            }
+
+            using var checkpointDoc = JsonDocument.Parse(File.ReadAllText(checkpointPath));
+            var checkpointRom = GetString(checkpointDoc.RootElement, "RomSHA256");
+            var manifestRom = GetString(manifest, "RomSHA256");
+            if (string.IsNullOrWhiteSpace(checkpointRom)
+                || !string.Equals(checkpointRom, manifestRom, StringComparison.OrdinalIgnoreCase))
+            {
+                problem = "The semantic index ROM hash does not match this workspace; named records were not admitted.";
+                return false;
+            }
+
+            if (!manifest.TryGetProperty("Output", out var output)
+                || !string.Equals(GetString(output, "Path"), "semantic-index.json", StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(GetString(output, "SHA256"))
+                || !output.TryGetProperty("Bytes", out var bytesElement)
+                || !bytesElement.TryGetInt64(out var expectedBytes))
+            {
+                problem = "The semantic index manifest has no valid output identity.";
+                return false;
+            }
+
+            var info = new FileInfo(indexPath);
+            if (info.Length != expectedBytes)
+            {
+                problem = "The semantic index size does not match its manifest; named records were not admitted.";
+                return false;
+            }
+
+            using var stream = File.OpenRead(indexPath);
+            var actualHash = Convert.ToHexString(SHA256.HashData(stream));
+            if (!string.Equals(actualHash, GetString(output, "SHA256"), StringComparison.OrdinalIgnoreCase))
+            {
+                problem = "The semantic index hash does not match its manifest; named records were not admitted.";
+                return false;
+            }
+
+            using var indexStream = File.OpenRead(indexPath);
+            using var indexDoc = JsonDocument.Parse(indexStream);
+            var index = indexDoc.RootElement;
+            if (GetString(index, "Kind") != "dqix-semantic-index"
+                || !index.TryGetProperty("SchemaVersion", out var indexSchema)
+                || indexSchema.GetInt32() != 1
+                || !string.Equals(GetString(index, "RomSHA256"), checkpointRom, StringComparison.OrdinalIgnoreCase))
+            {
+                problem = "The semantic index header does not match the verified workspace contract.";
+                return false;
+            }
+
+            problem = "Verified semantic index contract loaded.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            problem = $"The semantic index contract could not be checked: {ex.Message}";
+            return false;
+        }
+    }
+
+    private static int AddMonsterDataFields(JsonElement entity, List<DetailRow> statistics)
+    {
+        if (!entity.TryGetProperty("MonsterData", out var monsterData)
+            || monsterData.ValueKind != JsonValueKind.Object
+            || !monsterData.TryGetProperty("Fields", out var fields)
+            || fields.ValueKind != JsonValueKind.Object)
+        {
+            return 0;
+        }
+
+        var count = 0;
+        foreach (var (key, label) in MonsterDataFieldOrder)
+        {
+            if (!fields.TryGetProperty(key, out var field) || field.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var state = GetString(field, "State") ?? "State not recorded";
+            var unit = GetString(field, "Unit");
+            var value = field.TryGetProperty("Value", out var rawValue) ? FormatMonsterFieldValue(key, rawValue) : "Value not recorded";
+            var displayValue = GetString(field, "DisplayValue");
+            if (!string.IsNullOrWhiteSpace(displayValue))
+            {
+                value += $" ({displayValue})";
+            }
+            if (!string.IsNullOrWhiteSpace(unit) && key != "localizedNames")
+            {
+                value += $" {unit}";
+            }
+
+            var source = "Source not recorded";
+            var offset = "";
+            if (field.TryGetProperty("Provenance", out var provenance) && provenance.ValueKind == JsonValueKind.Object)
+            {
+                source = GetString(provenance, "SourceTable") ?? source;
+                offset = GetString(provenance, "Offset") ?? "";
+            }
+
+            statistics.Add(new DetailRow($"{label} · {state}", value + $" · {source}" + (string.IsNullOrWhiteSpace(offset) ? "" : $" {offset}")));
+            count++;
+        }
+
+        return count;
+    }
+
+    private static string FormatMonsterFieldValue(string key, JsonElement value)
+    {
+        if (key == "localizedNames" && value.ValueKind == JsonValueKind.Array)
+        {
+            var languages = value.EnumerateArray()
+                .Select(item => GetString(item, "Language"))
+                .Where(language => !string.IsNullOrWhiteSpace(language));
+            return $"{value.GetArrayLength()} language entries ({string.Join(", ", languages)})";
+        }
+
+        if (value.ValueKind == JsonValueKind.Array)
+        {
+            return "[" + string.Join(", ", value.EnumerateArray().Select(item => item.ToString())) + "]";
+        }
+
+        if (value.ValueKind == JsonValueKind.Object)
+        {
+            return string.Join("; ", value.EnumerateObject().Select(property => $"{property.Name} {property.Value}"));
+        }
+
+        return value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : value.ToString();
     }
 
     private static Dictionary<string, List<ResourceRecord>> LinkSemanticRecords(

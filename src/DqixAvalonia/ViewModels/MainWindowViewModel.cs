@@ -2317,6 +2317,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 SelectedAssetId = SelectedAsset?.Id,
                 SelectedAssetName = SelectedAsset?.Name,
                 SelectedAssetType = SelectedAsset?.Record.Type.ToString(),
+                SelectedStatistics = SelectedAsset?.Record.Statistics,
                 PreviewState = PreviewState.ToString(),
                 PreviewPath = SelectedAsset?.Record.PreviewPath,
                 PreviewNote = SelectedAsset?.Record.PreviewNote,
