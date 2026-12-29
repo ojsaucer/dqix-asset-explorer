@@ -3340,13 +3340,26 @@ public sealed class DqixModelResources
                                                     patternAddress.TransformResolved = address.TransformResolved;
                                                     try { DqixModelResources.ResolveTextureTransform(patternAddress, tex); } catch { patternAddress = null; }
                                                 }
-                                                using (var decoded = DqixTextureEvidence.Decode(tex, pal))
+                                                string fileName = "pattern-" + pat.Name + "-" + pt.Material + "-" + patKey.Frame + ".png";
+                                                string path = null;
+                                                // Cache hit: the verified cache destination already holds this exact frame PNG
+                                                // (receipt-verified above). Reuse it instead of decoding and PNG-encoding every
+                                                // pattern frame into pending on every load.
+                                                if (hit)
                                                 {
-                                                    string fileName = "pattern-" + pat.Name + "-" + pt.Material + "-" + patKey.Frame + ".png";
-                                                    string path = Path.Combine(pending, fileName);
-                                                    decoded.Save(path, System.Drawing.Imaging.ImageFormat.Png);
-                                                    patKey.Path = path;
-                                                    patKey.TextureSHA256 = DqixModelResources.Hash(path, token);
+                                                    string cachedPath = Path.Combine(destination, fileName);
+                                                    if (File.Exists(cachedPath)) path = cachedPath;
+                                                }
+                                                if (path == null)
+                                                {
+                                                    using (var decoded = DqixTextureEvidence.Decode(tex, pal))
+                                                    {
+                                                        path = Path.Combine(pending, fileName);
+                                                        decoded.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                                                    }
+                                                }
+                                                patKey.Path = path;
+                                                patKey.TextureSHA256 = DqixModelResources.Hash(path, token);
                                                     // Compute transformed UV from the part's source UV using the resolved transform.
                                                     if (patternAddress != null && patternAddress.TransformResolved)
                                                     {
@@ -3363,7 +3376,6 @@ public sealed class DqixModelResources
                                                             }
                                                         }
                                                     }
-                                                }
                                             }
                                         }
                                         catch { /* leave Path null; base texture retained */ }

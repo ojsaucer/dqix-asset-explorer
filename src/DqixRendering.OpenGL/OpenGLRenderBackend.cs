@@ -1,11 +1,13 @@
 // GPU OpenGL 3.3 backend for the platform-independent rendering contract.
 //
-// First slice (2026-12-29): static textured/flat geometry with persistent vertex/index buffers,
+// Slice 1 (2026-12-29): static textured/flat geometry with persistent vertex/index buffers,
 // a GPU texture cache, depth testing, per-part backface culling with double-sided override,
-// alpha cut-out masks, back-to-front blended parts, and material batching. Rendering goes to an
-// offscreen framebuffer so no visible window is needed; the same IRenderBackend methods are the
-// viewport path. Skeletal skinning, per-pixel lighting, frustum culling and map scene streaming
-// are the next slices listed in the contract doc.
+// alpha cut-out masks, back-to-front blended parts, material batching and bounding-sphere culling.
+// Slice 2 (2026-12-29): GPU skeletal skinning (4 influences per vertex, bone matrices in a
+// floating-point texture), map scenes as ordinary static multi-part scenes, and zero-allocation
+// frame readback (the backend reuses one RenderFrameResult and its pixel buffer; copy the pixels
+// before the next RenderFrame call). Rendering goes to an offscreen framebuffer so no visible
+// window is needed.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -23,15 +25,38 @@ layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNormal;
 layout(location=2) in vec2 aUv;
 layout(location=3) in vec4 aColor;
+layout(location=4) in vec4 aJoints;
+layout(location=5) in vec4 aWeights;
 uniform mat4 uMvp;
-uniform vec4 uUvTransform;
 uniform mat4 uModel;
+uniform vec4 uUvTransform;
+uniform sampler2D uBones;
+uniform int uSkinned;
+uniform int uBoneCount;
 out vec2 vUv;
 out vec4 vColor;
 void main() {
+    vec4 position = vec4(aPos, 1.0);
+    if (uSkinned != 0) {
+        ivec4 joints = ivec4(aJoints + 0.5);
+        vec4 skinned = vec4(0.0);
+        for (int i = 0; i < 4; i++) {
+            int joint = joints[i];
+            float weight = aWeights[i];
+            if (weight > 0.0 && joint >= 0 && joint < uBoneCount) {
+                mat4 bone = mat4(
+                    texelFetch(uBones, ivec2(0, joint), 0),
+                    texelFetch(uBones, ivec2(1, joint), 0),
+                    texelFetch(uBones, ivec2(2, joint), 0),
+                    texelFetch(uBones, ivec2(3, joint), 0));
+                skinned += weight * (bone * position);
+            }
+        }
+        position = skinned;
+    }
     vUv = vec2(aUv.x * uUvTransform.x + uUvTransform.z, aUv.y * uUvTransform.y + uUvTransform.w);
     vColor = aColor;
-    gl_Position = uMvp * (uModel * vec4(aPos, 1.0));
+    gl_Position = uMvp * (uModel * position);
 }";
 
         const string FragmentShaderSource = @"#version 330 core
@@ -51,17 +76,21 @@ void main() {
     fragColor = color;
 }";
 
+        const int VertexStrideFloats = 20;
+
         sealed class GpuPart
         {
             public int VertexBuffer, IndexBuffer, IndexCount;
             public int Material;
             public bool DoubleSided;
             public bool Visible = true;
+            public bool Skinned;
             public string Name;
-            public float[] Vertices;
-            public int[] Indices;
+            public int VertexCount;
             public Vector3 BoundsCenter;
             public float BoundsRadius;
+            public Vector3 Centroid;
+            public float SortDepth;
         }
 
         sealed class GpuMaterial
@@ -80,7 +109,7 @@ void main() {
             public int Framebuffer, ColorTexture, DepthRenderbuffer;
         }
 
-        WglContext context;
+        IGlContext context;
         bool initialized;
         string deviceDescription = "";
         readonly List<GpuPart> parts = new List<GpuPart>();
@@ -89,9 +118,33 @@ void main() {
         FrameBufferTarget target;
         int program;
         int uMvp, uModel, uUvTransform, uTexture, uUseTexture, uColor, uAlphaMode, uAlphaCutoff;
+        int uBones, uSkinned, uBoneCount;
         RenderScene loadedScene;
         long uploadedVertexBytes, uploadedIndexBytes, uploadedTextureBytes;
         int uploadedTriangles, uploadedVertices;
+
+        // Skeletal skinning state: bone matrices live in a 4 x jointCount RGBA32F texture.
+        int boneTexture;
+        int boneJointCount;
+        float[] restBoneFloats = new float[0];
+        float[] poseBoneFloats = new float[0];
+        bool poseBonesCurrent;
+        int maxTextureSize = 1024;
+
+        // Reusable per-frame scratch (the backend is thread-affine). No frame allocates pixel or
+        // scratch buffers after the first frame of a given size.
+        RenderFrameResult reusableResult = new RenderFrameResult();
+        byte[] bottomUp = new byte[0];
+        byte[] topDown = new byte[0];
+        IntPtr readBuffer = IntPtr.Zero;
+        int readCapacity;
+        readonly List<GpuPart> opaqueScratch = new List<GpuPart>();
+        readonly List<GpuPart> blendedScratch = new List<GpuPart>();
+        readonly float[][] frustum = new float[6][];
+        readonly float[] mvpArray = new float[16];
+        static readonly float[] Identity = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 };
+        static readonly Comparison<GpuPart> CompareByMaterial = CompareMaterial;
+        static readonly Comparison<GpuPart> CompareByDepth = CompareDepth;
 
         Gl.ActiveTexture glActiveTexture;
         Gl.GenBuffers glGenBuffers;
@@ -129,20 +182,35 @@ void main() {
         Gl.RenderbufferStorage glRenderbufferStorage;
         Gl.DeleteRenderbuffers glDeleteRenderbuffers;
 
+        public OpenGLRenderBackend()
+        {
+            for (int i = 0; i < frustum.Length; i++) frustum[i] = new float[4];
+        }
+
         public string Name { get { return "OpenGL 3.3 (offscreen WGL)"; } }
         public RenderBackendKind Kind { get { return RenderBackendKind.OpenGL; } }
         public bool IsInitialized { get { return initialized; } }
         public bool HasScene { get { return loadedScene != null; } }
+        // Joints actually uploaded for the current scene (0 when the scene has no skeleton).
+        public int BoneCount { get { return boneJointCount; } }
 
-        static T Load<T>(WglContext ctx, string name) where T : Delegate
+        // Context seam: Windows uses the hidden-window WGL context. The Linux design target is an
+        // EGL implementation of IGlContext (see docs/workbench/rendering-egl-design-2026-12-29.md);
+        // it is not built or executed yet.
+        static IGlContext CreateContext()
         {
-            return Marshal.GetDelegateForFunctionPointer<T>(ctx.GetProc(name));
+            return new WglContext();
+        }
+
+        static T Load<T>(IGlContext ctx, string name) where T : class
+        {
+            return (T)(object)Marshal.GetDelegateForFunctionPointer(ctx.GetProc(name), typeof(T));
         }
 
         public void Initialize()
         {
             if (initialized) return;
-            context = new WglContext();
+            context = CreateContext();
             context.Create();
             try
             {
@@ -183,6 +251,8 @@ void main() {
                 glDeleteRenderbuffers = Load<Gl.DeleteRenderbuffers>(context, "glDeleteRenderbuffers");
 
                 BuildProgram();
+                Gl.glGetIntegerv(Gl.GL_MAX_TEXTURE_SIZE, out maxTextureSize);
+                if (maxTextureSize <= 0) maxTextureSize = 1024;
                 initialized = true;
                 deviceDescription = "OpenGL " + Gl.String(Gl.GL_VERSION) + " | GLSL " + Gl.String(Gl.GL_SHADING_LANGUAGE_VERSION)
                     + " | vendor " + Gl.String(Gl.GL_VENDOR) + " | renderer " + Gl.String(Gl.GL_RENDERER);
@@ -221,6 +291,9 @@ void main() {
             uColor = glGetUniformLocation((uint)program, "uColor");
             uAlphaMode = glGetUniformLocation((uint)program, "uAlphaMode");
             uAlphaCutoff = glGetUniformLocation((uint)program, "uAlphaCutoff");
+            uBones = glGetUniformLocation((uint)program, "uBones");
+            uSkinned = glGetUniformLocation((uint)program, "uSkinned");
+            uBoneCount = glGetUniformLocation((uint)program, "uBoneCount");
         }
 
         int Compile(uint type, string source)
@@ -269,7 +342,6 @@ void main() {
             stats.Materials = scene.Materials.Count;
 
             // GPU texture cache: one upload per texture, reused by every part and every frame.
-            var textureClock = Stopwatch.StartNew();
             foreach (RenderTexture texture in scene.Textures)
             {
                 int id;
@@ -294,8 +366,6 @@ void main() {
                 textureIds.Add(id);
                 uploadedTextureBytes += (long)texture.Width * texture.Height * 4;
             }
-            textureClock.Stop();
-            stats.TextureDecodeMilliseconds = 0;
             stats.TextureBytes = uploadedTextureBytes;
 
             foreach (RenderMaterial material in scene.Materials)
@@ -311,19 +381,44 @@ void main() {
                 materials.Add(gpu);
             }
 
+            UploadSkeleton(scene.Skeleton, stats);
+
             // Persistent vertex and index buffers: uploaded once, reused for every camera frame.
+            bool skinningAvailable = boneJointCount > 0;
             foreach (RenderPart part in scene.Parts)
             {
                 if (part == null || part.Vertices == null || part.Indices == null || part.Indices.Length < 3) continue;
-                float[] vertices = new float[part.Vertices.Length * 12];
-                for (int i = 0; i < part.Vertices.Length; i++)
+                int vertexCount = part.Vertices.Length;
+                bool skinned = skinningAvailable && vertexCount > 0
+                    && part.SkinJointIndices != null && part.SkinWeights != null
+                    && part.SkinJointIndices.Length == vertexCount * 4 && part.SkinWeights.Length == vertexCount * 4;
+                float[] vertices = new float[vertexCount * VertexStrideFloats];
+                float minX = float.MaxValue, minY = float.MaxValue, minZ = float.MaxValue;
+                float maxX = float.MinValue, maxY = float.MinValue, maxZ = float.MinValue;
+                double sx = 0, sy = 0, sz = 0;
+                for (int i = 0; i < vertexCount; i++)
                 {
                     RenderVertex v = part.Vertices[i];
-                    int o = i * 12;
+                    int o = i * VertexStrideFloats;
                     vertices[o] = v.Position.X; vertices[o + 1] = v.Position.Y; vertices[o + 2] = v.Position.Z;
                     vertices[o + 3] = v.Normal.X; vertices[o + 4] = v.Normal.Y; vertices[o + 5] = v.Normal.Z;
                     vertices[o + 6] = v.Uv.X; vertices[o + 7] = v.Uv.Y;
                     vertices[o + 8] = v.Color.X; vertices[o + 9] = v.Color.Y; vertices[o + 10] = v.Color.Z; vertices[o + 11] = v.Color.W;
+                    if (skinned)
+                    {
+                        vertices[o + 12] = part.SkinJointIndices[i * 4];
+                        vertices[o + 13] = part.SkinJointIndices[i * 4 + 1];
+                        vertices[o + 14] = part.SkinJointIndices[i * 4 + 2];
+                        vertices[o + 15] = part.SkinJointIndices[i * 4 + 3];
+                        vertices[o + 16] = part.SkinWeights[i * 4];
+                        vertices[o + 17] = part.SkinWeights[i * 4 + 1];
+                        vertices[o + 18] = part.SkinWeights[i * 4 + 2];
+                        vertices[o + 19] = part.SkinWeights[i * 4 + 3];
+                    }
+                    if (v.Position.X < minX) minX = v.Position.X; if (v.Position.X > maxX) maxX = v.Position.X;
+                    if (v.Position.Y < minY) minY = v.Position.Y; if (v.Position.Y > maxY) maxY = v.Position.Y;
+                    if (v.Position.Z < minZ) minZ = v.Position.Z; if (v.Position.Z > maxZ) maxZ = v.Position.Z;
+                    sx += v.Position.X; sy += v.Position.Y; sz += v.Position.Z;
                 }
                 int vertexBuffer;
                 glGenBuffers(1, out vertexBuffer);
@@ -336,32 +431,23 @@ void main() {
                 glBindBuffer(Gl.GL_ARRAY_BUFFER, 0);
                 glBindBuffer(Gl.GL_ELEMENT_ARRAY_BUFFER, 0);
                 // Bounding sphere for per-part frustum culling (static, computed once at upload).
-                float minX = float.MaxValue, minY = float.MaxValue, minZ = float.MaxValue;
-                float maxX = float.MinValue, maxY = float.MinValue, maxZ = float.MinValue;
-                for (int i = 0; i < part.Vertices.Length; i++)
-                {
-                    RenderVertex rv = part.Vertices[i];
-                    if (rv.Position.X < minX) minX = rv.Position.X; if (rv.Position.X > maxX) maxX = rv.Position.X;
-                    if (rv.Position.Y < minY) minY = rv.Position.Y; if (rv.Position.Y > maxY) maxY = rv.Position.Y;
-                    if (rv.Position.Z < minZ) minZ = rv.Position.Z; if (rv.Position.Z > maxZ) maxZ = rv.Position.Z;
-                }
                 Vector3 boundsCenter = new Vector3((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, (minZ + maxZ) * 0.5f);
                 float boundsRadius = 0f;
-                for (int i = 0; i < part.Vertices.Length; i++)
+                for (int i = 0; i < vertexCount; i++)
                 {
                     float d = Vector3.Distance(boundsCenter, part.Vertices[i].Position);
                     if (d > boundsRadius) boundsRadius = d;
                 }
-                var gpuPart = new GpuPart
-                {
-                    VertexBuffer = vertexBuffer, IndexBuffer = indexBuffer, IndexCount = part.Indices.Length,
-                    Material = part.Material, DoubleSided = part.DoubleSided, Visible = part.Visible, Name = part.Name ?? "",
-                    Vertices = vertices, Indices = part.Indices, BoundsCenter = boundsCenter, BoundsRadius = boundsRadius
-                };
+                var gpuPart = new GpuPart();
+                gpuPart.VertexBuffer = vertexBuffer; gpuPart.IndexBuffer = indexBuffer; gpuPart.IndexCount = part.Indices.Length;
+                gpuPart.Material = part.Material; gpuPart.DoubleSided = part.DoubleSided; gpuPart.Visible = part.Visible;
+                gpuPart.Skinned = skinned; gpuPart.Name = part.Name ?? "";
+                gpuPart.VertexCount = vertexCount; gpuPart.BoundsCenter = boundsCenter; gpuPart.BoundsRadius = boundsRadius;
+                gpuPart.Centroid = vertexCount > 0 ? new Vector3((float)(sx / vertexCount), (float)(sy / vertexCount), (float)(sz / vertexCount)) : boundsCenter;
                 parts.Add(gpuPart);
                 uploadedVertexBytes += (long)vertices.Length * 4;
                 uploadedIndexBytes += (long)part.Indices.Length * 4;
-                stats.Vertices += part.Vertices.Length;
+                stats.Vertices += vertexCount;
                 stats.Triangles += part.Indices.Length / 3;
             }
             uploadedVertices = stats.Vertices;
@@ -372,7 +458,109 @@ void main() {
             watch.Stop();
             stats.UploadMilliseconds = watch.Elapsed.TotalMilliseconds;
             loadedScene = scene;
+            poseBonesCurrent = false;
             return stats;
+        }
+
+        void UploadSkeleton(RenderSkeleton skeleton, RenderUploadStats stats)
+        {
+            boneJointCount = 0;
+            if (skeleton == null) return;
+            Matrix4x4[] rest = skeleton.RestLocal;
+            Matrix4x4[] inverse = skeleton.InverseBind;
+            int[] parent = skeleton.Parent;
+            if (rest == null || inverse == null || parent == null) return;
+            int joints = rest.Length;
+            if (joints <= 0 || inverse.Length < joints || parent.Length < joints || joints > maxTextureSize) return;
+            // World matrices, parent before child (iterative chain, no recursion).
+            Matrix4x4[] world = new Matrix4x4[joints];
+            bool[] done = new bool[joints];
+            int[] chain = new int[joints];
+            for (int j = 0; j < joints; j++)
+            {
+                if (done[j]) continue;
+                int chainCount = 0;
+                int n = j;
+                while (n >= 0 && n < joints && !done[n])
+                {
+                    chain[chainCount++] = n;
+                    int p = parent[n];
+                    if (p < 0 || p >= joints) break;
+                    n = p;
+                }
+                for (int c = chainCount - 1; c >= 0; c--)
+                {
+                    int index = chain[c];
+                    int p = parent[index];
+                    Matrix4x4 local = rest[index];
+                    world[index] = (p >= 0 && p < joints) ? Matrix4x4.Multiply(local, world[p]) : local;
+                    done[index] = true;
+                }
+            }
+            restBoneFloats = new float[joints * 16];
+            poseBoneFloats = new float[joints * 16];
+            for (int j = 0; j < joints; j++)
+            {
+                Matrix4x4 skin = Matrix4x4.Multiply(inverse[j], world[j]);
+                WriteGlMatrix(skin, restBoneFloats, j * 16);
+            }
+            Array.Copy(restBoneFloats, poseBoneFloats, restBoneFloats.Length);
+            int texture;
+            Gl.glGenTextures(1, out texture);
+            Gl.glBindTexture(Gl.GL_TEXTURE_2D, (uint)texture);
+            Gl.glPixelStorei(Gl.GL_UNPACK_ALIGNMENT, 1);
+            UploadFloatTexture(restBoneFloats, joints);
+            Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MIN_FILTER, Gl.GL_NEAREST);
+            Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MAG_FILTER, Gl.GL_NEAREST);
+            Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_WRAP_S, Gl.GL_CLAMP_TO_EDGE);
+            Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_WRAP_T, Gl.GL_CLAMP_TO_EDGE);
+            Gl.glBindTexture(Gl.GL_TEXTURE_2D, 0);
+            boneTexture = texture;
+            boneJointCount = joints;
+        }
+
+        void UploadFloatTexture(float[] floats, int joints)
+        {
+            GCHandle handle = GCHandle.Alloc(floats, GCHandleType.Pinned);
+            try
+            {
+                Gl.glTexImage2D(Gl.GL_TEXTURE_2D, 0, Gl.GL_RGBA32F, 4, joints, 0, Gl.GL_RGBA, Gl.GL_FLOAT, handle.AddrOfPinnedObject());
+            }
+            finally { handle.Free(); }
+        }
+
+        // Writes one row-vector Matrix4x4 as 16 floats (rows in order). The shader reads one texel
+        // per row and builds mat4(row0, row1, row2, row3), whose columns are the matrix rows, so
+        // bone * vec4 acts as row-vector p * S.
+        static void WriteGlMatrix(Matrix4x4 m, float[] target, int offset)
+        {
+            target[offset] = m.M11; target[offset + 1] = m.M12; target[offset + 2] = m.M13; target[offset + 3] = m.M14;
+            target[offset + 4] = m.M21; target[offset + 5] = m.M22; target[offset + 6] = m.M23; target[offset + 7] = m.M24;
+            target[offset + 8] = m.M31; target[offset + 9] = m.M32; target[offset + 10] = m.M33; target[offset + 11] = m.M34;
+            target[offset + 12] = m.M41; target[offset + 13] = m.M42; target[offset + 14] = m.M43; target[offset + 15] = m.M44;
+        }
+
+        void UploadPose(RenderPose pose)
+        {
+            if (boneTexture == 0 || boneJointCount <= 0) return;
+            bool valid = pose != null && pose.SkinMatrices != null && pose.SkinMatrices.Length == boneJointCount;
+            if (valid)
+            {
+                for (int j = 0; j < boneJointCount; j++) WriteGlMatrix(pose.SkinMatrices[j], poseBoneFloats, j * 16);
+            }
+            else
+            {
+                if (poseBonesCurrent) return; // rest pose already uploaded
+                Array.Copy(restBoneFloats, poseBoneFloats, restBoneFloats.Length);
+            }
+            // Keep the bone texture bound on unit 1: the vertex shader samples uBones (unit 1)
+            // during DrawPart. Unbinding here would leave the unit empty and collapse every
+            // skinned vertex to the origin.
+            glActiveTexture(Gl.GL_TEXTURE1);
+            Gl.glBindTexture(Gl.GL_TEXTURE_2D, (uint)boneTexture);
+            UploadFloatTexture(poseBoneFloats, boneJointCount);
+            glActiveTexture(Gl.GL_TEXTURE0);
+            poseBonesCurrent = true;
         }
 
         void Upload(Array data, uint target, uint usage)
@@ -388,6 +576,11 @@ void main() {
 
         static IntPtr OffsetPtr(int bytes) { return new IntPtr(bytes); }
 
+        static int CompareMaterial(GpuPart a, GpuPart b) { return a.Material.CompareTo(b.Material); }
+        static int CompareDepth(GpuPart a, GpuPart b) { return b.SortDepth.CompareTo(a.SortDepth); }
+
+        // Returns one reusable RenderFrameResult per size. PixelsRgba is valid until the next
+        // RenderFrame call; callers that keep a frame must copy it.
         public RenderFrameResult RenderFrame(RenderCamera camera, RenderFrameOptions options, RenderPose pose = null)
         {
             if (camera == null) throw new ArgumentNullException("camera");
@@ -395,7 +588,7 @@ void main() {
             if (!initialized) Initialize();
             if (loadedScene == null) throw new InvalidOperationException("UploadScene must be called before RenderFrame.");
             context.MakeCurrent();
-            var watch = Stopwatch.StartNew();
+            long startTicks = Stopwatch.GetTimestamp();
             int width = Math.Max(1, options.Width), height = Math.Max(1, options.Height);
             FrameBufferTarget fbo = EnsureTarget(width, height);
 
@@ -415,42 +608,53 @@ void main() {
                 Math.Max(1f, Math.Min(170f, camera.FieldOfViewYDegrees)) * (float)Math.PI / 180f, aspect,
                 Math.Max(1e-5f, camera.Near), Math.Max(camera.Near + 1e-4f, camera.Far));
             Matrix4x4 mvp = view * projection;
-            float[] mvpArray = ToGlMatrix(mvp);
-            float[] identity = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 };
+            WriteGlMatrix(mvp, mvpArray, 0);
 
             glUseProgram((uint)program);
             glUniformMatrix4fv(uMvp, 1, false, mvpArray);
-            glUniformMatrix4fv(uModel, 1, false, identity);
+            glUniformMatrix4fv(uModel, 1, false, Identity);
             glUniform1i(uTexture, 0);
+            glUniform1i(uBones, 1);
+            glUniform1i(uBoneCount, boneJointCount);
             glActiveTexture(Gl.GL_TEXTURE0);
 
-            var result = new RenderFrameResult { Width = width, Height = height };
-            float[][] planes = FrustumPlanes(mvpArray);
-            var opaque = new List<GpuPart>();
-            var blended = new List<GpuPart>();
-            foreach (GpuPart part in parts)
+            UploadPose(pose);
+
+            RenderFrameResult result = reusableResult;
+            result.Width = width; result.Height = height;
+            result.DrawCalls = 0; result.Triangles = 0; result.Vertices = 0;
+            result.PartsDrawn = 0; result.PartsCulled = 0; result.PartsHidden = 0;
+            FillFrustum(mvpArray);
+            opaqueScratch.Clear();
+            blendedScratch.Clear();
+            for (int i = 0; i < parts.Count; i++)
             {
+                GpuPart part = parts[i];
                 GpuMaterial material = (part.Material >= 0 && part.Material < materials.Count) ? materials[part.Material] : null;
                 if (material == null || !part.Visible) { result.PartsHidden++; continue; }
                 if (material.AlphaMode == RenderAlphaMode.Hidden) { result.PartsHidden++; continue; }
-                if (!SphereInFrustum(part.BoundsCenter, part.BoundsRadius, planes)) { result.PartsCulled++; continue; }
+                // Skinned parts move with the pose, so rest-pose bounds are not used for culling.
+                if (!part.Skinned && !SphereInFrustum(part.BoundsCenter, part.BoundsRadius)) { result.PartsCulled++; continue; }
                 bool blend = material.AlphaMode == RenderAlphaMode.Blend && options.AlphaBlending;
-                if (blend) blended.Add(part); else opaque.Add(part);
+                if (blend)
+                {
+                    part.SortDepth = Vector3.Distance(camera.Position, part.Centroid);
+                    blendedScratch.Add(part);
+                }
+                else opaqueScratch.Add(part);
             }
             // Static geometry batching: opaque parts grouped by material so state changes are minimal.
-            opaque.Sort(delegate(GpuPart a, GpuPart b) { return a.Material.CompareTo(b.Material); });
+            if (opaqueScratch.Count > 1) opaqueScratch.Sort(CompareByMaterial);
             // Blend parts sorted back-to-front by part centroid distance from the camera.
-            var depth = new Dictionary<GpuPart, float>();
-            foreach (GpuPart part in blended) depth[part] = CentroidDistance(part, camera.Position);
-            blended.Sort(delegate(GpuPart a, GpuPart b) { return depth[b].CompareTo(depth[a]); });
+            if (blendedScratch.Count > 1) blendedScratch.Sort(CompareByDepth);
 
-            foreach (GpuPart part in opaque) DrawPart(part, options, false, ref result);
-            if (blended.Count > 0)
+            for (int i = 0; i < opaqueScratch.Count; i++) DrawPart(opaqueScratch[i], options, false, result);
+            if (blendedScratch.Count > 0)
             {
                 Gl.glEnable(Gl.GL_BLEND);
                 Gl.glBlendFunc(Gl.GL_SRC_ALPHA, Gl.GL_ONE_MINUS_SRC_ALPHA);
                 Gl.glDepthMask(false);
-                foreach (GpuPart part in blended) DrawPart(part, options, true, ref result);
+                for (int i = 0; i < blendedScratch.Count; i++) DrawPart(blendedScratch[i], options, true, result);
                 Gl.glDepthMask(true);
                 Gl.glDisable(Gl.GL_BLEND);
             }
@@ -458,56 +662,57 @@ void main() {
             Gl.glFinish();
 
             // Read the offscreen framebuffer while it is still bound (GL returns bottom row first),
-            // then flip to a top-down RGBA buffer.
-            byte[] bottomUp = new byte[width * height * 4];
-            IntPtr buffer = Marshal.AllocHGlobal(bottomUp.Length);
-            try
+            // then flip to a top-down RGBA buffer. Buffers are reused across frames.
+            int bytes = width * height * 4;
+            if (topDown.Length != bytes)
             {
-                Gl.glPixelStorei(Gl.GL_PACK_ALIGNMENT, 1);
-                Gl.glReadPixels(0, 0, width, height, Gl.GL_RGBA, Gl.GL_UNSIGNED_BYTE, buffer);
-                Marshal.Copy(buffer, bottomUp, 0, bottomUp.Length);
+                topDown = new byte[bytes];
+                bottomUp = new byte[bytes];
             }
-            finally { Marshal.FreeHGlobal(buffer); }
+            if (readCapacity < bytes)
+            {
+                if (readBuffer != IntPtr.Zero) Marshal.FreeHGlobal(readBuffer);
+                readBuffer = Marshal.AllocHGlobal(bytes);
+                readCapacity = bytes;
+            }
+            Gl.glPixelStorei(Gl.GL_PACK_ALIGNMENT, 1);
+            Gl.glReadPixels(0, 0, width, height, Gl.GL_RGBA, Gl.GL_UNSIGNED_BYTE, readBuffer);
+            Marshal.Copy(readBuffer, bottomUp, 0, bytes);
             glBindFramebuffer(Gl.GL_FRAMEBUFFER, 0);
-            byte[] topDown = new byte[bottomUp.Length];
             int stride = width * 4;
             for (int y = 0; y < height; y++) Buffer.BlockCopy(bottomUp, (height - 1 - y) * stride, topDown, y * stride, stride);
             result.PixelsRgba = topDown;
-            watch.Stop();
-            result.CpuMilliseconds = watch.Elapsed.TotalMilliseconds;
+            result.CpuMilliseconds = (Stopwatch.GetTimestamp() - startTicks) * 1000.0 / Stopwatch.Frequency;
             return result;
         }
 
         // Six clip-space planes from the row-vector view-projection matrix (column i = (M1i, M2i, M3i, M4i)).
-        static float[][] FrustumPlanes(float[] m)
+        void FillFrustum(float[] m)
         {
-            float[] c1 = { m[0], m[4], m[8], m[12] };
-            float[] c2 = { m[1], m[5], m[9], m[13] };
-            float[] c3 = { m[2], m[6], m[10], m[14] };
-            float[] c4 = { m[3], m[7], m[11], m[15] };
-            return new float[][]
+            // columns of the row-vector matrix
+            float c1x = m[0], c1y = m[4], c1z = m[8], c1w = m[12];
+            float c2x = m[1], c2y = m[5], c2z = m[9], c2w = m[13];
+            float c3x = m[2], c3y = m[6], c3z = m[10], c3w = m[14];
+            float c4x = m[3], c4y = m[7], c4z = m[11], c4w = m[15];
+            SetPlane(0, c4x + c1x, c4y + c1y, c4z + c1z, c4w + c1w);
+            SetPlane(1, c4x - c1x, c4y - c1y, c4z - c1z, c4w - c1w);
+            SetPlane(2, c4x + c2x, c4y + c2y, c4z + c2z, c4w + c2w);
+            SetPlane(3, c4x - c2x, c4y - c2y, c4z - c2z, c4w - c2w);
+            SetPlane(4, c3x, c3y, c3z, c3w);
+            SetPlane(5, c4x - c3x, c4y - c3y, c4z - c3z, c4w - c3w);
+        }
+
+        void SetPlane(int index, float x, float y, float z, float w)
+        {
+            float[] p = frustum[index];
+            p[0] = x; p[1] = y; p[2] = z; p[3] = w;
+        }
+
+        bool SphereInFrustum(Vector3 center, float radius)
+        {
+            for (int i = 0; i < 6; i++)
             {
-                AddPlanes(c4, c1), AddPlanes(c4, Negate(c1)),
-                AddPlanes(c4, c2), AddPlanes(c4, Negate(c2)),
-                c3, AddPlanes(c4, Negate(c3))
-            };
-        }
-
-        static float[] Negate(float[] p)
-        {
-            return new float[] { -p[0], -p[1], -p[2], -p[3] };
-        }
-
-        static float[] AddPlanes(float[] a, float[] b)
-        {
-            return new float[] { a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3] };
-        }
-
-        static bool SphereInFrustum(Vector3 center, float radius, float[][] planes)
-        {
-            for (int i = 0; i < planes.Length; i++)
-            {
-                float[] p = planes[i];
+                float[] p = frustum[i];
                 float length = (float)Math.Sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
                 if (length < 1e-12f) continue;
                 float distance = p[0] * center.X + p[1] * center.Y + p[2] * center.Z + p[3];
@@ -516,33 +721,7 @@ void main() {
             return true;
         }
 
-        static float[] ToGlMatrix(Matrix4x4 m)
-        {
-            // System.Numerics row-vector matrix; GLSL expects column-major columns equal to these rows.
-            return new float[]
-            {
-                m.M11, m.M12, m.M13, m.M14,
-                m.M21, m.M22, m.M23, m.M24,
-                m.M31, m.M32, m.M33, m.M34,
-                m.M41, m.M42, m.M43, m.M44
-            };
-        }
-
-        static float CentroidDistance(GpuPart part, Vector3 eye)
-        {
-            float[] v = part.Vertices;
-            if (v == null || v.Length < 12) return 0f;
-            int vertices = v.Length / 12;
-            double sx = 0, sy = 0, sz = 0;
-            for (int i = 0; i < vertices; i++)
-            {
-                sx += v[i * 12]; sy += v[i * 12 + 1]; sz += v[i * 12 + 2];
-            }
-            Vector3 center = new Vector3((float)(sx / vertices), (float)(sy / vertices), (float)(sz / vertices));
-            return Vector3.Distance(eye, center);
-        }
-
-        void DrawPart(GpuPart part, RenderFrameOptions options, bool blended, ref RenderFrameResult result)
+        void DrawPart(GpuPart part, RenderFrameOptions options, bool blended, RenderFrameResult result)
         {
             GpuMaterial material = materials[part.Material];
             if (options.HonorDoubleSided && !part.DoubleSided)
@@ -554,7 +733,7 @@ void main() {
             else Gl.glDisable(Gl.GL_CULL_FACE);
             glBindBuffer(Gl.GL_ARRAY_BUFFER, (uint)part.VertexBuffer);
             glBindBuffer(Gl.GL_ELEMENT_ARRAY_BUFFER, (uint)part.IndexBuffer);
-            const int stride = 12 * 4;
+            const int stride = VertexStrideFloats * 4;
             glEnableVertexAttribArray(0);
             glVertexAttribPointer(0, 3, Gl.GL_FLOAT, false, stride, OffsetPtr(0));
             glEnableVertexAttribArray(1);
@@ -563,6 +742,10 @@ void main() {
             glVertexAttribPointer(2, 2, Gl.GL_FLOAT, false, stride, OffsetPtr(24));
             glEnableVertexAttribArray(3);
             glVertexAttribPointer(3, 4, Gl.GL_FLOAT, false, stride, OffsetPtr(32));
+            glEnableVertexAttribArray(4);
+            glVertexAttribPointer(4, 4, Gl.GL_FLOAT, false, stride, OffsetPtr(48));
+            glEnableVertexAttribArray(5);
+            glVertexAttribPointer(5, 4, Gl.GL_FLOAT, false, stride, OffsetPtr(64));
 
             bool useTexture = options.DrawTextured && material.Texture >= 0 && material.Texture < textureIds.Count;
             if (useTexture)
@@ -573,6 +756,7 @@ void main() {
             else glUniform1i(uUseTexture, 0);
             glUniform4f(uColor, material.Color.X, material.Color.Y, material.Color.Z, material.Color.W);
             glUniform4f(uUvTransform, material.UvScaleX, material.UvScaleY, material.UvTranslateX, material.UvTranslateY);
+            glUniform1i(uSkinned, part.Skinned ? 1 : 0);
             int mode = blended ? 2 : (material.AlphaMode == RenderAlphaMode.Mask ? 1 : 0);
             glUniform1i(uAlphaMode, mode);
             glUniform1f(uAlphaCutoff, material.AlphaCutoff);
@@ -580,7 +764,7 @@ void main() {
             result.DrawCalls++;
             result.PartsDrawn++;
             result.Triangles += part.IndexCount / 3;
-            result.Vertices += part.Vertices.Length / 12;
+            result.Vertices += part.VertexCount;
         }
 
         FrameBufferTarget EnsureTarget(int width, int height)
@@ -639,20 +823,31 @@ void main() {
             {
                 try { context.MakeCurrent(); } catch (Exception) { }
             }
-            foreach (GpuPart part in parts)
+            for (int i = 0; i < parts.Count; i++)
             {
+                GpuPart part = parts[i];
                 int vertex = part.VertexBuffer, index = part.IndexBuffer;
                 if (vertex != 0) glDeleteBuffers(1, ref vertex);
                 if (index != 0) glDeleteBuffers(1, ref index);
             }
             parts.Clear();
             materials.Clear();
-            foreach (int id in textureIds)
+            for (int i = 0; i < textureIds.Count; i++)
             {
-                int texture = id;
+                int texture = textureIds[i];
                 Gl.glDeleteTextures(1, ref texture);
             }
             textureIds.Clear();
+            if (boneTexture != 0)
+            {
+                int bone = boneTexture;
+                Gl.glDeleteTextures(1, ref bone);
+                boneTexture = 0;
+            }
+            boneJointCount = 0;
+            restBoneFloats = new float[0];
+            poseBoneFloats = new float[0];
+            poseBonesCurrent = false;
             loadedScene = null;
             uploadedVertexBytes = uploadedIndexBytes = uploadedTextureBytes = 0;
             uploadedVertices = uploadedTriangles = 0;
@@ -665,6 +860,8 @@ void main() {
             if (program != 0 && glDeleteProgram != null) { try { glDeleteProgram((uint)program); } catch (Exception) { } }
             program = 0;
             if (context != null) { context.Dispose(); context = null; }
+            if (readBuffer != IntPtr.Zero) { try { Marshal.FreeHGlobal(readBuffer); } catch (Exception) { } readBuffer = IntPtr.Zero; readCapacity = 0; }
+            bottomUp = new byte[0]; topDown = new byte[0];
             initialized = false;
         }
     }

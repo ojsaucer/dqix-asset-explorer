@@ -17,7 +17,9 @@ param(
     [double]$Seconds = 6,
     [string]$ModelPattern = '',
     [string]$ClipName = '',
-    [string]$OutJson = ''
+    [string]$OutJson = '',
+    [int]$WindowWidth = 0,
+    [int]$WindowHeight = 0
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -96,6 +98,9 @@ try {
     $viewer.StartPosition = [Windows.Forms.FormStartPosition]::Manual
     $viewer.Location = [Drawing.Point]::new(-20000, -20000)
     $viewer.ShowInTaskbar = $false
+    # Optional real-window size override; 0 keeps the shipping default (1350x850).
+    if($WindowWidth -gt 0){ $viewer.Width = $WindowWidth }
+    if($WindowHeight -gt 0){ $viewer.Height = $WindowHeight }
     $viewer.Show()
     Pump { $viewer.ActiveSection -eq 'All Files' } 'startup section' 120
     $viewer.OpenModels()
@@ -199,6 +204,11 @@ try {
     $samples = New-Object 'System.Collections.Generic.List[object]'
     for($si = 0; $si -lt $probe.Times.Count; $si++){ $samples.Add([pscustomobject]@{ T = $probe.Times[$si]; Anim = $probe.Anims[$si]; Frame = $probe.Frames[$si]; WorkMs = $probe.Works[$si] }) }
 
+    $gpuStatus = ''
+    $gpuProp = $browser.GetType().GetProperty('GpuStatus')
+    if($gpuProp){ try { $gpuStatus = [string]$gpuProp.GetValue($browser, $null) } catch { } }
+    $renderBackendEnv = ''
+    if($env:DQIX_RENDER_BACKEND){ $renderBackendEnv = [string]$env:DQIX_RENDER_BACKEND }
     $query = $browser.GetType().GetMethod('QueryDisplayRefreshHz', [Reflection.BindingFlags]'Static,NonPublic')
     $reportedHz = 60.0
     if($query){ $reportedHz = [double]$query.Invoke($null, @()) }
@@ -252,8 +262,14 @@ try {
         ClipDurationSeconds = $clip.Duration
         Parts = $measuredParts
         Triangles = $measuredTriangles
+        WindowWidth = $viewer.Width
+        WindowHeight = $viewer.Height
+        WindowClientWidth = $viewer.ClientSize.Width
+        WindowClientHeight = $viewer.ClientSize.Height
         SurfaceWidth = $surface.ClientSize.Width
         SurfaceHeight = $surface.ClientSize.Height
+        RenderBackendEnv = $renderBackendEnv
+        GpuStatus = $gpuStatus
         ReportedDisplayHz = $reportedHz
         NormalizedDisplayHz = $normalizedHz
         MeasuredSeconds = $span

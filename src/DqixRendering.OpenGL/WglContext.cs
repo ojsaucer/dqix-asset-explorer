@@ -1,11 +1,26 @@
-// Hidden-window WGL context for offscreen OpenGL rendering on Windows.
-// The window is created with WS_POPUP and never shown, so no visible window appears on the desktop.
+// GL context seam and the Windows WGL implementation for offscreen OpenGL rendering.
+//
+// The backend talks only to IGlContext. On Linux the design target is an EGL implementation of
+// the same seam (surfaceless or pbuffer, no X11 display server); see
+// docs/workbench/rendering-egl-design-2026-12-29.md. That EGL path is designed but not executed:
+// there is no Linux machine or runner yet, so nothing here claims Linux rendering works.
+//
+// The WGL window is created with WS_POPUP and never shown, so no visible window appears on the
+// desktop.
 using System;
 using System.Runtime.InteropServices;
 
 namespace Dqix.Rendering.OpenGL
 {
-    internal sealed class WglContext : IDisposable
+    internal interface IGlContext : IDisposable
+    {
+        void Create();
+        void MakeCurrent();
+        IntPtr GetProc(string name);
+        bool IsCurrent { get; }
+    }
+
+    internal sealed class WglContext : IGlContext
     {
         [StructLayout(LayoutKind.Sequential)]
         struct PIXELFORMATDESCRIPTOR

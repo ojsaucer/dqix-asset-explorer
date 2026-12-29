@@ -1,5 +1,6 @@
 // Minimal OpenGL 3.3 binding. GL 1.1 entry points come from opengl32.dll; newer entry points are
-// resolved at runtime with wglGetProcAddress, so no third-party OpenGL package is needed.
+// resolved at runtime with the context's GetProc (wglGetProcAddress on Windows, eglGetProcAddress
+// for the documented EGL design), so no third-party OpenGL package is needed.
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -24,6 +25,7 @@ namespace Dqix.Rendering.OpenGL
         public const uint GL_INFO_LOG_LENGTH = 0x8B84;
         public const uint GL_TEXTURE_2D = 0x0DE1;
         public const uint GL_TEXTURE0 = 0x84C0;
+        public const uint GL_TEXTURE1 = 0x84C1;
         public const uint GL_TEXTURE_MIN_FILTER = 0x2801;
         public const uint GL_TEXTURE_MAG_FILTER = 0x2800;
         public const uint GL_TEXTURE_WRAP_S = 0x2802;
@@ -34,6 +36,7 @@ namespace Dqix.Rendering.OpenGL
         public const int GL_MIRRORED_REPEAT = 0x8370;
         public const uint GL_RGBA = 0x1908;
         public const int GL_RGBA8 = 0x8058;
+        public const int GL_RGBA32F = 0x8814;
         public const uint GL_FRAMEBUFFER = 0x8D40;
         public const uint GL_COLOR_ATTACHMENT0 = 0x8CE0;
         public const uint GL_DEPTH_ATTACHMENT = 0x8D00;

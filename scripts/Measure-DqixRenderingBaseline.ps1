@@ -31,6 +31,7 @@ param(
     [string]$DotnetPath = '',
     [string]$GpuProbeDll = '',
     [switch]$SkipMaps,
+    [switch]$SkipModels,
     [switch]$SkipGpu
 )
 Set-StrictMode -Version Latest
@@ -62,6 +63,7 @@ $ModelPicks = @(
     @{ Category = 'complex-textured-model'; Match = 'chara_sub\\e001\.chr > e001\.nsbmd$'; PickBasis = 'Most triangles (596) among probed textured model candidates; 6 parts, 8 material tracks, 1 clip' },
     @{ Category = 'animated-monster'; Match = 'enemy\\z077a_e1\.chr > z077a_e1\.nsbmd$'; PickBasis = 'Standalone enemy model with a skeletal clip and colour tracks' },
     @{ Category = 'equipment-model'; Match = 'chara_pc\.gp2 > p_w024\.nsbmd$'; PickBasis = 'Proven player equipment model (Rusty Sword, chara_pc.gp2)' },
+    @{ Category = 'skeletal-animation-reference'; Match = 'enemy\\z077a_e0\.chr > z077a_e0\.nsbmd$'; PickBasis = 'Enemy model with one skeletal clip, no material or pattern tracks, and a usable skeleton (20 joints, 32 triangles, 3 parts); clean pose reference for GPU skeletal skinning' },
     @{ Category = 'material-animation-model'; Match = 'effect\\b018010\.chr > b018010\.nsbmd$'; PickBasis = 'Effect model with 18 BTA0 material tracks and a pattern (BTP0) clip' },
     @{ Category = 'known-problematic-edge-on-plane'; Match = 'M09\.amdj > M09M00DD\.nsbmd > decoded\.nsbmd$'; PickBasis = 'Model index ordinal 4790; matches the edge-on door plane described in DqixModelRaster.cs (turned-yaw fallback is verified at run time)' },
     @{ Category = 'known-problematic-collapsed-rest'; Match = 'effect\\ev145000000\.chr > ev145000000\.nsbmd$'; PickBasis = 'Model index ordinal 1237; candidate for the collapsed-rest-triangle case described in DqixModelRaster.cs' },
@@ -154,6 +156,15 @@ function Compare-PngPair {
     } finally { $a.Dispose(); $b.Dispose() }
 }
 
+function Format-Vector($p) {
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    return (([double]$p.X).ToString('R', $inv) + ',' + ([double]$p.Y).ToString('R', $inv) + ',' + ([double]$p.Z).ToString('R', $inv))
+}
+function Format-Number([double]$v) { return $v.ToString('R', [Globalization.CultureInfo]::InvariantCulture) }
+function Get-CameraArgs($camera) {
+    return @('--cam-pos', (Format-Vector $camera.Position), '--cam-target', (Format-Vector $camera.Center),
+        '--cam-fov', (Format-Number $camera.FieldOfView), '--cam-near', (Format-Number $camera.Near), '--cam-far', (Format-Number $camera.Far))
+}
 $gate = $null
 try { $gate = Get-Content -LiteralPath $CheckpointPath -Raw | ConvertFrom-Json } catch { throw "Checkpoint not readable: $CheckpointPath ($($_.Exception.Message))" }
 $dataWorkspace = Split-Path -Parent (Split-Path -Parent $CheckpointPath)
@@ -231,6 +242,7 @@ try {
     $aspect = $Width / [double]$Height
 
     # --- Models -------------------------------------------------------------------------------
+    if (!$SkipModels) {
     foreach ($pick in $ModelPicks) {
         $category = $pick.Category
         $entry = [ordered]@{
@@ -332,6 +344,7 @@ try {
             $entry.sceneAssemblyMs = [Math]::Round($clock.Elapsed.TotalMilliseconds, 3)
 
             # Contract export (verified mesh -> neutral .dqixscene) for the offscreen GPU probe.
+            $posesFile = $null
             if ($gpuAvailable) {
                 $scenePath = Join-Path $E ("scenes\{0}.dqixscene" -f $category)
                 $exportStats = [DqixExportStats]::new()
@@ -344,6 +357,18 @@ try {
                     materials = $exportStats.Materials; textures = $exportStats.Textures
                     texturedParts = $exportStats.Textured; flatParts = $exportStats.Flat; missingTextureParts = $exportStats.Missing
                     hiddenParts = $exportStats.Hidden; skippedDegenerateParts = $exportStats.SkippedDegenerate
+                    skinned = $exportStats.Skinned; joints = $exportStats.Joints; skinnedParts = $exportStats.SkinnedParts; skinnedVertices = $exportStats.SkinnedVertices
+                }
+                if ($exportStats.Skinned) {
+                    # Per-frame bone matrices with the same clip-0, 60 fps, smooth timing as the software loop.
+                    $posesFile = Join-Path $E ("scenes\{0}.dqixposes" -f $category)
+                    $clock.Restart()
+                    $poseJoints = [DqixRenderSceneAdapter]::ExportPoses($mesh, $ModelFrames, $posesFile)
+                    $entry.gpuPoseExport = [ordered]@{
+                        file = $posesFile; frames = $ModelFrames; joints = $poseJoints
+                        bytes = (Get-Item -LiteralPath $posesFile).Length
+                        ms = [Math]::Round($clock.Elapsed.TotalMilliseconds, 2)
+                    }
                 }
             }
 
@@ -420,6 +445,8 @@ try {
                 $gpuReport = Join-Path $E ("gpu\{0}.json" -f $category)
                 $gpuLog = Join-Path $E ("logs\gpu-{0}.log" -f $category)
                 $probeArgs = @($GpuProbeDll, '--scene', $scenePath, '--out', $gpuPng, '--report', $gpuReport, '--width', [string]$Width, '--height', [string]$Height, '--frames', [string]$ModelFrames, '--backend', 'opengl')
+                $probeArgs += (Get-CameraArgs $camera)
+                if ($posesFile) { $probeArgs += @('--poses', $posesFile) }
                 $probeOutput = & $DotnetPath @probeArgs 2>&1
                 $probeExit = $LASTEXITCODE
                 [IO.File]::WriteAllLines($gpuLog, @($probeOutput | ForEach-Object { [string]$_ }))
@@ -460,6 +487,12 @@ try {
                         vertexBufferBytes = [long]$gpuJson.vertexBufferBytes
                         indexBufferBytes = [long]$gpuJson.indexBufferBytes
                         textureBytes = [long]$gpuJson.textureBytes
+                        skeletonJoints = [int]$gpuJson.skeletonJoints
+                        boneCount = [int]$gpuJson.boneCount
+                        skinnedParts = [int]$gpuJson.skinnedParts
+                        skinnedVertices = [int]$gpuJson.skinnedVertices
+                        poseFrames = [int]$gpuJson.poseFrames
+                        lastPoseFrame = [int]$gpuJson.lastPoseFrame
                         uploadMs = [double]$gpuJson.uploadMs
                         framesRendered = [int]$gpuJson.framesRendered
                         frameMeanMs = [double]$gpuJson.frameMeanMs
@@ -490,6 +523,7 @@ try {
         }
         $modelResults.Add($entry)
     }
+    }
 
     # --- Maps ---------------------------------------------------------------------------------
     if (!$SkipMaps) {
@@ -498,7 +532,7 @@ try {
         foreach ($pick in $MapPicks) {
             $category = $pick.Category
             $area = $pick.Area
-            $entry = [ordered]@{ category = $category; area = $area; pickBasis = $pick.PickBasis; status = 'pending'; gpu = $null; gpuNote = 'Map scene export to the GPU backend is not implemented in this slice.' }
+            $entry = [ordered]@{ category = $category; area = $area; pickBasis = $pick.PickBasis; status = 'pending'; gpu = $null; gpuNote = '' }
             Write-Host ("MAP {0} ({1}) ..." -f $category, $area)
             $scene = $null
             try {
@@ -532,6 +566,24 @@ try {
                 $rasterOptions = [DqixAreaScenes]::SceneRasterOptions($false)
                 $resolver = [Func[DqixModelPart, DqixModelTexture]]{ param($p) return $scene.Texture($p) }
                 $entry.sceneAssemblyMs = [Math]::Round($clock.Elapsed.TotalMilliseconds, 3)
+                $frame0Png = Join-Path $E ("software\map-{0}-frame0.png" -f $category)
+                $mapScenePath = $null
+                if ($gpuAvailable) {
+                    # Frame-0 evaluated map geometry -> neutral scene. Map animation stays on the software path.
+                    $mapScenePath = Join-Path $E ("scenes\map-{0}.dqixscene" -f $category)
+                    $mapExportStats = [DqixExportStats]::new()
+                    $clock.Restart()
+                    $null = [DqixRenderSceneAdapter]::ExportMapScene($parts, ('map-' + $area), $area, ('map ' + $area), '', $commit, $resolver,
+                        [float]$camera.Center.X, [float]$camera.Center.Y, [float]$camera.Center.Z, [float]$camera.Radius, $mapScenePath, $mapExportStats)
+                    $entry.gpuSceneExportMs = [Math]::Round($clock.Elapsed.TotalMilliseconds, 2)
+                    $entry.gpuSceneExport = [ordered]@{
+                        file = $mapScenePath; bytes = (Get-Item -LiteralPath $mapScenePath).Length
+                        parts = $mapExportStats.ExportedParts; vertices = $mapExportStats.Vertices; triangles = $mapExportStats.Triangles
+                        materials = $mapExportStats.Materials; textures = $mapExportStats.Textures
+                        texturedParts = $mapExportStats.Textured; flatParts = $mapExportStats.Flat; missingTextureParts = $mapExportStats.Missing
+                        hiddenParts = $mapExportStats.Hidden; skippedDegenerateParts = $mapExportStats.SkippedDegenerate
+                    }
+                }
 
                 $frame = [DqixModelFrame]::new($Width, $Height, $rasterOptions.BackgroundR, $rasterOptions.BackgroundG, $rasterOptions.BackgroundB)
                 $bitmap = [Drawing.Bitmap]::new($Width, $Height, [Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -553,6 +605,7 @@ try {
                         $rasterMs = $clock.Elapsed.TotalMilliseconds
                         $clock.Restart()
                         $frame.CopyTo($bitmap)
+                        if ($i -eq 0) { $bitmap.Save($frame0Png, [Drawing.Imaging.ImageFormat]::Png) }
                         $bitmapMs = $clock.Elapsed.TotalMilliseconds
                         $allocAfter = [AppDomain]::CurrentDomain.MonitoringTotalAllocatedMemorySize
                         $allocDelta = [long]($allocAfter - $allocBefore)
@@ -584,6 +637,60 @@ try {
                     framePresentationNote = 'Not measured: headless render loop, no window present or VSync.'
                 }
                 [IO.File]::WriteAllLines((Join-Path $E ("samples\{0}-frames.csv" -f $category)), @('frame,geometry_eval_ms,raster_ms,bitmap_ms,total_ms,allocated_bytes') + $samples.ToArray())
+                if ($gpuAvailable -and $mapScenePath) {
+                    $mapGpuPng = Join-Path $E ("gpu\map-{0}.png" -f $category)
+                    $mapGpuReport = Join-Path $E ("gpu\map-{0}.json" -f $category)
+                    $mapGpuLog = Join-Path $E ("logs\gpu-map-{0}.log" -f $category)
+                    $mapProbeArgs = @($GpuProbeDll, '--scene', $mapScenePath, '--out', $mapGpuPng, '--report', $mapGpuReport, '--width', [string]$Width, '--height', [string]$Height, '--frames', [string]$MapFrames, '--backend', 'opengl')
+                    $mapProbeArgs += (Get-CameraArgs $camera)
+                    $mapProbeOutput = & $DotnetPath @mapProbeArgs 2>&1
+                    $mapProbeExit = $LASTEXITCODE
+                    [IO.File]::WriteAllLines($mapGpuLog, @($mapProbeOutput | ForEach-Object { [string]$_ }))
+                    $entry.gpuNote = 'GPU map scene is the frame-0 evaluated geometry uploaded once; map animation stays on the software path.'
+                    if ($mapProbeExit -ne 0 -or !(Test-Path -LiteralPath $mapGpuReport -PathType Leaf)) {
+                        $entry.gpu = [ordered]@{ status = 'failed'; exitCode = $mapProbeExit; log = $mapGpuLog; message = (($mapProbeOutput | ForEach-Object { [string]$_ }) -join ' | ') }
+                        $failures.Add("GPU probe failed for map $category (exit $mapProbeExit)")
+                    } else {
+                        $mapGpuJson = Get-Content -LiteralPath $mapGpuReport -Raw | ConvertFrom-Json
+                        $mapPixelCompare = $null
+                        if (Test-Path -LiteralPath $frame0Png -PathType Leaf) { $mapPixelCompare = Compare-PngPair -SoftwarePng $frame0Png -GpuPng $mapGpuPng -W $Width -H $Height }
+                        $entry.softwareFrame0Png = $frame0Png
+                        $entry.gpu = [ordered]@{
+                            status = 'rendered'
+                            png = $mapGpuPng
+                            reportFile = $mapGpuReport
+                            backend = [string]$mapGpuJson.backend
+                            device = [string]$mapGpuJson.device
+                            width = [int]$mapGpuJson.width
+                            height = [int]$mapGpuJson.height
+                            partsUploaded = [int]$mapGpuJson.partsUploaded
+                            materialsUploaded = [int]$mapGpuJson.materialsUploaded
+                            texturesUploaded = [int]$mapGpuJson.texturesUploaded
+                            verticesUploaded = [int]$mapGpuJson.verticesUploaded
+                            trianglesUploaded = [int]$mapGpuJson.trianglesUploaded
+                            vertexBufferBytes = [long]$mapGpuJson.vertexBufferBytes
+                            indexBufferBytes = [long]$mapGpuJson.indexBufferBytes
+                            textureBytes = [long]$mapGpuJson.textureBytes
+                            uploadMs = [double]$mapGpuJson.uploadMs
+                            framesRendered = [int]$mapGpuJson.framesRendered
+                            frameMeanMs = [double]$mapGpuJson.frameMeanMs
+                            frameP50Ms = [double]$mapGpuJson.frameP50Ms
+                            frameP95Ms = [double]$mapGpuJson.frameP95Ms
+                            frameP99Ms = [double]$mapGpuJson.frameP99Ms
+                            frameMaxMs = [double]$mapGpuJson.frameMaxMs
+                            averageFps = [double]$mapGpuJson.averageFps
+                            allocatedBytesPerFrame = [long]$mapGpuJson.allocatedBytesPerFrame
+                            drawCallsPerFrame = [int]$mapGpuJson.drawCallsPerFrame
+                            partsDrawn = [int]$mapGpuJson.partsDrawn
+                            partsCulled = [int]$mapGpuJson.partsCulled
+                            partsHidden = [int]$mapGpuJson.partsHidden
+                            trianglesPerFrame = [int]$mapGpuJson.trianglesPerFrame
+                            peakWorkingSetMb = [double]$mapGpuJson.peakWorkingSetMb
+                            pngSha256 = [string]$mapGpuJson.pngSha256
+                            pixelCompare = $mapPixelCompare
+                        }
+                    }
+                }
                 $entry.status = 'measured'
                 Write-Host ("  states={0} instances={1} tris={2} load={3:0}ms evalP50={4:0.00}ms rasterP50={5:0.00}ms totalP50={6:0.00}ms fpsHeadless={7:0.0}" -f $entry.states, $entry.instances, $entry.triangles, $entry.sceneLoadMs, $entry.frameLoop.geometryEvaluationMs.p50Ms, $entry.frameLoop.rasterizationMs.p50Ms, $entry.frameLoop.frameTotalMs.p50Ms, $entry.frameLoop.averageFpsHeadless)
             } catch {
@@ -620,8 +727,9 @@ $baseline = [ordered]@{
         resolution = [ordered]@{ width = $Width; height = $Height }
         fpsDefinition = 'Headless render-loop rate = 1000 / mean(animation or geometry evaluation + software rasterization + bitmap copy). No window presentation, vsync or compositor.'
         allocationDefinition = 'AppDomain MonitoringTotalAllocatedMemorySize delta around one frame iteration, including this script''s loop overhead.'
-        gpuDefinition = 'OpenGL 3.3 offscreen backend through tools/DqixRenderBench, hidden WGL window + FBO; frame time is RenderFrame including GL finish and glReadPixels. Static pose only, no skeletal skinning in this slice.'
+        gpuDefinition = 'OpenGL 3.3 offscreen backend through tools/DqixRenderBench, hidden WGL window + FBO; frame time is RenderFrame including GL finish and glReadPixels. Animated skinned models cycle exported per-frame skin matrices (GPU skeletal skinning); maps upload the frame-0 evaluated scene once. Readback reuses one buffer, so allocatedBytesPerFrame should stay near zero.'
         measurements = 'Averages and percentiles are over the configured frame count of a single run on this PC.'
+        skippedModels = [bool]$SkipModels
     }
     modelPicks = @($ModelPicks | ForEach-Object { [ordered]@{ category = $_.Category; match = $_.Match; basis = $_.PickBasis } })
     mapPicks = @($MapPicks | ForEach-Object { [ordered]@{ category = $_.Category; area = $_.Area; basis = $_.PickBasis } })
@@ -640,7 +748,7 @@ $md.Add(('Run: {0} to {1}' -f $startedUtc.ToString('o'), $finishedUtc.ToString('
 $md.Add(('Host: {0} | CPU {1} | RAM {2} GB | GPU {3}' -f $hostStage.hostName, $hostStage.cpu, $hostStage.ramGb, ($hostStage.gpuAdapters -join '; ')))
 $md.Add(('Repository commit: {0} (worktree dirty: {1}) | baseline b244752e51c4ced8ca4ec985c31119f732d3844b' -f $commit, $worktreeDirty))
 $md.Add(('Startup: {0} s, {1} items; model index: {2} s, {3} contexts' -f $startupInfo.startupSeconds, $startupInfo.libraryItems, $startupInfo.indexSeconds, $startupInfo.indexContexts))
-$md.Add(('Resolution {0}x{1}; {2} model frames, {3} map frames. FPS is headless render-loop only (no presentation/VSync).' -f $Width, $Height, $ModelFrames, $(if ($SkipMaps) { 0 } else { $MapFrames })))
+$md.Add(('Resolution {0}x{1}; {2} model frames, {3} map frames. FPS is headless render-loop only (no presentation/VSync).' -f $Width, $Height, $(if ($SkipModels) { 0 } else { $ModelFrames }), $(if ($SkipMaps) { 0 } else { $MapFrames })))
 $md.Add('')
 $md.Add('## Model benchmark picks and results')
 $md.Add('')
@@ -672,7 +780,7 @@ if ($SkipMaps) { $md.Add('Maps skipped (-SkipMaps).') } else {
     }
 }
 $md.Add('')
-$md.Add('## GPU offscreen comparison (OpenGL 3.3, first slice)')
+$md.Add('## GPU offscreen comparison (OpenGL 3.3)')
 $md.Add('')
 $gpuLines = @($modelResults | Where-Object { $_.status -eq 'measured' -and $_.Contains('gpu') -and $null -ne $_.gpu -and $_.gpu.status -eq 'rendered' })
 if ($gpuLines.Count -eq 0) { $md.Add('No GPU renders (skipped or unavailable).') } else {
@@ -684,6 +792,18 @@ if ($gpuLines.Count -eq 0) { $md.Add('No GPU renders (skipped or unavailable).')
     foreach ($m in $gpuLines) {
         $g = $m.gpu
         $md.Add(('| {0} | {1}/{2}/{3}/{4} | {5} | {6} | {7}/{8}/{9}/{10} | {11} | {12} | {13}/{14}/{15} |' -f $m.category, $g.partsUploaded, $g.partsDrawn, $g.partsCulled, $g.partsHidden, $g.trianglesPerFrame, $g.uploadMs, $g.frameMeanMs, $g.frameP50Ms, $g.frameP95Ms, $g.frameP99Ms, $g.averageFps, $g.allocatedBytesPerFrame, $g.pixelCompare.differingPixels, $g.pixelCompare.exactMatchFraction, $g.pixelCompare.meanAbsChannelDiff))
+    }
+    $gpuMapLines = @($mapResults | Where-Object { $_.status -eq 'measured' -and $_.Contains('gpu') -and $null -ne $_.gpu -and $_.gpu.status -eq 'rendered' })
+    if ($gpuMapLines.Count -gt 0) {
+        $md.Add('')
+        $md.Add('### Map scenes on the GPU path (frame-0 geometry)')
+        $md.Add('')
+        $md.Add('| Category | Parts uploaded / drawn / culled / hidden | Tris drawn | Upload ms | GPU frame mean/p50/p95/p99 ms | GPU FPS | GPU alloc/frame bytes | Software frame0 vs GPU PNG: differing px, exact fraction, mean abs channel diff |')
+        $md.Add('| --- | --- | ---: | ---: | --- | ---: | ---: | --- |')
+        foreach ($m in $gpuMapLines) {
+            $g = $m.gpu
+            $md.Add(('| {0} | {1}/{2}/{3}/{4} | {5} | {6} | {7}/{8}/{9}/{10} | {11} | {12} | {13}/{14}/{15} |' -f $m.category, $g.partsUploaded, $g.partsDrawn, $g.partsCulled, $g.partsHidden, $g.trianglesPerFrame, $g.uploadMs, $g.frameMeanMs, $g.frameP50Ms, $g.frameP95Ms, $g.frameP99Ms, $g.averageFps, $g.allocatedBytesPerFrame, $g.pixelCompare.differingPixels, $g.pixelCompare.exactMatchFraction, $g.pixelCompare.meanAbsChannelDiff))
+        }
     }
 }
 $md.Add('')
