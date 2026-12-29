@@ -1062,7 +1062,8 @@ void main() {
                 Gl.glDisable(Gl.GL_BLEND);
             }
             Gl.glDisable(Gl.GL_CULL_FACE);
-            Gl.glFinish();
+            // glReadPixels below is synchronous for this context and framebuffer. A separate
+            // glFinish forces an extra full-pipeline drain and does not change the readback.
             Readback(width, height, options, result);
             return result;
         }

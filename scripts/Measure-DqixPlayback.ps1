@@ -19,7 +19,8 @@ param(
     [string]$ClipName = '',
     [string]$OutJson = '',
     [int]$WindowWidth = 0,
-    [int]$WindowHeight = 0
+    [int]$WindowHeight = 0,
+    [string]$ModelCacheDirectory = ''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -113,7 +114,11 @@ try {
     [void][IO.Directory]::CreateDirectory($scratchRoot)
     $startup = & "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $CheckpointPath -CacheDirectory "$run\startup-cache" -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken $token
     $library = $startup.Library
-    $library.ModelOptions.CacheDirectory = "$scratchRoot\model-cache"
+    if ($ModelCacheDirectory) {
+        $modelCache = [IO.Path]::GetFullPath($ModelCacheDirectory)
+        [void][IO.Directory]::CreateDirectory($modelCache)
+    } else { $modelCache = "$scratchRoot\model-cache" }
+    $library.ModelOptions.CacheDirectory = $modelCache
     [Windows.Forms.Application]::EnableVisualStyles()
     $viewer = [DqixTextureViewer]::new($library, "$scratchRoot\selections")
     $viewer.SuppressErrorDialogs = $true
@@ -154,22 +159,30 @@ try {
     $tried = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
     $attempts = @()
     $chosen = $null
+    $modelSelectionReadyMs = 0.0
+    $modelLoadCacheHit = $false
+    $probe = [DqixPlaybackProbe]::new($browser)
+    $browser.add_FramePresented($probe.Handler)
     foreach($context in $ordered){
         if(!$tried.Add([string]$context.Id)){ continue }
         Write-Host ("Trying model: " + $context.Source)
         try {
+            $loadClock = [Diagnostics.Stopwatch]::StartNew()
+            $probe.Clear()
+            $probe.Restart()
             $before = $browser.CurrentResult
             $browser.SelectContext($context.Id)
             if($null -ne $before -and [object]::ReferenceEquals($browser.CurrentResult, $before) -and !$browser.IsBusy){ $browser.StartPreview($false) }
             Pump { !$browser.IsBusy -and $null -ne $browser.CurrentResult -and -not [object]::ReferenceEquals($browser.CurrentResult, $before) } ('load ' + $context.Source) 180
             Pump { !$browser.IsBusy -and $browser.ActiveWorkers -eq 0 } 'load idle' 60
+            $loadClock.Stop()
             $clips = @($browser.Clips)
             $maxDuration = 0.0
             foreach($c in $clips){ if($c.Duration -gt $maxDuration){ $maxDuration = $c.Duration } }
             $parts = $browser.CurrentResult.Mesh.Parts.Count
-            $attempts += [pscustomobject]@{ Source = $context.Source; Clips = $clips.Count; MaxDuration = $maxDuration; Parts = $parts }
+            $attempts += [pscustomobject]@{ Source = $context.Source; Clips = $clips.Count; MaxDuration = $maxDuration; Parts = $parts; LoadToResultMs = [Math]::Round($loadClock.Elapsed.TotalMilliseconds, 3); CacheHit = [bool]$browser.CurrentResult.CacheHit }
             Write-Host ("  clips={0} parts={1} maxDuration={2:0.###}s" -f $clips.Count, $parts, $maxDuration)
-            if($clips.Count -ge 2 -and $maxDuration -gt 0.1 -and $parts -gt 0){ $chosen = $context; break }
+            if($clips.Count -ge 2 -and $maxDuration -gt 0.1 -and $parts -gt 0){ $chosen = $context; $modelSelectionReadyMs = $loadClock.Elapsed.TotalMilliseconds; $modelLoadCacheHit = [bool]$browser.CurrentResult.CacheHit; break }
         } catch {
             Write-Host ("  load failed: " + $_.Exception.Message)
             $attempts += [pscustomobject]@{ Source = $context.Source; Error = $_.Exception.Message }
@@ -200,6 +213,8 @@ try {
     Pump { !$browser.IsBusy -and $browser.ActiveWorkers -eq 0 } 'Models page idle' 60
     [Windows.Forms.Application]::DoEvents()
     $browser.PlayAnimation($clip.Name)
+    Pump { $probe.Times.Count -gt 0 } 'first animation frame presented' 30
+    $loadToFirstPresentedFrameMs = if ($probe.Times.Count -gt 0) { [Math]::Round($probe.Times[0] * 1000.0, 3) } else { -1.0 }
     $browser.PauseAnimation()
     $browser.StopAnimation()
     [Windows.Forms.Application]::DoEvents()
@@ -209,8 +224,6 @@ try {
     if($null -eq $surface){ throw 'Model surface control is missing.' }
     if(!$surface.IsHandleCreated -or !$surface.Visible -or $surface.ClientSize.Width -le 0 -or $surface.ClientSize.Height -le 0){ throw ('Model surface is not visible for measurement: handle=' + $surface.IsHandleCreated + ' visible=' + $surface.Visible + ' size=' + $surface.ClientSize.Width + 'x' + $surface.ClientSize.Height) }
     $Runs = 1
-    $probe = [DqixPlaybackProbe]::new($browser)
-    $browser.add_FramePresented($probe.Handler)
     [Windows.Forms.Application]::DoEvents()
     $runSummaries = New-Object 'System.Collections.Generic.List[object]'
     for($runIndex = 1; $runIndex -le $Runs; $runIndex++){
@@ -305,6 +318,9 @@ try {
             ModelClipCount = $clips.Count
             Clip = $clip.Name
             ClipDurationSeconds = $clip.Duration
+            ModelCacheHit = $modelLoadCacheHit
+            ModelLoadToResultMs = [Math]::Round($modelSelectionReadyMs, 3)
+            LoadToFirstPresentedFrameMs = $loadToFirstPresentedFrameMs
             Parts = $measuredParts
             Triangles = $measuredTriangles
             WindowWidth = $viewer.Width

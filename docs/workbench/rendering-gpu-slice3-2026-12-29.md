@@ -204,3 +204,54 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File scripts\Measure-Dqi
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File scripts\Measure-DqixPlayback.ps1 -ModelPattern 'z077a_i1' -Seconds 6 -WindowWidth 1920 -WindowHeight 1080 -OutJson <sw.json>
 DQIX_RENDER_BACKEND=opengl powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File scripts\Measure-DqixPlayback.ps1 -ModelPattern 'z077a_i1' -Seconds 6 -WindowWidth 1920 -WindowHeight 1080 -OutJson <gl.json>
 ```
+
+## 6. Playback follow-up on release `c1159e9`
+
+The previous accepted three-run comparison remains the cleanest controlled baseline: GPU
+55.40 FPS median (53.72-58.36, 4.64 FPS range) versus software 59.42 FPS
+(59.10-59.49, 0.39 FPS range). This follow-up used the same `z077a_i1` model, `777_i`
+clip, six-second sample, 1920x1080 off-screen window and 1332x343 model surface. It did
+not produce a clean post-change comparison because system CPU load was high throughout:
+
+| Post-change sample | FPS | Frame interval median / p95 / p99 / max | Stdev | Render work mean | CPU during | Disposition |
+| --- | ---: | --- | ---: | ---: | ---: | --- |
+| Software warm cache | 48.08 | 16.932 / 36.698 / 93.178 / 219.079 ms | 17.509 ms | 6.268 ms | 83.6% | Load-contaminated |
+| OpenGL warm cache | 48.39 | 17.494 / 36.077 / 64.189 / 113.081 ms | 11.266 ms | 9.203 ms | 71.9% | Load-contaminated |
+
+Both post-change samples are around 11 FPS below the previous clean samples and are not
+used to claim a backend delta. The GPU run was only 0.31 FPS above that software run, but
+the CPU load differs and both were heavily loaded; the old clean comparison still shows a
+4.02 FPS GPU deficit. The frame-time spread in these loaded runs is not representative of
+normal viewing, so visibility of the post-change delta cannot be judged from them. On the
+clean baseline the GPU deficit was about 6.8% of the software rate; that can show as an
+occasional missed display interval on this texture-animated model, but the prior run did
+not establish that a viewer would reliably notice it.
+
+The identified synchronization overhead was an explicit `glFinish()` immediately before
+`glReadPixels()`. `glReadPixels()` is already synchronous for this context/framebuffer, so
+the extra full-pipeline drain was redundant. The OpenGL backend now proceeds directly to
+readback. This is a GPU-only change; software rendering is untouched and the readback,
+pixel format, and visual output path are unchanged. The post-change measurements above do
+not demonstrate a performance gain under the observed load. No change was made to texture
+binding, swap/vsync, or readback format because the evidence did not isolate those as a
+small safe improvement.
+
+### First-frame model load timing
+
+The harness measures from selecting the model context until the decoded `CurrentResult`
+is ready (`ModelLoadToResultMs`), and from that selection through the first presented
+model frame (`LoadToFirstPresentedFrameMs`). These include viewer-side lookup, cache I/O or
+decode, scene creation, and dispatch/presentation; they exclude application startup and
+checkpoint loading. A warm hit still includes lookup, deserialization, UI dispatch, and
+first-frame presentation.
+
+| Backend | Cold cache: result ready / first presented | Warm cache: result ready / first presented |
+| --- | ---: | ---: |
+| Software | 4118.548 / 4557.826 ms | 3327.282 / 3844.135 ms |
+| OpenGL | 6501.707 / 7185.035 ms | 6107.815 / 6633.614 ms |
+
+All four load probes were under substantial or variable machine load (cold GPU 86.1%,
+cold software 62.9%, warm software 83.6%, warm GPU 71.9% CPU during sample). Treat these
+as observed end-to-end timings on this machine, not intrinsic decoder costs. Warm OpenGL
+result readiness took 6.108 s versus 3.327 s for software, a 2.781 s difference in these
+loaded probes. No separate load-time optimization was attempted.
