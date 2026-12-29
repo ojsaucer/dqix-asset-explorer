@@ -166,8 +166,8 @@ player rig forms.
 
 `tests/characters/Invoke-CharacterAssemblyRomRegression.ps1` reads the exact
 YDQE ROM read-only, verifies archive hashes, decodes the two character GPC2
-archives and nested motion-pack NARCs, and checks 12 explicit resource
-configurations, not 12 identified characters. The set includes both rig forms, head/face/hair, weapon, shield,
+archives and nested motion-pack NARCs, and checks 15 explicit resource
+configurations, not 15 identified characters. The set includes both rig forms, head/face/hair, weapon, shield,
 helmet, torso, legwear and texture-only glove/footwear samples plus the traced
 cold-start party batch. It separately validates Strength ring's `c000` key and
 absence of player-rig model/texture members. The cold-start batch is not
