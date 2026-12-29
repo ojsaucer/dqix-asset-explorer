@@ -428,20 +428,16 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
         CancellationToken cancellationToken)
     {
         const string itemResourceName = "DqixAvalonia.Data.item-recipes-index.json";
-        const string assemblyResourceName = "DqixAvalonia.Data.character-assembly-index.json";
         var assembly = typeof(PreparedWorkspaceCatalogService).Assembly;
         using var itemStream = assembly.GetManifestResourceStream(itemResourceName);
-        using var assemblyStream = assembly.GetManifestResourceStream(assemblyResourceName);
-        if (itemStream is null || assemblyStream is null)
+        if (itemStream is null)
         {
-            warnings.Add("Embedded item or character assembly research data is missing. Item prices, recipes and equipment evidence are unavailable.");
+            warnings.Add("The canonical embedded item index is missing. Item prices, recipes, shops and equipment evidence are unavailable.");
             return;
         }
 
         using var itemDoc = JsonDocument.Parse(itemStream);
-        using var assemblyDoc = JsonDocument.Parse(assemblyStream);
         var itemRoot = itemDoc.RootElement;
-        var assemblyRoot = assemblyDoc.RootElement;
         var recordsByItemId = allItems
             .Select(record => (Record: record, Id: NumericId(record.Id)))
             .Where(pair => pair.Id.HasValue)
@@ -464,7 +460,6 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
             }
         }
 
-        var visualEvidence = ReadEquipmentVisualEvidence(assemblyRoot);
         var matchedItems = 0;
         if (itemRoot.TryGetProperty("items", out var itemRows) && itemRows.ValueKind == JsonValueKind.Array)
         {
@@ -519,23 +514,27 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
                 gear.Statistics.RemoveAll(stat => stat.Label is "Attack" or "Defence" or "Price");
                 gear.Statistics.Add(new DetailRow("Attack · Verified", attack?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"));
                 gear.Statistics.Add(new DetailRow("Defence · Verified", defence?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"));
-                gear.Statistics.Add(new DetailRow("Style · Unknown", "No verified per-item style value is present in the equipment rows."));
+                var style = ParseInt(GetString(row, "style"));
+                var styleStatus = GetString(row, "style_status") ?? "Unknown";
+                gear.Statistics.Add(new DetailRow($"Style · {styleStatus}", style?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"));
                 gear.Statistics.Add(new DetailRow("Buy · Verified", buy is null ? "Unknown" : $"{buy.Value} · itemdt +0x08"));
                 gear.Statistics.Add(new DetailRow("Sell · Verified", sell is null ? "Unknown" : $"{sell.Value} · itemdt +0x06"));
                 gear.Statistics.Add(new DetailRow("Item type · Verified", category is null ? "Unknown" : TitleCase(category)));
-                if (visualEvidence.TryGetValue(gear.Name, out var visual))
+                var visual = GetString(row, "asset_role");
+                var visualState = GetString(row, "asset_role_status") ?? "Unknown";
+                if (!string.IsNullOrWhiteSpace(visual))
                 {
-                    gear.VisualEffect = visual.Label;
-                    gear.VisualEffectState = visual.State;
-                    gear.Statistics.Add(new DetailRow($"Visual effect · {visual.State}", visual.Label + " · " + visual.Evidence));
-                    gear.Subtitle = $"{(category is null ? "Unknown type" : TitleCase(category))} · ID {id.Value} · ATK {attack?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"} · DEF {defence?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"} · Style Unknown · Visual {visual.Label}";
+                    gear.VisualEffect = visual;
+                    gear.VisualEffectState = visualState;
+                    gear.Statistics.Add(new DetailRow($"Visual effect · {visualState}", visual));
+                    gear.Subtitle = $"{(category is null ? "Unknown type" : TitleCase(category))} · ID {id.Value} · ATK {attack?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"} · DEF {defence?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"} · Style {style?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"} · Visual {visual}";
                 }
                 else
                 {
                     gear.VisualEffect = "Unknown";
                     gear.VisualEffectState = "Unknown";
-                    gear.Statistics.Add(new DetailRow("Visual effect · Unknown", "No per-item visual effect finding is recorded in the character assembly index."));
-                    gear.Subtitle = $"{(category is null ? "Unknown type" : TitleCase(category))} · ID {id.Value} · ATK {attack?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"} · DEF {defence?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"} · Style Unknown · Visual Unknown";
+                    gear.Statistics.Add(new DetailRow("Visual effect · Unknown", "No per-item asset_role value is recorded in the canonical item index."));
+                    gear.Subtitle = $"{(category is null ? "Unknown type" : TitleCase(category))} · ID {id.Value} · ATK {attack?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"} · DEF {defence?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"} · Style {style?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"} · Visual Unknown";
                 }
             }
         }
@@ -731,49 +730,6 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
         {
             warnings.Add($"The embedded item index matched {shopSlotCount} shop slots to named items; expected 559.");
         }
-    }
-
-    private static Dictionary<string, (string Label, string State, string Evidence)> ReadEquipmentVisualEvidence(JsonElement assemblyRoot)
-    {
-        var result = new Dictionary<string, (string Label, string State, string Evidence)>(StringComparer.OrdinalIgnoreCase);
-        if (!assemblyRoot.TryGetProperty("equipment", out var rows) || rows.ValueKind != JsonValueKind.Array)
-        {
-            return result;
-        }
-
-        foreach (var row in rows.EnumerateArray())
-        {
-            var sample = GetString(row, "sample");
-            var effect = GetString(row, "effect") ?? "";
-            if (string.IsNullOrWhiteSpace(sample)) continue;
-            var normalized = effect.ToLowerInvariant();
-            var label = normalized.Contains("separate-geometry", StringComparison.Ordinal)
-                ? "Separate geometry"
-                : normalized.Contains("geometry-and-textures", StringComparison.Ordinal)
-                    ? "Separate geometry + texture change"
-                    : normalized.Contains("replacement", StringComparison.Ordinal)
-                        ? "Replacement"
-                        : normalized.Contains("body and legwear geometry", StringComparison.Ordinal)
-                            ? "Separate geometry"
-                            : normalized.Contains("texture/material", StringComparison.Ordinal)
-                                ? "Texture change"
-                                : normalized.Contains("no player-rig model or texture resource", StringComparison.Ordinal)
-                                    ? "No visual effect"
-                                    : "Unknown";
-            var status = GetString(row, "status") ?? "unknown";
-            var state = status switch
-            {
-                "verified" => "Verified",
-                "verified-resource-role" => "Verified resource role",
-                "candidate-attachment" => "Candidate attachment",
-                "verified-resource-absence" => "Candidate",
-                _ => "Unknown"
-            };
-            var evidence = GetString(row, "evidence") ?? "No evidence note is recorded.";
-            result[sample] = (label, state, evidence);
-        }
-
-        return result;
     }
 
     private static int? NumericId(string id)
@@ -1261,10 +1217,10 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
         var shopSlots = semantic.Items.Sum(record => record.ShopPlacements.Count);
         Add("items", "Items", $"{semantic.Items.Count:N0} named rows · {recipes.Count:N0} recipes · {bookLinks:N0} recipe-book placements · {shopSlots:N0} shop slots. Equipment appears here too.",
             semantic.Items, "No named item records are present in this workspace.");
-        Add("maps", "Maps", "Area files from the universal inventory. Map previews await the GPU map viewport contract.",
+        Add("maps", "Maps", "Area files from the universal inventory with the existing interactive map scene view.",
             inventory.Records.Where(r => r.Extension == ".amdj"), "No .amdj area files are present in this workspace.");
-        Add("skills", "Skills", "Skill definitions and references.",
-            Array.Empty<ResourceRecord>(), "No skill catalog is present in this prepared workspace yet. Effect textures are available under Effects.");
+        Add("skills", "Skills", "Skill records are not present in the canonical semantic index.",
+            Array.Empty<ResourceRecord>(), "Skills are not in the index yet. No skill rows are available in this prepared workspace.");
         Add("effects", "Effects", "Effect and skill textures from the existing texture library.",
             textures.Records.Where(r => string.Equals(r.RawCategory, "Effects", StringComparison.OrdinalIgnoreCase)));
 
@@ -1285,9 +1241,8 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
             fonts.Records, "No font mask entries are present in this workspace.");
         Add("text", "Text", "Text and name tables from the universal inventory.",
             inventory.Records.Where(r => r.Extension == ".nat"), "No .nat text tables are present in this workspace.");
-        Add("scripts", "Scripts", "Script resources from the universal inventory.",
-            inventory.Records.Where(r => r.Extension == ".scr" || (!string.IsNullOrEmpty(r.Source) && r.Source.Contains("data\\script", StringComparison.OrdinalIgnoreCase))),
-            "No script catalog is present in this prepared workspace yet.");
+        Add("scripts", "Scripts", "Script records are not present in the canonical semantic index.",
+            Array.Empty<ResourceRecord>(), "Scripts are not in the index yet. No script rows are available in this prepared workspace.");
         Add("datatables", "Data tables", "Data table files from the universal inventory.",
             inventory.Records.Where(r => r.Extension == ".dat"), "No .dat data tables are present in this workspace.");
         Add("all", "All files", "Every row in the universal inventory.",

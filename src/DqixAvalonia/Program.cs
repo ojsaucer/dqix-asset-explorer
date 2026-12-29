@@ -1,4 +1,5 @@
 using Avalonia;
+using System.Text;
 
 namespace DqixAvalonia;
 
@@ -7,6 +8,7 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

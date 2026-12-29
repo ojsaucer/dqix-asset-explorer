@@ -467,6 +467,14 @@
                       AutomationProperties.AutomationId="ModelBrowserContainer" />
               </Grid>
 
+              <Grid IsVisible="{Binding ShowMapBrowser}" RowDefinitions="Auto,*" RowSpacing="8">
+                <TextBlock x:Name="MapViewSummaryText" Grid.Row="0" Text="Loading the verified map scene view..."
+                           FontSize="11.5" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="MapViewSummary" />
+                <Grid x:Name="MapViewContainer" Grid.Row="1" ClipToBounds="True"
+                      AutomationProperties.AutomationId="MapViewContainer" />
+              </Grid>
+
               <ScrollViewer IsVisible="{Binding ShowDetailSections}" VerticalScrollBarVisibility="Auto">
                 <ItemsControl ItemsSource="{Binding TabSections}">
                   <ItemsControl.ItemTemplate>

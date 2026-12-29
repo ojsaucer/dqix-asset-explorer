@@ -30,9 +30,12 @@ public partial class MainWindow : Window
     private bool _hasSavedPreferences;
     private bool _selectionSyncScheduled;
     private bool _modelBrowserInitializationStarted;
+    private bool _mapViewInitializationStarted;
     private string? _pendingModelContextName;
     private StartupResult? _modelStartup;
     private DqixModelBrowser? _modelBrowser;
+    private Task<StartupResult>? _workspaceStartupTask;
+    private DqixMapViewPanel? _mapView;
     private readonly ColumnDefinition _navColumn;
     private readonly ColumnDefinition _navSplitterColumn;
     private readonly ColumnDefinition _browserColumn;
@@ -95,6 +98,10 @@ public partial class MainWindow : Window
         if (_vm.IsModelsPage)
         {
             _ = InitializeModelBrowserAsync();
+        }
+        if (_vm.IsMapsPage)
+        {
+            _ = InitializeMapViewAsync();
         }
     }
 
@@ -160,6 +167,8 @@ public partial class MainWindow : Window
 
         _modelStartup?.Dispose();
         _modelStartup = null;
+        _mapView?.Dispose();
+        _mapView = null;
         PersistLayout();
         _vm.FlushPreferences();
     }
@@ -243,6 +252,16 @@ public partial class MainWindow : Window
         {
             _ = InitializeModelBrowserAsync();
         }
+        if ((e.PropertyName is nameof(MainWindowViewModel.ShowMapBrowser) or nameof(MainWindowViewModel.IsMapsPage))
+            && _vm.IsMapsPage)
+        {
+            _ = InitializeMapViewAsync();
+        }
+
+        if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset) && _vm.IsMapsPage)
+        {
+            SelectCurrentMap();
+        }
 
         if (e.PropertyName is nameof(MainWindowViewModel.SelectedAsset)
             or nameof(MainWindowViewModel.BrowserItems)
@@ -264,20 +283,7 @@ public partial class MainWindow : Window
         ModelBrowserSummaryText.Text = "Loading the verified model index...";
         try
         {
-            var root = _vm.WorkspaceRoot;
-            var located = await Task.Run(() => CheckpointLocator.Find(root));
-            if (located is null)
-            {
-                throw new InvalidDataException("The prepared workspace has no accepted checkpoint for the model renderer.");
-            }
-
-            var startup = await Task.Run(() => StartupService.Open(
-                root,
-                located.Checkpoint,
-                Path.Combine(root, "startup-cache"),
-                CancellationToken.None,
-                _ => { }));
-
+            var startup = await GetWorkspaceStartupAsync();
             _modelStartup = startup;
             _modelBrowser = new DqixModelBrowser(startup.Library, startup.Library.ModelOptions)
             {
@@ -296,6 +302,94 @@ public partial class MainWindow : Window
         {
             ModelBrowserSummaryText.Text = "Model preview unavailable: " + error.Message;
         }
+    }
+
+    private async Task<StartupResult> GetWorkspaceStartupAsync()
+    {
+        if (_modelStartup is not null) return _modelStartup;
+        _workspaceStartupTask ??= Task.Run(() =>
+        {
+            var root = _vm.WorkspaceRoot;
+            var located = CheckpointLocator.Find(root);
+            if (located is null)
+            {
+                throw new InvalidDataException("The prepared workspace has no accepted checkpoint for the map scene view.");
+            }
+
+            return StartupService.Open(root, located.Checkpoint, Path.Combine(root, "startup-cache"), CancellationToken.None, _ => { });
+        });
+        _modelStartup = await _workspaceStartupTask;
+        return _modelStartup;
+    }
+
+    private async Task InitializeMapViewAsync()
+    {
+        if (_mapViewInitializationStarted || _mapView is not null) return;
+        _mapViewInitializationStarted = true;
+        MapViewSummaryText.Text = "Loading the verified interactive map scene view...";
+        try
+        {
+            var startup = await GetWorkspaceStartupAsync();
+            var options = startup.Library.ModelOptions
+                ?? throw new InvalidDataException("The prepared workspace did not provide bound map scene options.");
+            var mapRoot = DqixAreaScenes.MapFolder(options.Workspace);
+            _mapView = new DqixMapViewPanel(options, mapRoot);
+            MapViewContainer.Children.Add(new MapViewNativeHost(_mapView));
+            SelectCurrentMap();
+        }
+        catch (Exception error)
+        {
+            MapViewSummaryText.Text = "Map scene view unavailable: " + error.Message;
+        }
+    }
+
+    private void SelectCurrentMap()
+    {
+        if (_mapView is null) return;
+        var record = _vm.SelectedAsset?.Record;
+        var requested = record is null ? null : Path.GetFileNameWithoutExtension(record.SourcePath ?? record.Name);
+        if (string.IsNullOrWhiteSpace(requested) || !_mapView.HasMap(requested))
+        {
+            MapViewSummaryText.Text = "Interactive scene view ready. Select a verified .amdj area from the Maps list.";
+            return;
+        }
+
+        try
+        {
+            if (_mapView.SelectMap(requested))
+            {
+                _mapView.Start(requested);
+                MapViewSummaryText.Text = "Loading interactive map scene · " + requested;
+                ScheduleMapViewStatusUpdate(requested, 0);
+            }
+            else
+            {
+                MapViewSummaryText.Text = "No renderable map scene is recorded for " + requested + ".";
+            }
+        }
+        catch (Exception error)
+        {
+            MapViewSummaryText.Text = "Map scene unavailable for " + requested + ": " + error.Message;
+        }
+    }
+
+    private void ScheduleMapViewStatusUpdate(string mapId, int attempt)
+    {
+        DispatcherTimer.RunOnce(() =>
+        {
+            if (_mapView is null || !IsVisible) return;
+            if (_mapView.RenderCount > 0)
+            {
+                MapViewSummaryText.Text = $"Interactive map scene · {mapId} · {_mapView.PartCount:N0} rendered parts · {_mapView.TriangleCount:N0} triangles · {_mapView.RenderCount:N0} frame(s)";
+                return;
+            }
+
+            var status = _mapView.Controls.Find("MapViewStatus", true)
+                .OfType<System.Windows.Forms.Label>()
+                .FirstOrDefault()?.Text;
+            if (!string.IsNullOrWhiteSpace(status)) MapViewSummaryText.Text = status;
+            if (attempt < 120) ScheduleMapViewStatusUpdate(mapId, attempt + 1);
+        }, TimeSpan.FromSeconds(1));
     }
 
     private void OnModelBrowserStateChanged()
