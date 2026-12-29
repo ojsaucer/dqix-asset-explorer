@@ -1628,6 +1628,8 @@ public sealed class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(ActiveTab));
         OnPropertyChanged(nameof(IsPreviewTab));
         OnPropertyChanged(nameof(IsDetailTab));
+        OnPropertyChanged(nameof(ShowPreviewCanvas));
+        OnPropertyChanged(nameof(ShowDetailSections));
         BuildTabSections();
     }
 
