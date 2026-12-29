@@ -971,6 +971,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     DqixGpuViewport gpuViewport;
     bool gpuModeChecked, gpuRequested;
     string gpuLastError;
+    string lastRenderBackend = "", lastRenderBackendReason = "";
     readonly DqixModelRasterOptions raster = new DqixModelRasterOptions { TwoSided = false, HonorDoubleSided = true, FallbackTwoSidedWhenBlank = true, FallbackIgnoreAlphaWhenBlank = true };
 
     readonly Dictionary<string, DqixModelTexture> textureByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);
@@ -3949,17 +3950,25 @@ public sealed class DqixModelBrowser : Forms.UserControl
         finally { raster.FallbackIgnoreAlphaWhenBlank = saved; }
     }
 
-    bool GpuRenderingRequested()
+    bool GpuRenderingRequested(out string reason)
     {
-        if (gpuModeChecked) return gpuRequested;
-        gpuModeChecked = true;
-        try
+        if (gpuModeChecked) { reason = "measurement override"; return gpuRequested; }
+        string source;
+        Dqix.Rendering.RenderBackendKind requested = Dqix.Rendering.RenderBackendSelector.Resolve(null, out source);
+        if (requested == Dqix.Rendering.RenderBackendKind.OpenGL || requested == Dqix.Rendering.RenderBackendKind.Software)
         {
-            string source;
-            gpuRequested = Dqix.Rendering.RenderBackendSelector.Resolve(null, out source) == Dqix.Rendering.RenderBackendKind.OpenGL;
+            reason = source + " override";
+            return requested == Dqix.Rendering.RenderBackendKind.OpenGL;
         }
-        catch (Exception) { gpuRequested = false; }
-        return gpuRequested;
+        DqixModelMesh mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        if (animating) { reason = "software selected: animation playback is active"; return false; }
+        if (mesh != null && mesh.Parts != null && mesh.Parts.Count >= 5 && mesh.Triangles >= 300)
+        {
+            reason = "GPU selected: large complex static preview (" + mesh.Triangles + " triangles, " + mesh.Parts.Count + " parts)";
+            return true;
+        }
+        reason = mesh == null ? "software selected: no decoded model" : "software selected: static preview below GPU size threshold (" + mesh.Triangles + " triangles, " + mesh.Parts.Count + " parts)";
+        return false;
     }
 
     // Which renderer the last frame used, and why. "software (default)" unless DQIX_RENDER_BACKEND
@@ -3968,9 +3977,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         get
         {
-            if (!GpuRenderingRequested()) return "software (default)";
-            if (gpuViewport == null) return "opengl (not initialized)";
+            string reason;
+            bool requestGpu = GpuRenderingRequested(out reason);
+            if (gpuViewport == null) return requestGpu ? "OpenGL selected; not initialized: " + reason : reason;
             string status = gpuViewport.Status;
+            status += !String.IsNullOrEmpty(lastRenderBackend) ? " | " + lastRenderBackend + " drew: " + lastRenderBackendReason : " | selected: " + reason;
             if (!string.IsNullOrEmpty(gpuLastError)) status += " | last error: " + gpuLastError;
             return status;
         }
@@ -4016,7 +4027,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
         bool gpuRendered = false;
         LastSoftwareRasterMilliseconds = 0.0;
         LastGpuPipelineMilliseconds = 0.0;
-        if (GpuRenderingRequested())
+        string backendSelectionReason;
+        bool requestGpu = GpuRenderingRequested(out backendSelectionReason);
+        if (requestGpu)
         {
             if (gpuViewport == null) gpuViewport = new DqixGpuViewport();
             gpuViewport.RestFallbackClipTime = restFallbackClipTime;
@@ -4044,6 +4057,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         }
         if (gpuRendered)
         {
+            RecordRenderBackend("GPU", backendSelectionReason);
             Stopwatch conversionWatch = Stopwatch.StartNew();
             bitmap = RenderFrameToSurface(renderFrame);
             conversionWatch.Stop();
@@ -4057,6 +4071,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
             LastRenderedTriangles = RenderCurrent(renderFrame, BuildCamera(), result.Mesh.Parts);
             softwareWatch.Stop();
             LastSoftwareRasterMilliseconds = softwareWatch.Elapsed.TotalMilliseconds;
+            string softwareReason = requestGpu
+                ? "GPU init/draw failed; software fallback: " + (gpuViewport == null ? "no GPU viewport" : (!String.IsNullOrEmpty(gpuViewport.FailureReason) ? gpuViewport.FailureReason : gpuViewport.FallbackReason))
+                : backendSelectionReason;
+            RecordRenderBackend("software", softwareReason);
             Stopwatch conversionWatch = Stopwatch.StartNew();
             bitmap = RenderFrameToSurface(renderFrame);
             conversionWatch.Stop();
@@ -4075,6 +4093,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
         presentationWatch.Stop();
         LastSurfacePresentationMilliseconds = presentationWatch.Elapsed.TotalMilliseconds;
 
+    }
+
+    void RecordRenderBackend(string backendName, string reason)
+    {
+        string normalized = reason ?? "";
+        if (!String.Equals(lastRenderBackend, backendName, StringComparison.Ordinal) || !String.Equals(lastRenderBackendReason, normalized, StringComparison.Ordinal))
+            System.Diagnostics.Trace.WriteLine("DQIX preview renderer: " + backendName + " drew; " + normalized);
+        lastRenderBackend = backendName;
+        lastRenderBackendReason = normalized;
     }
 
     // Nearest-neighbour scaling, centred. Preserve crisp integer enlargement at normal sizes,
@@ -7437,6 +7464,20 @@ public sealed class DqixGpuViewport : IDisposable
     public bool TryRender(DqixModelMesh mesh, int clipIndex, double clipTime, bool smooth, DqixModelCamera view,
         DqixModelRasterOptions raster, Func<DqixModelPart, DqixModelTexture> resolve, DqixModelFrame target, out int triangles)
     {
+        return TryRenderCore(mesh, clipIndex, clipTime, smooth, view, raster, resolve, target, false, out triangles);
+    }
+
+    public bool TryRenderStaticParts(DqixModelMesh mesh, DqixModelCamera view, DqixModelRasterOptions raster,
+        Func<DqixModelPart, DqixModelTexture> resolve, DqixModelFrame target, out int triangles)
+    {
+        try { return TryRenderCore(mesh, -1, 0.0, false, view, raster, resolve, target, true, out triangles); }
+        finally { if (backend != null) try { backend.ReleaseCurrent(); } catch (Exception) { } }
+    }
+
+    bool TryRenderCore(DqixModelMesh mesh, int clipIndex, double clipTime, bool smooth, DqixModelCamera view,
+        DqixModelRasterOptions raster, Func<DqixModelPart, DqixModelTexture> resolve, DqixModelFrame target,
+        bool forceSceneUpdate, out int triangles)
+    {
         triangles = 0;
         if (mesh == null || mesh.Parts == null || mesh.Parts.Count == 0 || target == null) return false;
         fallbackReason = "";
@@ -7446,7 +7487,7 @@ public sealed class DqixGpuViewport : IDisposable
         // renderer. The bridge updates only the changed material, UV and texture state in place
         // (IRenderSceneUpdateBackend); geometry buffers and unchanged textures stay on the GPU.
         // Skeletal skinning stays on the GPU. This is CPU material evaluation, not GPU material animation.
-        materialAnimated = (mesh.MaterialTracks != null && mesh.MaterialTracks.Count > 0) || (mesh.PatternClips != null && mesh.PatternClips.Count > 0);
+        materialAnimated = forceSceneUpdate || (mesh.MaterialTracks != null && mesh.MaterialTracks.Count > 0) || (mesh.PatternClips != null && mesh.PatternClips.Count > 0);
         // Rest view with no clip and no first-clip fallback yet: software draws mesh.Parts raw
         // part.Positions (which can be a collapsed rest shape that only shows pixels after the
         // preview applies the first-clip pose). Skin using the bind pose here made the collapsed
@@ -7977,10 +8018,12 @@ public sealed class DqixGpuViewport : IDisposable
             DqixModelPart part = partSources[i];
             BuildPart info = partInfos[i];
             Dqix.Rendering.RenderPart rp = scene.Parts[i];
-            if (part == null || info == null || rp == null || rp.Vertices == null || part.Positions == null) return false;
+            if (part == null || !mesh.Parts.Contains(part) || info == null || rp == null || rp.Vertices == null || part.Positions == null) return false;
             if (part.Positions.Count != rp.Vertices.Length) return false;
             if (!info.Flat) RefreshPartTexture(info, part, resolve, scene.Textures);
             rp.NativeOpacity = Math.Max(0, Math.Min(31, part.NativeAlpha)) / 31f;
+            if (!sceneSkinned)
+                for (int k = 0; k < rp.Vertices.Length; k++) rp.Vertices[k].Position = ToVector3(part.Positions[k]);
             if (part.UV != null && part.UV.Count == rp.Vertices.Length)
             {
                 for (int k = 0; k < rp.Vertices.Length; k++)

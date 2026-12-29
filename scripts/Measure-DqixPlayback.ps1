@@ -226,7 +226,7 @@ try {
             $cpuAtResult = Get-CpuLoadPercent
             $attempts += [pscustomobject]@{ Source = $context.Source; Clips = $clips.Count; MaxDuration = $maxDuration; Parts = $parts; LoadToResultMs = [Math]::Round($loadClock.Elapsed.TotalMilliseconds, 3); CacheHit = [bool]$browser.CurrentResult.CacheHit; CpuAtSelectPercent = $cpuAtSelect; CpuAtResultPercent = $cpuAtResult }
             Write-Host ("  clips={0} parts={1} maxDuration={2:0.###}s" -f $clips.Count, $parts, $maxDuration)
-            if($clips.Count -ge 2 -and $maxDuration -gt 0.1 -and $parts -gt 0){ $chosen = $context; $modelSelectionReadyMs = $loadClock.Elapsed.TotalMilliseconds; $modelLoadCacheHit = [bool]$browser.CurrentResult.CacheHit; break }
+            if(($clips.Count -ge 2 -or ($FirstFrameOnly -and $clips.Count -ge 1)) -and $maxDuration -gt 0.1 -and $parts -gt 0){ $chosen = $context; $modelSelectionReadyMs = $loadClock.Elapsed.TotalMilliseconds; $modelLoadCacheHit = [bool]$browser.CurrentResult.CacheHit; break }
         } catch {
             Write-Host ("  load failed: " + $_.Exception.Message)
             $attempts += [pscustomobject]@{ Source = $context.Source; Error = $_.Exception.Message }
@@ -276,6 +276,9 @@ try {
             ModelLoadToResultMs = [Math]::Round($modelSelectionReadyMs, 3)
             CpuAtModelSelectPercent = $attempts[-1].CpuAtSelectPercent
             CpuAtModelReadyPercent = $attempts[-1].CpuAtResultPercent
+            GpuStatus = $browser.GpuStatus
+            LastGpuPipelineMilliseconds = $browser.LastGpuPipelineMilliseconds
+            LastSoftwareRasterMilliseconds = $browser.LastSoftwareRasterMilliseconds
             FirstFrameBreakdownMs = $firstFrameBreakdown
         }
         $json = $output | ConvertTo-Json -Depth 6

@@ -305,6 +305,13 @@ void main() {
         // Joints actually uploaded for the current scene (0 when the scene has no skeleton).
         public int BoneCount { get { return boneJointCount; } }
 
+        // Hosts that dispatch rendering across worker threads release the current WGL binding
+        // after each frame so the same hidden context can be made current by the next worker.
+        public void ReleaseCurrent()
+        {
+            if (context != null) context.ReleaseCurrent();
+        }
+
         // Context seam: Windows uses the hidden-window WGL context. The Linux design target is an
         // EGL implementation of IGlContext (see docs/workbench/rendering-egl-design-2026-12-29.md);
         // it is not built or executed yet.

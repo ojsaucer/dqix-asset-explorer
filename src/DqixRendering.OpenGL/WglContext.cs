@@ -16,6 +16,7 @@ namespace Dqix.Rendering.OpenGL
     {
         void Create();
         void MakeCurrent();
+        void ReleaseCurrent();
         IntPtr GetProc(string name);
         bool IsCurrent { get; }
     }
@@ -81,6 +82,12 @@ namespace Dqix.Rendering.OpenGL
         {
             if (window == IntPtr.Zero) throw new ObjectDisposedException("WglContext");
             if (!wglMakeCurrent(hdc, context)) throw new InvalidOperationException("wglMakeCurrent failed.");
+        }
+
+        public void ReleaseCurrent()
+        {
+            if (context != IntPtr.Zero && !wglMakeCurrent(IntPtr.Zero, IntPtr.Zero))
+                throw new InvalidOperationException("wglMakeCurrent release failed: " + Marshal.GetLastWin32Error());
         }
 
         public IntPtr GetProc(string name)

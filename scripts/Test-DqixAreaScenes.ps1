@@ -328,6 +328,8 @@ if(!$SkipRealAreas){
         try{$browser.Show();[Windows.Forms.Application]::DoEvents();$browser.LoadArea('S03');$browser.Close()}finally{$browser.Dispose()}
         Pump {@(Get-ChildItem -LiteralPath $options.CacheDirectory -Directory -Filter 'area-*').Count -eq 0}
         Assert 'Closing during asynchronous area load leaves no scene scratch' (@(Get-ChildItem -LiteralPath $options.CacheDirectory -Directory -Filter 'area-*').Count -eq 0)
+        $oldRenderBackend=[Environment]::GetEnvironmentVariable('DQIX_RENDER_BACKEND','Process')
+        [Environment]::SetEnvironmentVariable('DQIX_RENDER_BACKEND','auto','Process')
         $mapHost=[Windows.Forms.Form]::new();$mapHost.Width=1000;$mapHost.Height=700
         $mapPanel=[DqixMapViewPanel]::new($options,[DqixAreaScenes]::MapFolder($mapWorkspace))
         $mapHost.Controls.Add($mapPanel);$mapHost.Show();[Windows.Forms.Application]::DoEvents()
@@ -335,6 +337,14 @@ if(!$SkipRealAreas){
             Assert 'Map panel lists the workspace areas and starts F02' ($mapPanel.HasMap('F02') -and $mapPanel.SelectMap('F02'))
             Pump {$mapPanel.Ready -or $mapPanel.Failed}
             Assert 'Map panel draws F02 with counts in a valid day phase' ($mapPanel.Ready -and !$mapPanel.Failed -and $mapPanel.CurrentMap -ceq 'F02' -and $mapPanel.PartCount -gt 0 -and $mapPanel.TriangleCount -gt 0 -and $mapPanel.SceneLoadCount -eq 1 -and $mapPanel.SelectedTimeOfDay -ge 0 -and $mapPanel.SelectedTimeOfDay -le 3)
+            Assert 'Automatic static map preview selects GPU' ($mapPanel.LastRenderBackendStatus -like 'GPU drew; automatic static map-scene preview*')
+            [Environment]::SetEnvironmentVariable('DQIX_RENDER_BACKEND','software','Process')
+            $renders=$mapPanel.RenderCount;$mapPanel.FitView();Pump {$mapPanel.RenderCount -gt $renders}
+            Assert 'Software environment override draws map with software' ($mapPanel.LastRenderBackendStatus -like 'software drew; env:DQIX_RENDER_BACKEND override*')
+            [Environment]::SetEnvironmentVariable('DQIX_RENDER_BACKEND','opengl','Process')
+            $renders=$mapPanel.RenderCount;$mapPanel.FitView();Pump {$mapPanel.RenderCount -gt $renders}
+            Assert 'OpenGL environment override draws map with GPU' ($mapPanel.LastRenderBackendStatus -like 'GPU drew; env:DQIX_RENDER_BACKEND override*')
+            [Environment]::SetEnvironmentVariable('DQIX_RENDER_BACKEND','auto','Process')
             Assert 'Map panel scene tree holds the BMBL group and its placements' ($mapPanel.ObjectTree.Nodes.Count -ge 1 -and @($mapPanel.ObjectTree.Nodes|Where-Object {$_.Text -ceq 'group F02M0000'}).Count -eq 1 -and @($mapPanel.ObjectTree.Nodes[0].Nodes).Count -gt 0)
             function TreeNodes($nodes){foreach($n in $nodes){$n;TreeNodes $n.Nodes}}
             $nodes=@(TreeNodes $mapPanel.ObjectTree.Nodes)
@@ -420,7 +430,16 @@ if(!$SkipRealAreas){
             Assert 'Map panel switches back to F02 without a differing-copy selector' ($mapPanel.SelectMap('F02'))
             Pump {$mapPanel.CurrentMap -ceq 'F02' -and ($mapPanel.Ready -or $mapPanel.Failed)}
             Assert 'F02 hides the contextual selector and old map choices are cleared' ($mapPanel.Ready -and !$mapPanel.HasTextureVersionSelector -and !$mapPanel.TextureVersionSelectorVisible -and $mapPanel.TextureVersionCount -eq 0 -and (([DqixAreaScenes]::ExportTextureChoices('M09M12')) -eq $null) -and $m09Controls[0].Visible -eq $false)
-        } finally { $mapHost.Close();$mapPanel.Dispose();$mapHost.Dispose() }
+            $viewportField=[DqixMapViewPanel].GetField('gpuViewport',[Reflection.BindingFlags]'Instance,NonPublic')
+            $viewport=$viewportField.GetValue($mapPanel)
+            $viewport.Dispose()
+            $failedField=$viewport.GetType().GetField('failed',[Reflection.BindingFlags]'Instance,NonPublic');$failedField.SetValue($viewport,$true)
+            $triedField=$viewport.GetType().GetField('initTried',[Reflection.BindingFlags]'Instance,NonPublic');$triedField.SetValue($viewport,$true)
+            $reasonField=$viewport.GetType().GetField('failureReason',[Reflection.BindingFlags]'Instance,NonPublic');$reasonField.SetValue($viewport,'forced test failure')
+            [Environment]::SetEnvironmentVariable('DQIX_RENDER_BACKEND','opengl','Process')
+            $renders=$mapPanel.RenderCount;$mapPanel.FitView();Pump {$mapPanel.RenderCount -gt $renders}
+            Assert 'Forced GPU initialization failure falls back to software and records reason' ($mapPanel.LastRenderBackendStatus -like 'software drew; GPU init/draw failed; software fallback: forced test failure*')
+        } finally { $mapHost.Close();$mapPanel.Dispose();$mapHost.Dispose();[Environment]::SetEnvironmentVariable('DQIX_RENDER_BACKEND',$oldRenderBackend,'Process') }
         Pump {@(Get-ChildItem -LiteralPath $options.CacheDirectory -Directory -Filter 'area-*').Count -eq 0}
         Assert 'Closing the map panel releases its resident scene scratch' (@(Get-ChildItem -LiteralPath $options.CacheDirectory -Directory -Filter 'area-*').Count -eq 0)
     }
