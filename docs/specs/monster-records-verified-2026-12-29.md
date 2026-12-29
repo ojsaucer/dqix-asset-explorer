@@ -208,7 +208,7 @@ silently counted as matches. No companion internal ID was missing from the USA t
 
 - DQIX wiki, [Monsters](https://github.com/DQIX/wiki/blob/main/Monsters.md),
   [Battle Resolution](https://github.com/DQIX/wiki/blob/main/Battle-Resolution.md), and
-  [Battle AI](https://github.com/DQIX/wiki/blob/main/Battle-AI.md). Repo is Unlicense; its monster
+  [Battle AI](https://github.com/DQIX/wiki/blob/main/Battle-AI.md). license terms were not separately confirmed for this wiki repository; its monster
   layout text is EU-oriented, so this report only accepts claims independently checked on USA bytes.
 - DQ9Recompiled, [source repository](https://github.com/birabittoh/DQ9Recompiled),
   [MIT license](https://github.com/birabittoh/DQ9Recompiled/blob/main/LICENSE), and
