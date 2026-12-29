@@ -33,6 +33,7 @@ public sealed class AssetItemViewModel : ObservableObject
     public ResourceRecord Record { get; }
     public string Id => Record.Id;
     public string Name => Record.Name;
+    public string DisplayName => string.IsNullOrEmpty(Name) ? Name : char.ToUpper(Name[0], System.Globalization.CultureInfo.InvariantCulture) + Name[1..];
     public string Subtitle => Record.Subtitle;
     public string PlaceholderGlyph => Record.PlaceholderGlyph;
     public bool HasThumbnail => _thumbnail != null;

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -139,18 +140,17 @@ public partial class MainWindow : Window
     {
         _navColumn.Width = new GridLength(_navCollapsed ? 0 : _navWidth);
         _navColumn.MinWidth = _navCollapsed ? 0 : MinNavWidth;
-        _navSplitterColumn.Width = new GridLength(_navCollapsed ? 0 : 5);
+        _navSplitterColumn.Width = new GridLength(_navCollapsed ? 20 : 5);
         NavPanel.IsVisible = !_navCollapsed;
         NavSplitter.IsVisible = !_navCollapsed;
+        NavRestoreButton.IsVisible = _navCollapsed;
 
         _browserColumn.Width = new GridLength(_browserCollapsed ? 0 : _browserWidth);
         _browserColumn.MinWidth = _browserCollapsed ? 0 : MinBrowserWidth;
-        _browserSplitterColumn.Width = new GridLength(_browserCollapsed ? 0 : 5);
+        _browserSplitterColumn.Width = new GridLength(_browserCollapsed ? 20 : 5);
         BrowserPanel.IsVisible = !_browserCollapsed;
         BrowserSplitter.IsVisible = !_browserCollapsed;
-
-        NavToggleButton.Opacity = _navCollapsed ? 0.45 : 1.0;
-        BrowserToggleButton.Opacity = _browserCollapsed ? 0.45 : 1.0;
+        BrowserRestoreButton.IsVisible = _browserCollapsed;
     }
 
     private void PersistLayout()
@@ -439,6 +439,69 @@ public partial class MainWindow : Window
         }
     }
 
+
+    private void OnSortClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control target)
+        {
+            return;
+        }
+
+        var flyout = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        foreach (var option in _vm.SortOptions)
+        {
+            var captured = option;
+            var isCurrent = ReferenceEquals(captured, _vm.SelectedSort);
+            var item = new MenuItem { Header = (isCurrent ? "✓  " : "    ") + captured.Label };
+            item.Click += (_, _) => _vm.SetSortCommand.Execute(captured.Key);
+            flyout.Items.Add(item);
+        }
+
+        flyout.ShowAt(target);
+    }
+
+    private void OnExportClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control target)
+        {
+            return;
+        }
+
+        var flyout = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        flyout.Items.Add(new MenuItem { Header = "Export service not connected yet", IsEnabled = false });
+        var files = new MenuItem { Header = "Open Files tab" };
+        files.Click += (_, _) =>
+        {
+            if (_vm.ShowFilesTabCommand.CanExecute(null))
+            {
+                _vm.ShowFilesTabCommand.Execute(null);
+            }
+        };
+        flyout.Items.Add(files);
+        flyout.ShowAt(target);
+    }
+
+    private void OnGameSelectorClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control target)
+        {
+            return;
+        }
+
+        var flyout = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+        flyout.Items.Add(new MenuItem { Header = "DQIX · USA (prepared workspace)", IsEnabled = false });
+        var settings = new MenuItem { Header = "Workspace settings…" };
+        settings.Click += (_, _) =>
+        {
+            if (_vm.ShowSettingsCommand.CanExecute(null))
+            {
+                _vm.ShowSettingsCommand.Execute(null);
+            }
+        };
+        flyout.Items.Add(settings);
+        flyout.ShowAt(target);
+    }
+
     private void OnSplitterCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
         _draggingNav = false;
@@ -473,7 +536,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (ctrl && e.Key == Key.F)
+        if (ctrl && (e.Key == Key.K || e.Key == Key.F))
         {
             GlobalSearchBox.Focus();
             GlobalSearchBox.SelectAll();

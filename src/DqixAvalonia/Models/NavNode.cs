@@ -9,6 +9,7 @@ public sealed class NavNode : ObservableObject
     public required string Label { get; init; }
     public string Group { get; init; } = "Library";
     public string Glyph { get; init; } = "";
+    public string IconKey { get; init; } = "";
 
     public bool IsSelected
     {

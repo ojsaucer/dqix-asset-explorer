@@ -71,6 +71,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private string _browserEmptyMessage = "";
     private bool _favoritesOnly;
     private SortOption _selectedSort = AllSortOptions[0];
+    private bool _showStageGrid = true;
     private IReadOnlyList<NavGroup> _navGroups = Array.Empty<NavGroup>();
     private IReadOnlyList<AssetItemViewModel> _browserItems = Array.Empty<AssetItemViewModel>();
     private IReadOnlyList<AssetItemViewModel> _selectedAssets = Array.Empty<AssetItemViewModel>();
@@ -153,6 +154,12 @@ public sealed class MainWindowViewModel : ObservableObject
         ClearFavoritesCommand = new RelayCommand(ClearFavorites);
         ClearRecentCommand = new RelayCommand(ClearRecent);
         RetryLoadCommand = new RelayCommand(() => _ = RetryLoadAsync());
+        ShowSettingsCommand = new RelayCommand(() => _ = ShowSettingsAsync(pushHistory: true));
+        ShowFilesTabCommand = new RelayCommand(ShowFilesTab);
+        SetSortCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is string key) SetSortByKey(key);
+        });
 
         HasWorkspace = _location.IsAvailable;
         WorkspaceName = _location.IsAvailable ? Path.GetFileName(_location.Root!.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) : "No workspace";
@@ -182,6 +189,9 @@ public sealed class MainWindowViewModel : ObservableObject
     public RelayCommand ClearFavoritesCommand { get; }
     public RelayCommand ClearRecentCommand { get; }
     public RelayCommand RetryLoadCommand { get; }
+    public RelayCommand ShowSettingsCommand { get; }
+    public RelayCommand ShowFilesTabCommand { get; }
+    public RelayCommand SetSortCommand { get; }
 
     // ----- Top bar / navigation -----
     public IReadOnlyList<NavGroup> NavGroups
@@ -287,7 +297,21 @@ public sealed class MainWindowViewModel : ObservableObject
     public string Title
     {
         get => _title;
-        private set => SetProperty(ref _title, value);
+        private set
+        {
+            if (SetProperty(ref _title, value)) OnPropertyChanged(nameof(BrowserSearchHint));
+        }
+    }
+
+    public string BrowserSearchHint
+    {
+        get
+        {
+            if (IsSettingsView) return "Search";
+            if (_isSearchView) return "Search results";
+            var title = string.IsNullOrWhiteSpace(Title) ? "assets" : Title;
+            return "Search " + title.ToLowerInvariant();
+        }
     }
 
     public string Subtitle
@@ -324,6 +348,12 @@ public sealed class MainWindowViewModel : ObservableObject
     }
 
     public IReadOnlyList<SortOption> SortOptions => AllSortOptions;
+
+    public bool ShowStageGrid
+    {
+        get => _showStageGrid;
+        set => SetProperty(ref _showStageGrid, value);
+    }
 
     public SortOption SelectedSort
     {
@@ -436,6 +466,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 OnPropertyChanged(nameof(HasSelectedAsset));
                 OnPropertyChanged(nameof(IsWorkspaceDetailVisible));
                 OnPropertyChanged(nameof(FavoriteGlyph));
+                OnPropertyChanged(nameof(ShowViewportAnimationBar));
                 RaiseWorkspaceVisibility();
             }
         }
@@ -469,6 +500,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 OnPropertyChanged(nameof(IsPreviewReady));
                 OnPropertyChanged(nameof(IsPreviewUnavailable));
                 OnPropertyChanged(nameof(IsPreviewFailed));
+                OnPropertyChanged(nameof(ShowViewportAnimationBar));
             }
         }
     }
@@ -477,6 +509,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public bool IsPreviewReady => PreviewState == PreviewLoadState.Ready && _previewBitmap is not null;
     public bool IsPreviewUnavailable => PreviewState is PreviewLoadState.Unavailable or PreviewLoadState.None or PreviewLoadState.Failed;
     public bool IsPreviewFailed => PreviewState == PreviewLoadState.Failed;
+    public bool ShowViewportAnimationBar => IsPreviewReady && SelectedAsset?.Record.Type == ResourceType.Monster;
 
     public Bitmap? PreviewBitmap
     {
@@ -486,6 +519,7 @@ public sealed class MainWindowViewModel : ObservableObject
             if (SetProperty(ref _previewBitmap, value))
             {
                 OnPropertyChanged(nameof(IsPreviewReady));
+                OnPropertyChanged(nameof(ShowViewportAnimationBar));
             }
         }
     }
@@ -684,13 +718,13 @@ public sealed class MainWindowViewModel : ObservableObject
             Title = "Library",
             Items = new List<NavNode>
             {
-                Node("monsters", "Monsters", "Library"),
-                Node("characters", "Characters", "Library"),
-                Node("equipment", "Equipment", "Library"),
-                Node("items", "Items", "Library"),
-                Node("maps", "Maps", "Library"),
-                Node("skills", "Skills", "Library"),
-                Node("effects", "Effects", "Library")
+                Node("monsters", "Monsters", "Library", "IconPaw"),
+                Node("characters", "Characters", "Library", "IconCharacter"),
+                Node("equipment", "Equipment", "Library", "IconShield"),
+                Node("items", "Items", "Library", "IconBag"),
+                Node("maps", "Maps", "Library", "IconMap"),
+                Node("skills", "Skills", "Library", "IconBolt"),
+                Node("effects", "Effects", "Library", "IconSparkle")
             }
         };
         var resources = new NavGroup
@@ -698,17 +732,17 @@ public sealed class MainWindowViewModel : ObservableObject
             Title = "Resources",
             Items = new List<NavNode>
             {
-                Node("models", "Models", "Resources"),
-                Node("animations", "Animations", "Resources"),
-                Node("textures", "Textures", "Resources"),
-                Node("sprites", "Sprites", "Resources"),
-                Node("audio", "Audio", "Resources"),
-                Node("movies", "Movies", "Resources"),
-                Node("fonts", "Fonts", "Resources"),
-                Node("text", "Text", "Resources"),
-                Node("scripts", "Scripts", "Resources"),
-                Node("datatables", "Data tables", "Resources"),
-                Node("all", "All files", "Resources")
+                Node("models", "Models", "Resources", "IconCube"),
+                Node("animations", "Animations", "Resources", "IconPlayCircle"),
+                Node("textures", "Textures", "Resources", "IconTexture"),
+                Node("sprites", "Sprites", "Resources", "IconLayers"),
+                Node("audio", "Audio", "Resources", "IconVolume"),
+                Node("movies", "Movies", "Resources", "IconMovie"),
+                Node("fonts", "Fonts", "Resources", "IconFont"),
+                Node("text", "Text", "Resources", "IconText"),
+                Node("scripts", "Scripts", "Resources", "IconCode"),
+                Node("datatables", "Data tables", "Resources", "IconTable"),
+                Node("all", "All files", "Resources", "IconFolder")
             }
         };
         var workspace = new NavGroup
@@ -716,9 +750,9 @@ public sealed class MainWindowViewModel : ObservableObject
             Title = "Workspace",
             Items = new List<NavNode>
             {
-                Node("favorites", "Favorites", "Workspace"),
-                Node("recent", "Recent", "Workspace"),
-                Node("settings", "Settings", "Workspace")
+                Node("favorites", "Favorites", "Workspace", "IconStar"),
+                Node("recent", "Recent", "Workspace", "IconClock"),
+                Node("settings", "Settings", "Workspace", "IconSettings")
             }
         };
 
@@ -729,10 +763,8 @@ public sealed class MainWindowViewModel : ObservableObject
         NavGroups = new List<NavGroup> { library, resources, workspace };
     }
 
-    private static NavNode Node(string id, string label, string group)
-    {
-        return new NavNode { Id = id, Label = label, Group = group };
-    }
+    private static NavNode Node(string id, string label, string group, string iconKey)
+        => new() { Id = id, Label = label, Group = group, IconKey = iconKey };
 
     private void UpdateNavCounts()
     {
@@ -799,6 +831,18 @@ public sealed class MainWindowViewModel : ObservableObject
             sortKey: SelectedSort.Key,
             pushHistory: true,
             initial: false);
+    }
+
+    private void ShowFilesTab()
+    {
+        var tab = Tabs.FirstOrDefault(t => t.Kind == TabKind.Files) ?? Tabs.FirstOrDefault(t => t.Kind == TabKind.Preview);
+        if (tab is not null) SelectTab(tab);
+    }
+
+    private void SetSortByKey(string key)
+    {
+        var sort = AllSortOptions.FirstOrDefault(o => string.Equals(o.Key, key, StringComparison.OrdinalIgnoreCase));
+        if (sort is not null) SelectedSort = sort;
     }
 
     private async Task ShowSettingsAsync(bool pushHistory)

@@ -12,98 +12,75 @@
         Background="{StaticResource BgNavy}"
         Foreground="{StaticResource TextPrimary}"
         WindowStartupLocation="CenterScreen">
-  <Grid RowDefinitions="56,*">
-    <!-- Top bar -->
-    <Border Grid.Row="0" Background="{StaticResource BgPanel}" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,0,0,1">
-      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" VerticalAlignment="Stretch" Margin="10,0,14,0">
-        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="2">
-          <Button x:Name="NavToggleButton" Classes="icon" Click="OnToggleNavClick" ToolTip.Tip="Toggle navigation panel (Ctrl+Shift+B)">
-            <Path Data="{StaticResource IconPanelLeft}" Fill="{StaticResource TextSecondary}" Width="17" Height="17" Stretch="Uniform" />
-          </Button>
-          <Button x:Name="BrowserToggleButton" Classes="icon" Click="OnToggleBrowserClick" ToolTip.Tip="Toggle asset browser panel (Ctrl+B)">
-            <Path Data="{StaticResource IconPanelRight}" Fill="{StaticResource TextSecondary}" Width="17" Height="17" Stretch="Uniform" />
-          </Button>
+  <Grid RowDefinitions="54,*">
+    <!-- Single full-width top bar -->
+    <Border Grid.Row="0" Background="#0D151E" BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Stretch" Margin="15,0,12,0">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="9">
+          <Path Data="{StaticResource IconWing}" Fill="{StaticResource Accent}" Width="25" Height="25" Stretch="Uniform" VerticalAlignment="Center" />
+          <TextBlock Text="DQIX Asset Explorer" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" LetterSpacing="0.2" />
         </StackPanel>
 
-        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,22,0" Spacing="9">
-          <Path Data="M6,0 L12,6 L6,12 L0,6 Z" Fill="{StaticResource Accent}" Width="10" Height="10" Stretch="Uniform" VerticalAlignment="Center" />
-          <TextBlock Text="DQIX" FontSize="14" FontWeight="Bold" LetterSpacing="1.3" VerticalAlignment="Center" />
-          <TextBlock Text="Asset Explorer" FontSize="12.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
-        </StackPanel>
-
-        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="2" Margin="0,0,16,0">
-          <Button Classes="icon" Command="{Binding BackCommand}" ToolTip.Tip="Back (Alt+Left)" IsEnabled="{Binding BackEnabled}">
-            <Path Data="{StaticResource IconBack}" Fill="{StaticResource TextSecondary}" Width="16" Height="16" Stretch="Uniform" />
-          </Button>
-          <Button Classes="icon" Command="{Binding ForwardCommand}" ToolTip.Tip="Forward (Alt+Right)" IsEnabled="{Binding ForwardEnabled}">
-            <Path Data="{StaticResource IconForward}" Fill="{StaticResource TextSecondary}" Width="16" Height="16" Stretch="Uniform" />
-          </Button>
-        </StackPanel>
-
-        <Grid Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="640" Margin="0,0,20,0">
+        <Grid Grid.Column="1" MaxWidth="640" HorizontalAlignment="Stretch" VerticalAlignment="Center" Margin="26,0,26,0">
           <TextBox x:Name="GlobalSearchBox"
                    Classes="search"
                    Text="{Binding GlobalSearchText, Mode=TwoWay}"
-                   Watermark="Search assets by name, filename, or resource ID…"
-                   Padding="34,7,86,7"
+                   Watermark="Search all assets"
+                   Padding="36,8,66,8"
                    VerticalAlignment="Center" />
           <Path Data="{StaticResource IconSearch}" Fill="{StaticResource TextMuted}" Width="15" Height="15" Stretch="Uniform"
-                HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0" IsHitTestVisible="False" />
-          <TextBlock Text="Ctrl F" FontSize="10" Foreground="{StaticResource TextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center"
-                     Margin="0,0,11,0" IsHitTestVisible="False" Opacity="0.75" />
+                HorizontalAlignment="Left" VerticalAlignment="Center" Margin="13,0,0,0" IsHitTestVisible="False" />
+          <Border Classes="keyHint" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" IsHitTestVisible="False">
+            <TextBlock Text="Ctrl K" FontSize="9.5" Foreground="{StaticResource TextMuted}" />
+          </Border>
         </Grid>
 
-        <Border Grid.Column="4" Classes="pill" VerticalAlignment="Center" Padding="10,5" ToolTip.Tip="{Binding FooterTitle}">
-          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <Ellipse Width="7" Height="7" Classes="workspace-dot" Classes.error="{Binding !HasWorkspace}" Fill="{StaticResource Accent}" VerticalAlignment="Center" />
-            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <TextBlock Text="{Binding WorkspaceName}" FontSize="12" FontWeight="Medium" VerticalAlignment="Center" />
-              <TextBlock Text="{Binding WorkspaceChipDetail}" FontSize="10.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="3">
+          <Button Classes="topbarSelector" Click="OnGameSelectorClick" ToolTip.Tip="Game selector">
+            <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+              <Path Data="{StaticResource IconFolder}" Fill="{StaticResource TextSecondary}" Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" />
+              <TextBlock Text="DQIX · USA" FontSize="12.5" FontWeight="Medium" VerticalAlignment="Center" />
+              <Path Data="{StaticResource IconChevronDown}" Fill="{StaticResource TextMuted}" Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" />
             </StackPanel>
-          </StackPanel>
-        </Border>
+          </Button>
+          <Button Classes="icon" Command="{Binding ShowSettingsCommand}" ToolTip.Tip="Settings">
+            <Path Data="{StaticResource IconSettings}" Fill="{StaticResource TextSecondary}" Width="17" Height="17" Stretch="Uniform" />
+          </Button>
+        </StackPanel>
       </Grid>
     </Border>
 
-    <!-- Three-panel shell -->
+    <!-- Three columns: library rail, asset list, workspace -->
     <Grid Grid.Row="1" x:Name="ContentGrid">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="220" MinWidth="160" />
         <ColumnDefinition Width="5" />
         <ColumnDefinition Width="300" MinWidth="220" />
         <ColumnDefinition Width="5" />
-        <ColumnDefinition Width="*" MinWidth="240" />
+        <ColumnDefinition Width="*" MinWidth="260" />
       </Grid.ColumnDefinitions>
 
-      <!-- Navigation -->
-      <Border Grid.Column="0" x:Name="NavPanel" Background="{StaticResource BgPanel}" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,0,1,0">
-        <Grid RowDefinitions="Auto,*,Auto">
-          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="16,14,8,4">
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Text="Navigation" FontSize="13" FontWeight="SemiBold" />
-              <TextBlock Text="Browse by category" FontSize="10.5" Foreground="{StaticResource TextMuted}" Margin="0,2,0,0" />
-            </StackPanel>
-            <Button Grid.Column="1" Classes="icon" Click="OnToggleNavClick" ToolTip.Tip="Collapse navigation panel (Ctrl+Shift+B)">
-              <Path Data="{StaticResource IconChevronLeft}" Fill="{StaticResource TextMuted}" Width="16" Height="16" Stretch="Uniform" />
-            </Button>
-          </Grid>
-
-          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <ItemsControl ItemsSource="{Binding NavGroups}" Margin="0,0,0,10">
+      <!-- Library rail -->
+      <Border Grid.Column="0" x:Name="NavPanel" Background="#0D151E" BorderBrush="{StaticResource Border}" BorderThickness="0,0,1,0">
+        <Grid>
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding NavGroups}" Margin="7,8,7,12">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <StackPanel>
-                    <TextBlock Text="{Binding Title}" Classes="sectionHeader" Margin="16,12,16,4" />
+                    <TextBlock Text="{Binding Title}" Classes="sectionHeader" Margin="9,10,9,5" />
                     <ItemsControl ItemsSource="{Binding Items}">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                          <Button Classes="nav" Classes.selected="{Binding IsSelected}"
+                          <Button Classes="rail" Classes.selected="{Binding IsSelected}"
                                   Command="{Binding #Root.DataContext.SelectNavCommand}"
                                   CommandParameter="{Binding Id}"
                                   ToolTip.Tip="{Binding Label}">
-                            <Grid ColumnDefinitions="*,Auto">
-                              <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="12.5" VerticalAlignment="Center" Classes="ellipsis" />
-                              <TextBlock Grid.Column="1" Text="{Binding CountText}" FontSize="10.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                            <Grid ColumnDefinitions="Auto,*">
+                              <Path Grid.Column="0"
+                                    Data="{Binding IconKey, Converter={x:Static controls:IconKeyConverter.Instance}}"
+                                    Fill="{StaticResource TextSecondary}" Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center" />
+                              <TextBlock Grid.Column="1" Text="{Binding Label}" FontSize="12.5" Margin="10,0,0,0" VerticalAlignment="Center" Classes="ellipsis" />
                             </Grid>
                           </Button>
                         </DataTemplate>
@@ -114,109 +91,88 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </ScrollViewer>
-
-          <Border Grid.Row="2" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,1,0,0" Padding="14,10,12,12">
-            <Grid ColumnDefinitions="Auto,*">
-              <Ellipse Width="6" Height="6" Fill="{StaticResource Accent}" VerticalAlignment="Top" Margin="0,5,8,0" />
-              <StackPanel Grid.Column="1">
-                <TextBlock Text="{Binding FooterTitle}" FontSize="11.5" FontWeight="Medium" Classes="ellipsis" />
-                <TextBlock Text="{Binding FooterDetail}" FontSize="10.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" LineHeight="15" Margin="0,2,0,0" />
-              </StackPanel>
-            </Grid>
-          </Border>
+          <Button Classes="iconSmall" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,9,6,0"
+                  Click="OnToggleNavClick" ToolTip.Tip="Collapse library rail (Ctrl+Shift+B)">
+            <Path Data="{StaticResource IconChevronLeft}" Fill="{StaticResource TextMuted}" Width="15" Height="15" Stretch="Uniform" />
+          </Button>
         </Grid>
       </Border>
 
-      <Border Grid.Column="1" x:Name="NavSplitter" Classes="splitter" Background="Transparent" Cursor="SizeWestEast" PointerPressed="OnNavSplitterPointerPressed" PointerMoved="OnNavSplitterPointerMoved" PointerReleased="OnNavSplitterPointerReleased" PointerCaptureLost="OnSplitterCaptureLost" />
+      <Grid Grid.Column="1">
+        <Border x:Name="NavSplitter" Classes="splitter" Background="Transparent" Cursor="SizeWestEast"
+                PointerPressed="OnNavSplitterPointerPressed" PointerMoved="OnNavSplitterPointerMoved"
+                PointerReleased="OnNavSplitterPointerReleased" PointerCaptureLost="OnSplitterCaptureLost" />
+        <Button x:Name="NavRestoreButton" Classes="restoreStrip" IsVisible="False" Click="OnToggleNavClick"
+                ToolTip.Tip="Show library rail (Ctrl+Shift+B)">
+          <Path Data="{StaticResource IconChevronRight}" Fill="{StaticResource TextMuted}" Width="15" Height="15" Stretch="Uniform" />
+        </Button>
+      </Grid>
 
-      <!-- Asset browser -->
-      <Border Grid.Column="2" x:Name="BrowserPanel" Background="{StaticResource BgPanelAlt}" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,0,1,0">
+      <!-- Asset list column -->
+      <Border Grid.Column="2" x:Name="BrowserPanel" Background="#101923" BorderBrush="{StaticResource Border}" BorderThickness="0,0,1,0">
         <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
-          <StackPanel Grid.Row="0" Margin="14,14,12,8">
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="17" FontWeight="SemiBold" Classes="ellipsis" />
-              <TextBlock Grid.Column="1" Text="{Binding CountLabel}" FontSize="11" Foreground="{StaticResource TextMuted}" VerticalAlignment="Bottom" Margin="8,0,0,2" />
-            </Grid>
-            <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" LineHeight="16" Margin="0,4,0,0" />
-          </StackPanel>
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="15,13,9,8">
+            <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="Bold" Classes="ellipsis" VerticalAlignment="Center"
+                       ToolTip.Tip="{Binding CountLabel}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="1" VerticalAlignment="Center" IsVisible="{Binding ShowBrowserControls}">
+              <ToggleButton Classes="iconToggle" IsChecked="{Binding FavoritesOnly, Mode=TwoWay}" ToolTip.Tip="Show favorites only">
+                <Path Data="{StaticResource IconFilter}" Fill="{StaticResource TextSecondary}" Width="15" Height="15" Stretch="Uniform" />
+              </ToggleButton>
+              <Button Classes="iconSmall" Click="OnSortClick" ToolTip.Tip="Sort resources">
+                <Path Data="{StaticResource IconSort}" Fill="{StaticResource TextSecondary}" Width="16" Height="16" Stretch="Uniform" />
+              </Button>
+              <Button Classes="iconSmall" Click="OnToggleBrowserClick" ToolTip.Tip="Collapse asset list (Ctrl+B)">
+                <Path Data="{StaticResource IconChevronLeft}" Fill="{StaticResource TextMuted}" Width="15" Height="15" Stretch="Uniform" />
+              </Button>
+            </StackPanel>
+          </Grid>
 
-          <StackPanel Grid.Row="1" Margin="14,2,14,8" Spacing="7" IsVisible="{Binding ShowBrowserControls}">
-            <Grid>
-              <TextBox Classes="filter" Text="{Binding BrowserFilterText, Mode=TwoWay}" Watermark="Filter this category…" Padding="28,6,8,6" />
-              <Path Data="{StaticResource IconSearch}" Fill="{StaticResource TextMuted}" Width="13" Height="13" Stretch="Uniform"
-                    HorizontalAlignment="Left" VerticalAlignment="Center" Margin="9,0,0,0" IsHitTestVisible="False" />
-            </Grid>
-            <Grid ColumnDefinitions="*,Auto">
-              <ComboBox Grid.Column="0" Classes="compact" ItemsSource="{Binding SortOptions}" SelectedItem="{Binding SelectedSort, Mode=TwoWay}"
-                        ToolTip.Tip="Sort resources">
-                <ComboBox.ItemTemplate>
-                  <DataTemplate>
-                    <TextBlock Text="{Binding Label}" FontSize="11.5" />
-                  </DataTemplate>
-                </ComboBox.ItemTemplate>
-              </ComboBox>
-              <ToggleButton Grid.Column="1" Classes="chip" Content="Favorites" IsChecked="{Binding FavoritesOnly, Mode=TwoWay}"
-                            Margin="7,0,0,0" ToolTip.Tip="Show favorites only" />
-            </Grid>
-          </StackPanel>
+          <Grid Grid.Row="1" Margin="14,0,14,8" IsVisible="{Binding ShowBrowserControls}">
+            <TextBox Classes="filter" Text="{Binding BrowserFilterText, Mode=TwoWay}" Watermark="{Binding BrowserSearchHint}" Padding="30,7,10,7" />
+            <Path Data="{StaticResource IconSearch}" Fill="{StaticResource TextMuted}" Width="13" Height="13" Stretch="Uniform"
+                  HorizontalAlignment="Left" VerticalAlignment="Center" Margin="11,0,0,0" IsHitTestVisible="False" />
+          </Grid>
 
           <ProgressBar Grid.Row="2" IsIndeterminate="True" Height="2" MinHeight="2" Margin="14,0,14,4"
                        Foreground="{StaticResource Accent}" Background="Transparent" IsVisible="{Binding IsBrowserBusy}" />
 
           <Grid Grid.Row="3">
-            <ListBox x:Name="AssetList"
-                     Classes="assetList"
-                     ItemsSource="{Binding BrowserItems}"
-                     SelectionMode="Multiple"
-                     SelectionChanged="OnAssetSelectionChanged"
+            <ListBox x:Name="AssetList" Classes="assetList" ItemsSource="{Binding BrowserItems}"
+                     SelectionMode="Multiple" SelectionChanged="OnAssetSelectionChanged"
                      IsVisible="{Binding ShowBrowserControls}"
-                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                     ScrollViewer.VerticalScrollBarVisibility="Auto">
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto">
               <ListBox.ItemTemplate>
                 <DataTemplate>
-                  <Grid ColumnDefinitions="48,*,Auto" Margin="8,5,8,5">
-                    <Border Grid.Column="0" Classes="thumbFrame" Width="48" Height="48" VerticalAlignment="Center">
+                  <Grid ColumnDefinitions="46,*" Margin="8,5,8,5" ToolTip.Tip="{Binding Subtitle}">
+                    <Border Grid.Column="0" Classes="thumbFrame" Width="46" Height="46" VerticalAlignment="Center" Background="#0C141C">
                       <Grid>
-                        <controls:Checkerboard />
                         <TextBlock Text="{Binding PlaceholderGlyph}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowPlaceholder}" />
-                        <Image Source="{Binding Thumbnail}"
-                               controls:ThumbnailLoader.Asset="{Binding}"
-                               Stretch="Uniform"
-                               Margin="4"
-                               RenderOptions.BitmapInterpolationMode="None"
-                               IsVisible="{Binding HasThumbnail}" />
+                        <Image Source="{Binding Thumbnail}" controls:ThumbnailLoader.Asset="{Binding}"
+                               Stretch="Uniform" Margin="2" RenderOptions.BitmapInterpolationMode="None" IsVisible="{Binding HasThumbnail}" />
                       </Grid>
                     </Border>
-                    <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center">
-                      <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="Medium" Classes="ellipsis" />
-                      <TextBlock Text="{Binding Subtitle}" FontSize="10.5" Foreground="{StaticResource TextMuted}" Classes="ellipsis" Margin="0,2,0,0" />
-                    </StackPanel>
-                    <TextBlock Grid.Column="2" Text="★" FontSize="11" Foreground="{StaticResource Accent}" VerticalAlignment="Center"
-                               IsVisible="{Binding IsFavorite}" Margin="0,0,3,0" />
+                    <TextBlock Grid.Column="1" Text="{Binding DisplayName}" FontSize="13" FontWeight="Medium" VerticalAlignment="Center"
+                               Margin="11,0,4,0" Classes="ellipsis" />
                   </Grid>
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
 
-            <!-- Browser loading state -->
             <StackPanel IsVisible="{Binding IsLoading}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="220">
               <ProgressBar IsIndeterminate="True" Width="120" Height="3" Foreground="{StaticResource Accent}" />
               <TextBlock Text="Indexing catalogs…" FontSize="12" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center" />
             </StackPanel>
 
-            <!-- Browser error state -->
             <TextBlock IsVisible="{Binding HasLoadError}" Text="Workspace unavailable" FontSize="12" Foreground="{StaticResource TextMuted}"
                        HorizontalAlignment="Center" VerticalAlignment="Center" />
 
-            <!-- Browser settings placeholder -->
             <StackPanel IsVisible="{Binding IsSettingsView}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="7" Margin="24" MaxWidth="220">
               <TextBlock Text="Settings" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center" />
               <TextBlock Text="Preferences are open in the workspace panel." FontSize="11.5" Foreground="{StaticResource TextMuted}"
                          TextWrapping="Wrap" TextAlignment="Center" />
             </StackPanel>
 
-            <!-- Browser empty state -->
             <StackPanel IsVisible="{Binding IsBrowserEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Margin="26" MaxWidth="240">
               <Path Data="{StaticResource IconFolder}" Fill="{StaticResource TextMuted}" Width="24" Height="24" Stretch="Uniform" Opacity="0.7" HorizontalAlignment="Center" />
               <TextBlock Text="No resources" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" />
@@ -236,12 +192,19 @@
         </Grid>
       </Border>
 
-      <Border Grid.Column="3" x:Name="BrowserSplitter" Classes="splitter" Background="Transparent" Cursor="SizeWestEast" PointerPressed="OnBrowserSplitterPointerPressed" PointerMoved="OnBrowserSplitterPointerMoved" PointerReleased="OnBrowserSplitterPointerReleased" PointerCaptureLost="OnSplitterCaptureLost" />
+      <Grid Grid.Column="3">
+        <Border x:Name="BrowserSplitter" Classes="splitter" Background="Transparent" Cursor="SizeWestEast"
+                PointerPressed="OnBrowserSplitterPointerPressed" PointerMoved="OnBrowserSplitterPointerMoved"
+                PointerReleased="OnBrowserSplitterPointerReleased" PointerCaptureLost="OnSplitterCaptureLost" />
+        <Button x:Name="BrowserRestoreButton" Classes="restoreStrip" IsVisible="False" Click="OnToggleBrowserClick"
+                ToolTip.Tip="Show asset list (Ctrl+B)">
+          <Path Data="{StaticResource IconChevronRight}" Fill="{StaticResource TextMuted}" Width="15" Height="15" Stretch="Uniform" />
+        </Button>
+      </Grid>
 
-      <!-- Workspace -->
+      <!-- Main workspace -->
       <Border Grid.Column="4" x:Name="WorkspacePanel" Background="{StaticResource BgNavy}">
         <Grid>
-          <!-- Workspace loading state -->
           <Border IsVisible="{Binding IsLoading}" Background="{StaticResource BgNavy}">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MaxWidth="460">
               <ProgressBar IsIndeterminate="True" Width="220" Height="4" Foreground="{StaticResource Accent}" />
@@ -250,7 +213,6 @@
             </StackPanel>
           </Border>
 
-          <!-- Workspace failure state -->
           <Border IsVisible="{Binding HasLoadError}" Background="{StaticResource BgNavy}">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="520" Margin="32">
               <Border Width="46" Height="46" CornerRadius="23" Background="{StaticResource BgRaised}" BorderBrush="{StaticResource Border}" BorderThickness="1" HorizontalAlignment="Center">
@@ -264,7 +226,6 @@
             </StackPanel>
           </Border>
 
-          <!-- Workspace empty category state -->
           <StackPanel IsVisible="{Binding ShowEmptyWorkspace}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="480" Margin="32">
             <Border Width="54" Height="54" CornerRadius="12" Background="{StaticResource BgPanelAlt}" BorderBrush="{StaticResource BorderSoft}" BorderThickness="1" HorizontalAlignment="Center">
               <Path Data="{StaticResource IconFolder}" Fill="{StaticResource TextMuted}" Width="24" Height="24" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.8" />
@@ -273,13 +234,12 @@
             <TextBlock Text="{Binding BrowserEmptyMessage}" FontSize="12.5" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" TextAlignment="Center" LineHeight="18" />
           </StackPanel>
 
-          <!-- Settings view -->
           <Grid IsVisible="{Binding ShowSettingsView}" RowDefinitions="Auto,*">
-            <StackPanel Grid.Row="0" Margin="24,20,24,10">
+            <StackPanel Grid.Row="0" Margin="26,20,24,10">
               <TextBlock Text="Settings" FontSize="22" FontWeight="SemiBold" />
               <TextBlock Text="Workspace status and preferences. Preferences save automatically." FontSize="12.5" Foreground="{StaticResource TextSecondary}" Margin="0,4,0,0" />
             </StackPanel>
-            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="24,4,24,24">
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="26,4,24,24">
               <StackPanel MaxWidth="780" HorizontalAlignment="Left">
                 <Border Classes="card" Padding="2,2">
                   <ItemsControl ItemsSource="{Binding SettingsRows}">
@@ -305,70 +265,156 @@
 
           <!-- Detail view -->
           <Grid IsVisible="{Binding ShowDetailView}" RowDefinitions="Auto,Auto,*">
-            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="24,18,20,8">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="26,18,24,8">
               <StackPanel Grid.Column="0">
-                <TextBlock Text="{Binding SelectedAsset.Name}" FontSize="22" FontWeight="SemiBold" Classes="ellipsis" />
-                <StackPanel Orientation="Horizontal" Spacing="7" Margin="0,8,0,0">
-                  <Border Classes="pill">
-                    <TextBlock Text="{Binding SelectedAsset.Record.TypeLabel}" FontSize="10.5" Foreground="{StaticResource TextSecondary}" />
-                  </Border>
-                  <Border Classes="pill">
-                    <TextBlock Text="{Binding SelectedAsset.Subtitle}" FontSize="10.5" Foreground="{StaticResource TextMuted}" Classes="ellipsis" MaxWidth="560" />
-                  </Border>
+                <StackPanel Orientation="Horizontal" Spacing="2">
+                  <TextBlock Text="{Binding SelectedAsset.DisplayName}" FontSize="26" FontWeight="SemiBold" Classes="ellipsis" VerticalAlignment="Center" MaxWidth="520" />
+                  <Button Classes="iconSmall" Command="{Binding ToggleFavoriteCommand}" ToolTip.Tip="Toggle favorite (Ctrl+D)" VerticalAlignment="Center" Margin="2,0,0,0">
+                    <TextBlock Text="{Binding FavoriteGlyph}" FontSize="19" Foreground="{StaticResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Button>
                 </StackPanel>
+                <TextBlock Text="{Binding SelectedAsset.Subtitle}" FontSize="11.5" Foreground="{StaticResource TextMuted}" Margin="1,2,0,0" Classes="ellipsis" />
               </StackPanel>
-              <Button Grid.Column="1" Classes="icon" Width="36" Height="36" Command="{Binding ToggleFavoriteCommand}" ToolTip.Tip="Toggle favorite (Ctrl+D)">
-                <TextBlock Text="{Binding FavoriteGlyph}" FontSize="18" Foreground="{StaticResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-              </Button>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Top" Margin="0,2,0,0">
+                <Button Classes="iconSmall" Command="{Binding BackCommand}" IsEnabled="{Binding BackEnabled}" ToolTip.Tip="Back (Alt+Left)">
+                  <Path Data="{StaticResource IconBack}" Fill="{StaticResource TextSecondary}" Width="15" Height="15" Stretch="Uniform" />
+                </Button>
+                <Button Classes="iconSmall" Command="{Binding ForwardCommand}" IsEnabled="{Binding ForwardEnabled}" ToolTip.Tip="Forward (Alt+Right)">
+                  <Path Data="{StaticResource IconForward}" Fill="{StaticResource TextSecondary}" Width="15" Height="15" Stretch="Uniform" />
+                </Button>
+                <Button Classes="export" Click="OnExportClick" ToolTip.Tip="Export" Margin="6,0,0,0">
+                  <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <Path Data="{StaticResource IconDownload}" Fill="#07120E" Width="15" Height="15" Stretch="Uniform" VerticalAlignment="Center" />
+                    <TextBlock Text="Export" FontSize="12.5" FontWeight="SemiBold" Foreground="#07120E" VerticalAlignment="Center" />
+                    <Path Data="{StaticResource IconChevronDown}" Fill="#07120E" Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" Opacity="0.85" />
+                  </StackPanel>
+                </Button>
+              </StackPanel>
             </Grid>
 
-            <Border Grid.Row="1" BorderBrush="{StaticResource BorderSoft}" BorderThickness="0,1,0,1" Margin="24,4,24,0">
+            <Border Grid.Row="1" BorderBrush="{StaticResource Border}" BorderThickness="0,1,0,1" Margin="26,4,24,0">
               <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-              <ItemsControl ItemsSource="{Binding Tabs}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <StackPanel Orientation="Horizontal" />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <Button Classes="tab" Classes.active="{Binding IsActive}" Content="{Binding Label}"
-                            Command="{Binding #Root.DataContext.SelectTabCommand}" CommandParameter="{Binding}" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+                <ItemsControl ItemsSource="{Binding Tabs}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Button Classes="tab" Classes.active="{Binding IsActive}" Content="{Binding Label}"
+                              Command="{Binding #Root.DataContext.SelectTabCommand}" CommandParameter="{Binding}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
               </ScrollViewer>
             </Border>
 
-            <Grid Grid.Row="2" Margin="24,16,24,20">
-              <!-- Preview tab -->
-              <Border Classes="card" Background="{StaticResource BgStage}" ClipToBounds="True" IsVisible="{Binding IsPreviewTab}">
-                <Grid>
-                  <controls:Checkerboard />
-                  <Image Source="{Binding PreviewBitmap}"
-                         Stretch="Uniform"
-                         Margin="38"
-                         RenderOptions.BitmapInterpolationMode="None"
-                         IsVisible="{Binding IsPreviewReady}" />
-                  <Border Classes="pill" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14" Background="#D90F1720">
-                    <TextBlock Text="{Binding PreviewBadge}" FontSize="10" FontWeight="SemiBold" LetterSpacing="0.7" Foreground="{StaticResource TextSecondary}" />
-                  </Border>
-                  <Border HorizontalAlignment="Stretch" VerticalAlignment="Bottom" Background="#C70B1118" Padding="14,9" IsVisible="{Binding HasPreviewNote}">
-                    <TextBlock Text="{Binding PreviewNote}" FontSize="11" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" LineHeight="16" />
-                  </Border>
-                  <StackPanel IsVisible="{Binding IsPreviewLoading}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
-                    <ProgressBar IsIndeterminate="True" Width="140" Height="3" Foreground="{StaticResource Accent}" />
-                    <TextBlock Text="Loading preview…" FontSize="12" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center" />
-                  </StackPanel>
-                  <StackPanel IsVisible="{Binding IsPreviewUnavailable}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="9" Margin="36" MaxWidth="440">
-                    <Path Data="{StaticResource IconImage}" Fill="{StaticResource TextMuted}" Width="30" Height="30" Stretch="Uniform" HorizontalAlignment="Center" Opacity="0.8" />
-                    <TextBlock Text="Preview unavailable" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                    <TextBlock Text="{Binding PreviewUnavailableMessage}" FontSize="12" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" TextAlignment="Center" LineHeight="18" />
-                  </StackPanel>
-                </Grid>
-              </Border>
+            <Grid Grid.Row="2" Margin="24,12,24,16">
+              <Grid RowDefinitions="*,Auto" IsVisible="{Binding IsPreviewTab}">
+                <Border Grid.Row="0" Classes="stage">
+                  <Grid>
+                    <Border>
+                      <Border.Background>
+                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                          <GradientStop Color="#20344A" Offset="0" />
+                          <GradientStop Color="#122030" Offset="0.5" />
+                          <GradientStop Color="#0A1118" Offset="1" />
+                        </LinearGradientBrush>
+                      </Border.Background>
+                    </Border>
+                    <controls:PerspectiveFloor IsVisible="{Binding ShowStageGrid}" IsHitTestVisible="False" />
 
-              <!-- Detail tabs -->
+                    <Image Source="{Binding PreviewBitmap}" Stretch="Uniform" Margin="76,50,76,86"
+                           RenderOptions.BitmapInterpolationMode="None" IsVisible="{Binding IsPreviewReady}" />
+
+                    <Border Classes="stageBadge" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="15,14,0,0" IsVisible="{Binding IsPreviewReady}">
+                      <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                        <Ellipse Width="5" Height="5" Fill="{StaticResource Accent}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding PreviewBadge}" FontSize="9.5" FontWeight="SemiBold" LetterSpacing="0.7" Foreground="{StaticResource TextSecondary}" />
+                      </StackPanel>
+                    </Border>
+
+                    <StackPanel IsVisible="{Binding IsPreviewLoading}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+                      <ProgressBar IsIndeterminate="True" Width="140" Height="3" Foreground="{StaticResource Accent}" />
+                      <TextBlock Text="Loading preview…" FontSize="12" Foreground="{StaticResource TextSecondary}" HorizontalAlignment="Center" />
+                    </StackPanel>
+
+                    <StackPanel IsVisible="{Binding IsPreviewUnavailable}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="9" Margin="36" MaxWidth="440">
+                      <Path Data="{StaticResource IconImage}" Fill="{StaticResource TextMuted}" Width="30" Height="30" Stretch="Uniform" HorizontalAlignment="Center" Opacity="0.8" />
+                      <TextBlock Text="Preview unavailable" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                      <TextBlock Text="{Binding PreviewUnavailableMessage}" FontSize="12" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" TextAlignment="Center" LineHeight="18" />
+                    </StackPanel>
+
+                    <!-- Static orientation indicator; awaited GPU viewport, not simulated 3D -->
+                    <Border Width="64" Height="62" CornerRadius="31" Background="#990C141C" BorderBrush="#3A5064" BorderThickness="1"
+                            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,14,14,0" IsVisible="{Binding IsPreviewReady}"
+                            ToolTip.Tip="Orientation indicator (3D viewport pending)">
+                      <Canvas Width="62" Height="60">
+                        <Path Data="M25,36 L10,49" Stroke="#6EA8F0" StrokeThickness="2" />
+                        <Path Data="M8,48 L4,56 L15,52 Z" Fill="#6EA8F0" />
+                        <TextBlock Text="Z" FontSize="9" Foreground="#6EA8F0" Canvas.Left="2" Canvas.Top="52" />
+                        <Path Data="M25,36 L47,36" Stroke="#E76F6F" StrokeThickness="2" />
+                        <Path Data="M47,32 L56,36 L47,40 Z" Fill="#E76F6F" />
+                        <TextBlock Text="X" FontSize="9" Foreground="#E76F6F" Canvas.Left="52" Canvas.Top="25" />
+                        <Path Data="M25,36 L25,14" Stroke="#74D9A8" StrokeThickness="2" />
+                        <Path Data="M21,14 L25,5 L29,14 Z" Fill="#74D9A8" />
+                        <TextBlock Text="Y" FontSize="9" Foreground="#74D9A8" Canvas.Left="31" Canvas.Top="5" />
+                        <Ellipse Width="4" Height="4" Fill="#E8F0F6" Canvas.Left="23" Canvas.Top="34" />
+                      </Canvas>
+                    </Border>
+
+                    <!-- Viewport tool strip; grid toggle works, GPU actions are disabled -->
+                    <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="6" Margin="0,0,12,0" IsVisible="{Binding IsPreviewReady}">
+                      <Button Classes="stageTool" IsEnabled="False" ToolTip.Tip="Fit to viewport (GPU viewport pending)">
+                        <Path Data="{StaticResource IconFit}" Fill="{StaticResource TextSecondary}" Width="16" Height="16" Stretch="Uniform" />
+                      </Button>
+                      <ToggleButton Classes="stageTool" IsChecked="{Binding ShowStageGrid, Mode=TwoWay}" ToolTip.Tip="Toggle floor grid">
+                        <Path Data="{StaticResource IconGrid}" Fill="{StaticResource TextSecondary}" Width="15" Height="15" Stretch="Uniform" />
+                      </ToggleButton>
+                      <Button Classes="stageTool" IsEnabled="False" ToolTip.Tip="Viewport screenshot (GPU viewport pending)">
+                        <Path Data="{StaticResource IconCamera}" Fill="{StaticResource TextSecondary}" Width="16" Height="16" Stretch="Uniform" />
+                      </Button>
+                      <Button Classes="stageTool" IsEnabled="False" ToolTip.Tip="Expand viewport (GPU viewport pending)">
+                        <Path Data="{StaticResource IconExpand}" Fill="{StaticResource TextSecondary}" Width="16" Height="16" Stretch="Uniform" />
+                      </Button>
+                    </StackPanel>
+
+                    <!-- Floating playback bar; disabled until the shared playback contract exists -->
+                    <Border Classes="animBar" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,12"
+                            IsVisible="{Binding ShowViewportAnimationBar}" ToolTip.Tip="Animation controls await the shared playback contract.">
+                      <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                        <ComboBox Width="82" SelectedIndex="0" IsEnabled="False">
+                          <ComboBoxItem Content="No clip" />
+                        </ComboBox>
+                        <Button IsEnabled="False" ToolTip.Tip="Previous frame (playback pending)">
+                          <Path Data="{StaticResource IconPrev}" Fill="{StaticResource TextSecondary}" Width="13" Height="13" Stretch="Uniform" />
+                        </Button>
+                        <Button Classes="animPlay" IsEnabled="False" ToolTip.Tip="Play (playback pending)">
+                          <Path Data="{StaticResource IconPlay}" Fill="#8FE8C4" Width="14" Height="14" Stretch="Uniform" />
+                        </Button>
+                        <Button IsEnabled="False" ToolTip.Tip="Next frame (playback pending)">
+                          <Path Data="{StaticResource IconNext}" Fill="{StaticResource TextSecondary}" Width="13" Height="13" Stretch="Uniform" />
+                        </Button>
+                        <Border Width="112" Height="3" CornerRadius="1.5" Background="#2C3D4C" VerticalAlignment="Center" Margin="4,0,0,0">
+                          <Ellipse Width="10" Height="10" Fill="{StaticResource Accent}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-1,0,0,0" />
+                        </Border>
+                        <TextBlock Text="0 / 0" FontSize="10.5" Foreground="{StaticResource TextSecondary}" VerticalAlignment="Center" />
+                        <Button IsEnabled="False" ToolTip.Tip="Loop (playback pending)">
+                          <Path Data="{StaticResource IconLoop}" Fill="{StaticResource TextSecondary}" Width="14" Height="14" Stretch="Uniform" />
+                        </Button>
+                        <ComboBox Width="54" SelectedIndex="0" IsEnabled="False">
+                          <ComboBoxItem Content="1x" />
+                        </ComboBox>
+                      </StackPanel>
+                    </Border>
+                  </Grid>
+                </Border>
+
+                <TextBlock Grid.Row="1" Text="{Binding PreviewNote}" FontSize="10.5" Foreground="{StaticResource TextMuted}"
+                           TextWrapping="Wrap" LineHeight="15" Margin="4,7,4,0" IsVisible="{Binding HasPreviewNote}" />
+              </Grid>
+
               <ScrollViewer IsVisible="{Binding IsDetailTab}" VerticalScrollBarVisibility="Auto">
                 <ItemsControl ItemsSource="{Binding TabSections}">
                   <ItemsControl.ItemTemplate>
@@ -398,7 +444,6 @@
                                 <Grid ColumnDefinitions="42,*,Auto">
                                   <Border Grid.Column="0" Classes="thumbFrame" Width="42" Height="42" VerticalAlignment="Center">
                                     <Grid>
-                                      <controls:Checkerboard />
                                       <TextBlock Text="{Binding PlaceholderGlyph}" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}"
                                                  HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowPlaceholder}" />
                                       <Image Source="{Binding Thumbnail}" controls:ThumbnailLoader.Asset="{Binding}" Stretch="Uniform" Margin="3"
@@ -406,7 +451,7 @@
                                     </Grid>
                                   </Border>
                                   <StackPanel Grid.Column="1" Margin="10,0,10,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="Medium" Classes="ellipsis" />
+                                    <TextBlock Text="{Binding DisplayName}" FontSize="12.5" FontWeight="Medium" Classes="ellipsis" />
                                     <TextBlock Text="{Binding Subtitle}" FontSize="10.5" Foreground="{StaticResource TextMuted}" Classes="ellipsis" Margin="0,2,0,0" />
                                   </StackPanel>
                                   <TextBlock Grid.Column="2" Text="Open ›" FontSize="11.5" Foreground="{StaticResource Accent}" VerticalAlignment="Center" />

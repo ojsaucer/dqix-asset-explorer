@@ -258,4 +258,206 @@
   <Style Selector="Ellipse.workspace-dot.error">
     <Setter Property="Fill" Value="{StaticResource TextMuted}" />
   </Style>
+  <!-- Concept match pass: compact top bar, icon rail, stage and playback chrome -->
+  <Style Selector="TextBox.search">
+    <Setter Property="CornerRadius" Value="19" />
+    <Setter Property="Background" Value="#0A1219" />
+    <Setter Property="BorderBrush" Value="#223342" />
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Padding" Value="36,8,66,8" />
+    <Setter Property="FontSize" Value="12.5" />
+  </Style>
+  <Style Selector="TextBox.filter">
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Background" Value="#0B131B" />
+    <Setter Property="BorderBrush" Value="#20303E" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Padding" Value="30,7,10,7" />
+  </Style>
+  <Style Selector="Border.keyHint">
+    <Setter Property="Background" Value="#14212D" />
+    <Setter Property="BorderBrush" Value="#243544" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Padding" Value="6,2" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.topbarSelector">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Padding" Value="9,6" />
+    <Setter Property="CornerRadius" Value="8" />
+  </Style>
+  <Style Selector="Button.topbarSelector:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgHover}" />
+  </Style>
+  <Style Selector="Button.iconSmall">
+    <Setter Property="Width" Value="28" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ToggleButton.iconToggle">
+    <Setter Property="Width" Value="28" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="ToggleButton.iconToggle:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgHover}" />
+  </Style>
+  <Style Selector="ToggleButton.iconToggle:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#1C3B34" />
+    <Setter Property="BorderBrush" Value="{StaticResource AccentDim}" />
+  </Style>
+  <Style Selector="Button.rail">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+    <Setter Property="Padding" Value="9,6" />
+    <Setter Property="Margin" Value="0,1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="FontSize" Value="12.5" />
+  </Style>
+  <Style Selector="Button.rail:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgHover}" />
+  </Style>
+  <Style Selector="Button.rail.selected">
+    <Setter Property="Foreground" Value="{StaticResource Accent}" />
+  </Style>
+  <Style Selector="Button.rail.selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#1C3B34" />
+    <Setter Property="BorderBrush" Value="#3A806B" />
+  </Style>
+  <Style Selector="Button.export">
+    <Setter Property="Background" Value="{StaticResource Accent}" />
+    <Setter Property="Foreground" Value="#07120E" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="13,7,11,7" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Button.export:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource AccentStrong}" />
+  </Style>
+  <Style Selector="Button.tab">
+    <Setter Property="Padding" Value="2,10" />
+    <Setter Property="Margin" Value="0,0,22,0" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="ListBox.assetList ListBoxItem">
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Margin" Value="8,1" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="MinHeight" Value="56" />
+  </Style>
+  <Style Selector="ListBox.assetList ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#152822" />
+    <Setter Property="BorderBrush" Value="#5FD3A6" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="ListBox.assetList ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#152822" />
+    <Setter Property="BorderBrush" Value="#5FD3A6" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="Border.stage">
+    <Setter Property="Background" Value="#111C27" />
+    <Setter Property="BorderBrush" Value="#223444" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="ClipToBounds" Value="True" />
+  </Style>
+  <Style Selector="Border.stageBadge">
+    <Setter Property="Background" Value="#CC0C141C" />
+    <Setter Property="BorderBrush" Value="#2A3E4F" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="10,4" />
+  </Style>
+  <Style Selector="Button.stageTool">
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Background" Value="#B3111B25" />
+    <Setter Property="BorderBrush" Value="#2B3E4F" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="Button.stageTool:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#E61B2B3A" />
+  </Style>
+  <Style Selector="ToggleButton.stageTool">
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Background" Value="#B3111B25" />
+    <Setter Property="BorderBrush" Value="#2B3E4F" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="ToggleButton.stageTool:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#1C3B34" />
+    <Setter Property="BorderBrush" Value="{StaticResource AccentDim}" />
+  </Style>
+  <Style Selector="Border.animBar">
+    <Setter Property="Background" Value="#EB111B25" />
+    <Setter Property="BorderBrush" Value="#2B3E4F" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="10,6" />
+  </Style>
+  <Style Selector="Border.animBar Button">
+    <Setter Property="Width" Value="26" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="CornerRadius" Value="6" />
+  </Style>
+  <Style Selector="Border.animBar Button.animPlay">
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="CornerRadius" Value="15" />
+    <Setter Property="Background" Value="#1F4A3E" />
+  </Style>
+  <Style Selector="Border.animBar Button:disabled">
+    <Setter Property="Opacity" Value="0.82" />
+  </Style>
+  <Style Selector="Border.animBar ComboBox">
+    <Setter Property="Background" Value="#16222D" />
+    <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+    <Setter Property="BorderBrush" Value="#2A3B4A" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Padding" Value="7,1" />
+    <Setter Property="FontSize" Value="11" />
+  </Style>
+  <Style Selector="Border.animBar ComboBox:disabled">
+    <Setter Property="Opacity" Value="0.85" />
+  </Style>
+  <Style Selector="Button.restoreStrip">
+    <Setter Property="Background" Value="#0D151E" />
+    <Setter Property="BorderBrush" Value="{StaticResource Border}" />
+    <Setter Property="BorderThickness" Value="0,0,1,0" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.restoreStrip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{StaticResource BgHover}" />
+  </Style>
+  <Style Selector="Ellipse.workspace-dot.error">
+    <Setter Property="Fill" Value="{StaticResource TextMuted}" />
+  </Style>
 </Styles>

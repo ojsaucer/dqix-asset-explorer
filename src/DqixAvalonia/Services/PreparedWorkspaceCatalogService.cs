@@ -462,7 +462,7 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
             monster.Height = best.Height;
             monster.PreviewNote = $"Cached source texture part ({best.Name}"
                 + (best.Width is > 0 && best.Height is > 0 ? $", {best.Width}×{best.Height}" : "")
-                + ") from the existing texture library. Rendered model preview awaits the GPU viewport contract.";
+                + ") from the existing texture library. The 3D model viewport and animation playback await the shared renderer contract.";
             foreach (var texture in ordered)
             {
                 AddToList(references, texture.Id, monster);
@@ -500,7 +500,7 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
                 entity.Width = compositeWidth;
                 entity.Height = compositeHeight;
                 entity.IsComposedPreview = true;
-                entity.PreviewNote = $"Composed from {compositeParts} cached icon sprite parts ({iconBase}.spr) at their cached offsets. The UI composites existing cache images; native icon assembly awaits the shared contract.";
+                entity.PreviewNote = $"Composed from {compositeParts} cached icon sprite parts ({iconBase}.spr) at their cached offsets. The UI composites existing cache images; native icon assembly and the GPU viewport await the shared contract.";
             }
             foreach (var part in ordered)
             {
