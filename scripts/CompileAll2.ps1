@@ -129,9 +129,17 @@ $paths=@()
 foreach ($name in $helpers) { if ($csSourcePaths.ContainsKey($name)) { $paths += Join-Path (Split-Path -Parent $PSScriptRoot) $csSourcePaths[$name] } else { $paths += Join-Path (Split-Path -Parent $PSScriptRoot) $name } }
 foreach ($name in $extras) { $paths += Join-Path (Split-Path -Parent $PSScriptRoot) $name }
 $referenced=@('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','PresentationCore','PresentationFramework','WindowsFormsIntegration','WindowsBase','System.Xaml','Accessibility')
-# A gate run compiles the same helper sources in many fresh processes. With a cache folder named,
-# compile the set once to a DLL and let later suites load that DLL instead of compiling again.
+# A gate run compiles the same helper sources in many fresh processes. Compile the set once to an
+# on-disk DLL and let later suites load that DLL instead of compiling again. Without
+# DQIX_COMPILE_CACHE, use the user LocalApplicationData Temp folder (suites redirect TEMP into
+# their run folder while they compile), so the loaded assembly always has a file path (some
+# suites reference Assembly.Location) with or without the variable.
 $cacheDirectory=$env:DQIX_COMPILE_CACHE
+if ([String]::IsNullOrWhiteSpace($cacheDirectory)) {
+    $localAppData=[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+    if ([String]::IsNullOrWhiteSpace($localAppData)) { $localAppData=[IO.Path]::GetTempPath() }
+    $cacheDirectory=Join-Path $localAppData 'Temp\dqix-compile-cache'
+}
 if (![String]::IsNullOrWhiteSpace($cacheDirectory)) {
     $sha=[Security.Cryptography.SHA256]::Create()
     $fingerprint=New-Object Text.StringBuilder
@@ -171,9 +179,13 @@ if (![String]::IsNullOrWhiteSpace($cacheDirectory)) {
         }
     }
     if (!(Test-Path -LiteralPath $dll -PathType Leaf)) {
-        # The lock was not acquired inside the bounded wait. Compile only in memory so this
-        # process cannot write a partial or racing cache file; the gate removes its own folder.
-        Add-Type -Path $paths -ReferencedAssemblies $referenced -IgnoreWarnings -ErrorAction Stop
+        # The lock was not acquired inside the bounded wait. Compile to a private file so this
+        # process cannot write a partial or racing shared cache file and the loaded assembly
+        # still has a file path.
+        $privateDll=Join-Path $cacheDirectory ('dqix-helpers-' + $key + '.' + $PID + '.' + [guid]::NewGuid().ToString('N') + '.dll')
+        Add-Type -Path $paths -ReferencedAssemblies $referenced -OutputAssembly $privateDll -OutputType Library -IgnoreWarnings -ErrorAction Stop
+        foreach ($reference in $referenced) { if (![IO.Path]::IsPathRooted($reference)) { Add-Type -AssemblyName $reference -ErrorAction SilentlyContinue } }
+        Add-Type -Path $privateDll -ErrorAction Stop
         Write-Host 'compile ok'
         return
     }
@@ -182,5 +194,3 @@ if (![String]::IsNullOrWhiteSpace($cacheDirectory)) {
     Write-Host 'compile ok'
     return
 }
-Add-Type -Path $paths -ReferencedAssemblies $referenced -IgnoreWarnings -ErrorAction Stop
-Write-Host 'compile ok'
