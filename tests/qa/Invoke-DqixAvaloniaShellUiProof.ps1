@@ -22,6 +22,11 @@ public class DqixUi {
   [DllImport("user32.dll")] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h,uint msg,IntPtr w,IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls,string title);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f,int dx,int dy,uint data,UIntPtr extra);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left,Top,Right,Bottom; }
   [StructLayout(LayoutKind.Sequential)] public struct MOUSEINPUT { public int dx,dy; public uint mouseData,dwFlags,time; public UIntPtr extra; }
   [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort wVk,wScan; public uint dwFlags,time; public UIntPtr extra; }
@@ -47,6 +52,22 @@ public class DqixUi {
     uint fpid; uint fg=GetWindowThreadProcessId(GetForegroundWindow(), out fpid); uint me=GetCurrentThreadId();
     AttachThreadInput(me,fg,true); bool ok=SetForegroundWindow(h); AttachThreadInput(me,fg,false);
     Thread.Sleep(120); return GetForegroundWindow()==h; }
+  public static IntPtr WmGetIcon(IntPtr h,int which){ return SendMessage(h,0x7F,(IntPtr)which,IntPtr.Zero); }
+  public static uint WindowDpi(IntPtr h){ return GetDpiForWindow(h); }
+  public static int ScreenW(){ return GetSystemMetrics(0); }
+  public static int ScreenH(){ return GetSystemMetrics(1); }
+  public static void HoldAltTab(){ keybd_event(0x12,0,0,UIntPtr.Zero); Thread.Sleep(80); keybd_event(0x09,0,0,UIntPtr.Zero); }
+  public static void ReleaseAltTab(){ keybd_event(0x09,0,2,UIntPtr.Zero); Thread.Sleep(80); keybd_event(0x12,0,2,UIntPtr.Zero); }
+  public static int TaskbarTop(){
+    IntPtr tb=FindWindow("Shell_TrayWnd",null); if(tb==IntPtr.Zero) return -1;
+    RECT r; GetWindowRect(tb,out r); return r.Top;
+  }
+  public static int RevealTaskbar(int x){
+    SetCursorPos(x, GetSystemMetrics(1)-150); Thread.Sleep(140);
+    for(int i=0;i<32;i++){ mouse_event(1,0,5,0,UIntPtr.Zero); Thread.Sleep(35); }
+    Thread.Sleep(950);
+    return TaskbarTop();
+  }
 }
 "@
 [DqixUi]::SetProcessDpiAwarenessContext([IntPtr]-4) | Out-Null
@@ -186,6 +207,40 @@ function Shot-Screen([string]$name) {
   $bmp.Dispose()
   return $name
 }
+function Shot-DesktopRegion([string]$name, [int]$x, [int]$y, [int]$w, [int]$h) {
+  $bmp = New-Object System.Drawing.Bitmap($w, $h)
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen($x, $y, 0, 0, (New-Object System.Drawing.Size($w, $h)))
+  $g.Dispose()
+  $path = Join-Path $OutDir $name
+  $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+  $bmp.Dispose()
+  return $name
+}
+function Measure-WindowIcon([IntPtr]$handle, [string]$name) {
+  if ($handle -eq [IntPtr]::Zero) {
+    return [pscustomobject]@{ Name=$name; Ok=$false; Width=0; Height=0; Visible=0; Opaque=0; Mint=0; NonMint=0; Shot='missing' }
+  }
+  $ico = [System.Drawing.Icon]::FromHandle($handle)
+  $bmp = $ico.ToBitmap()
+  $visible = 0; $opaque = 0; $mint = 0; $nonMint = 0
+  for ($py = 0; $py -lt $bmp.Height; $py++) {
+    for ($px = 0; $px -lt $bmp.Width; $px++) {
+      $c = $bmp.GetPixel($px, $py)
+      if ($c.A -gt 0) {
+        $visible++
+        if ($c.A -eq 255) { $opaque++ }
+        if ([Math]::Abs($c.R - 133) -le 8 -and $c.G -ge 245 -and [Math]::Abs($c.B - 215) -le 8) { $mint++ } else { $nonMint++ }
+      }
+    }
+  }
+  $w = $bmp.Width; $h = $bmp.Height
+  $shot = $name + '.png'
+  $bmp.Save((Join-Path $OutDir $shot), [System.Drawing.Imaging.ImageFormat]::Png)
+  $bmp.Dispose(); $ico.Dispose()
+  $ok = ($w -gt 0) -and ($w -eq $h) -and ($opaque -gt 0) -and ($mint -gt 0) -and ($nonMint -eq 0)
+  return [pscustomobject]@{ Name=$name; Ok=$ok; Width=$w; Height=$h; Visible=$visible; Opaque=$opaque; Mint=$mint; NonMint=$nonMint; Shot=$shot }
+}
 function Add-Check([string]$name, [bool]$passed, [string]$evidence) {
   $label = if ($passed) { 'PASS' } else { 'FAIL' }
   Write-Host ("{0} {1} :: {2}" -f $label, $name, $evidence)
@@ -255,6 +310,42 @@ try {
   $shot = Shot '01-rail-fit.png'
   $pass = ($outside.Count -eq 0) -and (-not $vScroll)
   Add-Check 'rail-fits-at-150pct' $pass ("viewport=" + (Rect-Text $vr) + " settingsRow=" + (Rect-Text $settingsRect) + " maxRowBottom=$maxBottom rowsChecked=$($navIds.Count) overflow=$($outside -join ';') verticallyScrollable=$vScroll shot=$shot")
+
+  $uiaIconFields = @([Windows.Automation.AutomationElementIdentifiers].GetFields() | Where-Object { $_.Name -match 'Icon' })
+  $hSmall = [DqixUi]::WmGetIcon($script:hwnd, 0)
+  $hBig = [DqixUi]::WmGetIcon($script:hwnd, 1)
+  $hSmall2 = [DqixUi]::WmGetIcon($script:hwnd, 2)
+  $iconSmall = Measure-WindowIcon $hSmall '22-window-icon-small'
+  $iconBig = Measure-WindowIcon $hBig '22-window-icon-big'
+  $iconDpi = [DqixUi]::WindowDpi($script:hwnd)
+  $expectedSmall = [int][Math]::Round(16 * $iconDpi / 96.0)
+  $expectedBig = [int][Math]::Round(32 * $iconDpi / 96.0)
+  $brand = Get-El 'TopBarBrandIcon'
+  $brandRect = if ($brand) { Rect-Of $brand } else { $null }
+  $expectedBrand = [int][Math]::Round(24 * $iconDpi / 96.0)
+  $brandOk = ($brand -ne $null) -and ($brandRect.W -eq $expectedBrand) -and ($brandRect.H -eq $expectedBrand)
+  [void](Assert-Foreground)
+  $screenW = [DqixUi]::ScreenW(); $screenH = [DqixUi]::ScreenH()
+  $tbTop = [DqixUi]::RevealTaskbar(1200)
+  $tbShot = Shot-DesktopRegion '23-taskbar-icon.png' 0 ($screenH - 120) $screenW 120
+  [void][DqixUi]::SetCursorPos(700, 400)
+  Start-Sleep -Milliseconds 350
+  [void](Assert-Foreground)
+  [DqixUi]::HoldAltTab()
+  try {
+    Start-Sleep -Milliseconds 850
+    $altShot = Shot-DesktopRegion '24-alttab-icon.png' 120 170 ([Math]::Min(1680, $screenW - 120)) ([Math]::Min(720, $screenH - 170))
+    [DqixUi]::Key(0x1B)
+    Start-Sleep -Milliseconds 150
+  } finally {
+    [DqixUi]::ReleaseAltTab()
+  }
+  Start-Sleep -Milliseconds 500
+  [void](Focus-App)
+  $tbVisible = ($tbTop -gt 0) -and ($tbTop -le ($screenH - 40))
+  $iconPass = ($hSmall -ne [IntPtr]::Zero) -and ($hBig -ne [IntPtr]::Zero) -and $iconSmall.Ok -and $iconBig.Ok -and ($iconSmall.Width -eq $expectedSmall) -and ($iconBig.Width -eq $expectedBig) -and $brandOk -and $tbVisible
+  $iconEv = "uiaIconPropertyCount=$($uiaIconFields.Count) (UI Automation has no window-icon property; icon checked with Win32) dpi=$iconDpi expectedSmall=$($expectedSmall)px expectedBig=$($expectedBig)px WM_GETICON small=0x$('{0:X}' -f $hSmall.ToInt64()) big=0x$('{0:X}' -f $hBig.ToInt64()) small2=0x$('{0:X}' -f $hSmall2.ToInt64()) smallRender=$($iconSmall.Width)x$($iconSmall.Height) visible=$($iconSmall.Visible) opaque=$($iconSmall.Opaque) mint=$($iconSmall.Mint) nonMint=$($iconSmall.NonMint) bigRender=$($iconBig.Width)x$($iconBig.Height) visible=$($iconBig.Visible) opaque=$($iconBig.Opaque) mint=$($iconBig.Mint) nonMint=$($iconBig.NonMint) topBarBrand=$(if($brand){'present'}else{'missing'}) topBarSize=$($brandRect.W)x$($brandRect.H) taskbarTop=$tbTop taskbarVisible=$tbVisible shots=$($iconSmall.Shot),$($iconBig.Shot),$tbShot,$altShot,00-shell-loaded.png"
+  Add-Check 'window-icon-set-not-default' $iconPass $iconEv
 
   $fg = Focus-App
   Click-Id 'ExportButton'

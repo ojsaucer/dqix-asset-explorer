@@ -9,6 +9,7 @@
         Height="760"
         MinWidth="760"
         MinHeight="420"
+        Icon="/Assets/Icons/dqix-app.ico"
         Background="{StaticResource BgNavy}"
         Foreground="{StaticResource TextPrimary}"
         WindowStartupLocation="CenterScreen">
@@ -17,7 +18,11 @@
     <Border Grid.Row="0" Background="#0D151E" BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1">
       <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Stretch" Margin="15,0,12,0">
         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Spacing="9">
-          <Path Data="{StaticResource IconWing}" Fill="{StaticResource Accent}" Width="25" Height="25" Stretch="Uniform" VerticalAlignment="Center" />
+          <Image Source="avares://DQIXAssetExplorer.Avalonia/Assets/Icons/icon-256-transparent.png"
+                 Width="24" Height="24" Stretch="Uniform" VerticalAlignment="Center"
+                 RenderOptions.BitmapInterpolationMode="HighQuality"
+                 AutomationProperties.AutomationId="TopBarBrandIcon"
+                 AutomationProperties.Name="DQIX Asset Explorer" />
           <TextBlock Text="DQIX Asset Explorer" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" LetterSpacing="0.2" />
         </StackPanel>
 
