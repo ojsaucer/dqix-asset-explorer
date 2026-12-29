@@ -350,8 +350,8 @@
               </ScrollViewer>
             </Border>
 
-            <Grid Grid.Row="2" Margin="24,12,24,16">
-              <Grid RowDefinitions="*,Auto" IsVisible="{Binding IsPreviewTab}">
+              <Grid Grid.Row="2" Margin="24,12,24,16">
+                <Grid RowDefinitions="*,Auto" IsVisible="{Binding ShowPreviewCanvas}">
                 <Border Grid.Row="0" Classes="stage" AutomationProperties.AutomationId="PreviewStage">
                   <Grid>
                     <Border>
@@ -457,6 +457,14 @@
 
                 <TextBlock Grid.Row="1" Text="{Binding PreviewNote}" FontSize="10.5" Foreground="{StaticResource TextMuted}"
                            TextWrapping="Wrap" LineHeight="15" Margin="4,7,4,0" IsVisible="{Binding HasPreviewNote}" />
+              </Grid>
+
+              <Grid IsVisible="{Binding ShowModelBrowser}" RowDefinitions="Auto,*" RowSpacing="8">
+                <TextBlock x:Name="ModelBrowserSummaryText" Grid.Row="0" Text="Loading the verified model index..."
+                           FontSize="11.5" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="ModelBrowserSummary" />
+                <Grid x:Name="ModelBrowserContainer" Grid.Row="1" ClipToBounds="True"
+                      AutomationProperties.AutomationId="ModelBrowserContainer" />
               </Grid>
 
               <ScrollViewer IsVisible="{Binding IsDetailTab}" VerticalScrollBarVisibility="Auto">

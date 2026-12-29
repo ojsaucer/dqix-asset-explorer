@@ -306,6 +306,8 @@ public sealed class MainWindowViewModel : ObservableObject
             return string.IsNullOrWhiteSpace(path) ? "No workspace path was given." : path;
         }
     }
+    public string WorkspaceRoot => _catalog?.WorkspaceRoot ?? _location.Root ?? "";
+    public bool IsModelsPage => string.Equals(_currentCategoryId, "models", StringComparison.OrdinalIgnoreCase);
     public bool ShowWorkspaceContent => !IsLoading && !HasLoadError && _isLoaded;
     public bool ShowBrowserControls => !IsLoading && !HasLoadError && _isLoaded && !IsSettingsView;
     public bool ShowDetailView => ShowWorkspaceContent && !IsSettingsView && HasSelectedAsset;
@@ -584,12 +586,16 @@ public sealed class MainWindowViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(IsPreviewTab));
                 OnPropertyChanged(nameof(IsDetailTab));
+                OnPropertyChanged(nameof(ShowPreviewCanvas));
+                OnPropertyChanged(nameof(ShowModelBrowser));
             }
         }
     }
 
     public bool IsPreviewTab => ActiveTab?.Kind == TabKind.Preview;
     public bool IsDetailTab => ActiveTab is not null && ActiveTab.Kind != TabKind.Preview;
+    public bool ShowPreviewCanvas => IsPreviewTab && !IsModelsPage;
+    public bool ShowModelBrowser => IsModelsPage && IsPreviewTab;
 
     public IReadOnlyList<TabSectionViewModel> TabSections
     {
@@ -895,6 +901,9 @@ public sealed class MainWindowViewModel : ObservableObject
         _queryCts?.Cancel();
         _isSearchView = false;
         _currentCategoryId = "settings";
+        OnPropertyChanged(nameof(IsModelsPage));
+        OnPropertyChanged(nameof(ShowPreviewCanvas));
+        OnPropertyChanged(nameof(ShowModelBrowser));
         _suppressQueries = true;
         GlobalSearchText = "";
         BrowserFilterText = "";
@@ -951,6 +960,9 @@ public sealed class MainWindowViewModel : ObservableObject
 
         _isSearchView = false;
         _currentCategoryId = categoryId;
+        OnPropertyChanged(nameof(IsModelsPage));
+        OnPropertyChanged(nameof(ShowPreviewCanvas));
+        OnPropertyChanged(nameof(ShowModelBrowser));
         _lastNonSearchCategory = categoryId;
         _currentSearchQuery = "";
         IsSettingsView = false;

@@ -1,4 +1,7 @@
 using System.ComponentModel;
+using System.IO;
+using System.Threading;
+using Dqix.Working;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -26,6 +29,9 @@ public partial class MainWindow : Window
     private bool _layoutReady;
     private bool _hasSavedPreferences;
     private bool _selectionSyncScheduled;
+    private bool _modelBrowserInitializationStarted;
+    private StartupResult? _modelStartup;
+    private DqixModelBrowser? _modelBrowser;
     private readonly ColumnDefinition _navColumn;
     private readonly ColumnDefinition _navSplitterColumn;
     private readonly ColumnDefinition _browserColumn;
@@ -84,6 +90,10 @@ public partial class MainWindow : Window
         }
 
         ScheduleSelectionSync();
+        if (_vm.ShowModelBrowser)
+        {
+            _ = InitializeModelBrowserAsync();
+        }
     }
 
     private void FitWindowAndLayout()
@@ -137,6 +147,17 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)
     {
+        if (_modelBrowser is not null)
+        {
+            _modelBrowser.ModelLoaded -= OnModelBrowserStateChanged;
+            _modelBrowser.SelectionChanged -= OnModelBrowserStateChanged;
+            _modelBrowser.IndexReadyChanged -= OnModelBrowserStateChanged;
+            _modelBrowser.Dispose();
+            _modelBrowser = null;
+        }
+
+        _modelStartup?.Dispose();
+        _modelStartup = null;
         PersistLayout();
         _vm.FlushPreferences();
     }
@@ -215,6 +236,11 @@ public partial class MainWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MainWindowViewModel.ShowModelBrowser) && _vm.ShowModelBrowser)
+        {
+            _ = InitializeModelBrowserAsync();
+        }
+
         if (e.PropertyName is nameof(MainWindowViewModel.SelectedAsset)
             or nameof(MainWindowViewModel.BrowserItems)
             or nameof(MainWindowViewModel.ShowDetailView)
@@ -222,6 +248,92 @@ public partial class MainWindow : Window
         {
             ScheduleSelectionSync();
         }
+    }
+
+    private async Task InitializeModelBrowserAsync()
+    {
+        if (_modelBrowserInitializationStarted || _modelBrowser is not null)
+        {
+            return;
+        }
+
+        _modelBrowserInitializationStarted = true;
+        ModelBrowserSummaryText.Text = "Loading the verified model index...";
+        try
+        {
+            var root = _vm.WorkspaceRoot;
+            var located = await Task.Run(() => CheckpointLocator.Find(root));
+            if (located is null)
+            {
+                throw new InvalidDataException("The prepared workspace has no accepted checkpoint for the model renderer.");
+            }
+
+            var startup = await Task.Run(() => StartupService.Open(
+                root,
+                located.Checkpoint,
+                Path.Combine(root, "startup-cache"),
+                CancellationToken.None,
+                _ => { }));
+
+            _modelStartup = startup;
+            _modelBrowser = new DqixModelBrowser(startup.Library, startup.Library.ModelOptions)
+            {
+                Visible = true
+            };
+            _modelBrowser.ShowAnimationsPanel = true;
+            _modelBrowser.ModelLoaded += OnModelBrowserStateChanged;
+            _modelBrowser.SelectionChanged += OnModelBrowserStateChanged;
+            _modelBrowser.IndexReadyChanged += OnModelBrowserStateChanged;
+            ModelBrowserContainer.Children.Add(new ModelBrowserNativeHost(_modelBrowser));
+            _modelBrowser.Activate(null);
+            UpdateModelBrowserSummary();
+        }
+        catch (Exception error)
+        {
+            ModelBrowserSummaryText.Text = "Model preview unavailable: " + error.Message;
+        }
+    }
+
+    private void OnModelBrowserStateChanged()
+    {
+        Dispatcher.UIThread.Post(UpdateModelBrowserSummary);
+    }
+
+    private void UpdateModelBrowserSummary()
+    {
+        if (_modelBrowser is null)
+        {
+            return;
+        }
+
+        var context = _modelBrowser.CurrentContext;
+        var mesh = _modelBrowser.CurrentResult?.Mesh;
+        if (context is null)
+        {
+            ModelBrowserSummaryText.Text = _modelBrowser.IsBusy
+                ? "Indexing verified model contexts..."
+                : _modelBrowser.IndexFailed
+                    ? "Model index unavailable: " + (_modelBrowser.LastError ?? "The model index could not be read.")
+                    : $"{_modelBrowser.IndexCount:N0} verified model contexts. Select one to render.";
+            return;
+        }
+
+        var modelName = Path.GetFileNameWithoutExtension(context.NativePath);
+        if (mesh is null)
+        {
+            ModelBrowserSummaryText.Text = "Model " + modelName + " · Preview unavailable: "
+                + (context.LastDisposition ?? _modelBrowser.LastError ?? "Geometry was not loaded.");
+            return;
+        }
+
+        var textures = mesh.Parts
+            .Select(part => part.TexturePath)
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
+        var clips = _modelBrowser.Clips.Count;
+        ModelBrowserSummaryText.Text = $"Model {modelName} · {mesh.Parts.Count:N0} parts · {textures:N0} textures · {clips:N0} clips"
+            + (mesh.Parts.Count == 0 ? " · Geometry unavailable: " + context.LastDisposition : "");
     }
 
     private void ScheduleSelectionSync()
