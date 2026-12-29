@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-29",
+  "baseCommit": "b244752e51c4ced8ca4ec985c31119f732d3844b",
+  "scope": "audit-and-measurement-only",
+  "packagingChanged": false,
+  "rom": {
+    "region": "USA",
+    "file": "dqix.nds",
+    "sha256": "a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32",
+    "workspace": "C:\\Users\\johnn\\Desktop\\v1-acceptance\\agent3-real-rom-2026-12-19\\ws-real\\a5bbe96f69256d97\\b-251d452f2153"
+  },
+  "invocations": [
+    {
+      "id": "candidate-nitro-info",
+      "callSite": "src/DqixDesktop/Preparation/CandidateNitro.cs:380",
+      "command": "apicula info",
+      "purpose": "Read Nitro model/material texture and palette references for candidate generation",
+      "frequency": {
+        "rule": "one per 64 paths or partial batch for each eligible context containing textures",
+        "contextsInspected": 3216,
+        "eligibleContextCount": null,
+        "childProcessCount": null,
+        "childProcessCountStatus": "unmeasured; receipt does not preserve eligible context/path counts"
+      },
+      "timing": {
+        "stageActionMilliseconds": 389809,
+        "stageTotalMilliseconds": 408934.2106,
+        "childMilliseconds": null,
+        "source": "prepared workspace stage-candidates.json"
+      },
+      "failure": "Pinned executable hash required; missing/unstartable becomes context review failure; nonzero or [ERROR] fails context; timeout 180 seconds, 2 attempts then stage stops.",
+      "nativeCandidates": ["src/DqixDesktop/DqixModelResources.cs", "src/DqixDesktop/Graphics/DqixTextureEvidence.cs"]
+    },
+    {
+      "id": "model-resource-convert",
+      "callSite": "src/DqixDesktop/DqixModelResources.cs:2597; callers :3071,:3214",
+      "command": "apicula convert",
+      "purpose": "Convert one model with optional animation members for preview/cache output",
+      "frequency": {"rule": "one per cold/rebuild model load; cache hit avoids; thumbnail may start one early conversion", "perPreparation": null, "status": "interactive/cache dependent"},
+      "timing": {"childMilliseconds": null, "status": "unmeasured in inspected workspace"},
+      "failure": "20-second timeout; cancellation kills child; bounds logs/output and validates output; nonzero exit rejects conversion.",
+      "nativeCandidates": ["src/DqixDesktop/DqixModelResources.cs", "src/DqixDesktop/Models/DqixModelPreview.cs"]
+    },
+    {
+      "id": "map-area-convert",
+      "callSite": "src/DqixDesktop/Maps/DqixAreaScenes.cs:1228",
+      "command": "apicula convert",
+      "purpose": "Convert staged area model and extra resources for scene load",
+      "frequency": {"rule": "one per needed uncached area scene", "perPreparation": null, "status": "interactive/cache dependent"},
+      "timing": {"childMilliseconds": null, "status": "unmeasured"},
+      "failure": "Shared bounded conversion failure prevents scene conversion; cancellation and output bounds apply.",
+      "nativeCandidates": ["src/DqixDesktop/Maps/DqixAreaScenes.cs", "src/DqixDesktop/DqixMapGeometryExport.cs"]
+    },
+    {
+      "id": "player-stage0-convert",
+      "callSite": "src/DqixDesktop/Player/DqixPlayerStage0Panel.cs:702",
+      "command": "apicula convert",
+      "purpose": "Convert uncached selected player/equipment model member",
+      "frequency": {"rule": "one per uncached selected member", "perPreparation": 0},
+      "timing": {"childMilliseconds": null, "status": "unmeasured"},
+      "failure": "Shared bounded conversion failure recorded as member/preview unavailable.",
+      "nativeCandidates": ["src/DqixDesktop/DqixModelResources.cs"]
+    },
+    {
+      "id": "apicula-probe",
+      "callSite": "src/DqixDesktop/Program.cs:851",
+      "command": "apicula convert",
+      "purpose": "Explicit diagnostic conversion of one supplied model",
+      "frequency": {"rule": "exactly one per -ApiculaProbe run", "measuredRuns": 0},
+      "timing": {"childMilliseconds": null, "status": "not run"},
+      "failure": "Exit 2 missing source; exit 3 missing tool; bounded-converter exception on failure; exit 4 if output empty.",
+      "nativeCandidates": ["src/DqixDesktop/DqixModelResources.cs"]
+    },
+    {
+      "id": "texture-export-script",
+      "callSite": "scripts/Export-DqixTextures.ps1:482",
+      "command": "apicula convert --more-textures",
+      "purpose": "Export eligible unresolved Nitro groups with BMD0 or BTX0 to PNGs",
+      "frequency": {"rule": "one per eligible group not skipped", "groupCount": null, "status": "input/filter dependent"},
+      "timing": {"stageActionMilliseconds": 2517777, "stageTotalMilliseconds": 2626143.2848, "childMilliseconds": null, "source": "prepared workspace stage-textures.json"},
+      "failure": "120-second timeout; nonzero/timeout records failure; warnings/errors or short PNG count mark needs-review.",
+      "nativeCandidates": ["src/DqixDesktop/Graphics/DqixTextureEvidence.cs"]
+    },
+    {
+      "id": "known-compressed-export-script",
+      "callSite": "scripts/Export-KnownCompressed.ps1:87",
+      "command": "apicula convert --more-textures",
+      "purpose": "Research export of unfinished LZ-decoded known Nitro groups",
+      "frequency": {"rule": "one per unfinished group until batch time budget", "perPreparation": 0},
+      "timing": {"childMilliseconds": null, "status": "no audited run receipt"},
+      "failure": "Per-item limit up to 30 seconds; failure recorded in CSV and loop continues.",
+      "nativeCandidates": ["src/DqixDesktop/DqixModelResources.cs", "src/DqixDesktop/Graphics/DqixTextureEvidence.cs"]
+    },
+    {
+      "id": "player-equipment-sample-script",
+      "callSite": "scripts/Build-DqixPlayerEquipmentModelSamples.ps1:25",
+      "command": "apicula convert",
+      "purpose": "Research conversion of uncached equipment model members",
+      "frequency": {"rule": "one per uncached extracted BMD member", "count": null},
+      "timing": {"childMilliseconds": null, "status": "manifest does not retain elapsed time"},
+      "failure": "Missing tool throws before run; failed exit or absent DAE recorded per member; processing continues.",
+      "nativeCandidates": ["src/DqixDesktop/DqixModelResources.cs"]
+    },
+    {
+      "id": "inspect-player-models-script",
+      "callSite": "scripts/Inspect-DqixNativePlayerModels.ps1:11",
+      "command": "apicula info",
+      "purpose": "Save Apicula info output per supplied player model path",
+      "frequency": {"rule": "one per supplied path", "count": null},
+      "timing": {"childMilliseconds": null, "status": "not run"},
+      "failure": "Missing executable throws; output redirected to file; no explicit exit-code check.",
+      "nativeCandidates": ["src/DqixDesktop/DqixModelResources.cs"]
+    }
+  ],
+  "nativeDecoding": {
+    "models": ["src/DqixDesktop/DqixModelResources.cs", "src/DqixDesktop/Models/DqixModelPreview.cs"],
+    "textures": ["src/DqixDesktop/Graphics/DqixTextureEvidence.cs", "src/DqixDesktop/Graphics/DqixGraphics.cs", "src/DqixDesktop/DqixModelResources.cs"],
+    "maps": ["src/DqixDesktop/Maps/DqixAreaScenes.cs", "src/DqixDesktop/DqixMapGeometryExport.cs", "src/DqixDesktop/Maps/"],
+    "animations": ["src/DqixDesktop/DqixModelResources.cs"],
+    "completeness": "Native readers already decode and feed some paths; model preview, map scenes, and broad export still retain Apicula conversion dependencies."
+  },
+  "measurements": {
+    "candidateContextsInspected": 3216,
+    "candidateStageActionMilliseconds": 389809,
+    "candidateStageTotalMilliseconds": 408934.2106,
+    "textureStageActionMilliseconds": 2517777,
+    "textureStageTotalMilliseconds": 2626143.2848,
+    "fullCleanRoomPreparationMilliseconds": 3304893,
+    "fullPreparationSource": "docs/release/BUILD-RECEIPT.md; prior accepted exe/head, not this branch",
+    "perChildApiculaMilliseconds": "unmeasured"
+  },
+  "phases2to6": [
+    {"rank": 1, "phase": 2, "name": "optionalize native preparation", "files": ["src/DqixDesktop/Preparation/CandidateNitro.cs", "src/DqixDesktop/Preparation/CandidateStage.cs", "src/DqixDesktop/Preparation/StageResources.cs", "scripts/DqixPreparationStages.ps1", "tests/"], "risk": "high: candidate coverage, reference binding, and palette correctness"},
+    {"rank": 2, "phase": 3, "name": "native model preview first", "files": ["src/DqixDesktop/DqixModelResources.cs", "src/DqixDesktop/Graphics/DqixTextureEvidence.cs", "src/DqixDesktop/Models/DqixModelPreview.cs", "tests/"], "risk": "high: geometry/material/skeleton parity and cache identity"},
+    {"rank": 3, "phase": 4, "name": "native map scene path", "files": ["src/DqixDesktop/Maps/DqixAreaScenes.cs", "src/DqixDesktop/Maps/", "src/DqixDesktop/DqixMapGeometryExport.cs", "tests/"], "risk": "high: shared banks and area variants can affect many scenes"},
+    {"rank": 4, "phase": 5, "name": "direct native exports", "files": ["src/DqixDesktop/DqixTextureExport.cs", "src/DqixDesktop/DqixModelResources.cs", "src/DqixDesktop/Graphics/DqixTextureEvidence.cs", "tests/"], "risk": "medium-high: export fidelity and compatibility"},
+    {"rank": 5, "phase": 6, "name": "prove independence and separately decide distribution", "files": ["focused validation scripts/tests", "docs/workbench/", "packaging only after later approval"], "risk": "high: full coverage parity across 8804 model contexts and 669 map areas"}
+  ],
+  "excludedAreasChanged": []
+}
