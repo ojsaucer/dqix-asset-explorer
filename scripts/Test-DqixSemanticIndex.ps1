@@ -48,7 +48,7 @@ function Check-Index([string]$dir, [string]$workspace, [bool]$expectState) {
     Assert ($manifest.SchemaVersion -eq 1) 'manifest SchemaVersion'
     Assert ($manifest.Status -eq 'complete') 'manifest Status complete'
     Assert ($manifest.RomSHA256 -eq $cp.RomSHA256) 'manifest RomSHA256 matches checkpoint'
-    Assert ($index.Generator -eq 'DqixSemanticIndexGenerator/1.3') "index Generator 1.3, got $($index.Generator)"
+    Assert ($index.Generator -eq 'DqixSemanticIndexGenerator/1.4') "index Generator 1.4, got $($index.Generator)"
     Assert ($manifest.Output.SHA256 -eq (Sha256File $indexPath)) 'manifest output sha256 matches index file'
     Assert ([int]$manifest.Output.Bytes -eq (Get-Item -LiteralPath $indexPath).Length) 'manifest output byte count'
     foreach ($ev in $manifest.Evidence) {
@@ -413,7 +413,9 @@ if ([string]::IsNullOrWhiteSpace($Workspace)) {
         [void][IO.Directory]::CreateDirectory((Join-Path $ws 'checkpoint'))
         [void][IO.Directory]::CreateDirectory($dir)
         [IO.File]::WriteAllText((Join-Path $ws 'checkpoint\viewer-checkpoint.json'), ('{"SchemaVersion":1,"RomSHA256":"' + $rom + '"}'), (New-Object Text.UTF8Encoding($false)))
-        $index = [ordered]@{ Kind = 'dqix-semantic-index'; SchemaVersion = 1; RomSHA256 = $rom; Source = @{ Inputs = @(@{ Path = 'inventory:universal-inventory.json'; SHA256 = ('1' * 64) }) }; Entities = @() }
+        $sampleField = @{ Value = 8; Type = 'u16'; Unit = 'HP'; State = 'Verified'; Provenance = @{ SourceTable = 'UNPACKED/data/data/prm/mon_btldata.nat'; Offset = '+0x5C'; InternalIdJoin = 'internalMonsterId=1'; Note = 'synthetic consumer fixture' } }
+        $sampleEntity = @{ EntityId = 'monster:0001'; EntityType = 'monster'; Names = @(); Internal = @{ MonsterNumber = 1; BestiaryNumber = 1 }; Resources = @(); Relationships = @(); Metadata = @{}; MonsterData = @{ Fields = @{ maxHp = $sampleField } } }
+        $index = [ordered]@{ Kind = 'dqix-semantic-index'; SchemaVersion = 1; RomSHA256 = $rom; Source = @{ Inputs = @(@{ Path = 'inventory:universal-inventory.json'; SHA256 = ('1' * 64) }) }; Entities = @($sampleEntity) }
         $indexPath = Join-Path $dir 'semantic-index.json'
         $utf8 = New-Object Text.UTF8Encoding($false)
         [IO.File]::WriteAllText($indexPath, ($index | ConvertTo-Json -Depth 10), $utf8)
@@ -423,6 +425,10 @@ if ([string]::IsNullOrWhiteSpace($Workspace)) {
         [IO.File]::WriteAllText($manifestPath, $manifestText, $utf8)
         $loaded = [Dqix.Working.DqixSemanticIndex]::Load($ws, $rom)
         AssertGate ($loaded.IsLoaded -and $loaded.Status -ceq 'loaded') 'complete manifest loads'
+        $sample = $null
+        $hasSample = $loaded.TryGet('monster:0001', [ref]$sample)
+        $sampleGameplay = if ($sample) { $sample.MonsterDataFields['maxHp'] } else { $null }
+        AssertGate ($hasSample -and $sampleGameplay -and $sampleGameplay.Value -eq 8 -and $sampleGameplay.State -ceq 'Verified' -and $sampleGameplay.SourceTable -like '*mon_btldata.nat' -and $sampleGameplay.Offset -ceq '+0x5C' -and $sampleGameplay.InternalIdJoin -like '*internalMonsterId=1*') 'monster gameplay value and provenance parsed'
         $fromCheckpoint = [Dqix.Working.DqixSemanticIndex]::Load($ws, '')
         AssertGate ($fromCheckpoint.IsLoaded) 'checkpoint ROM hash fallback loads'
         $missing = [Dqix.Working.DqixSemanticIndex]::Load((Join-Path $temp 'missing'), $rom)

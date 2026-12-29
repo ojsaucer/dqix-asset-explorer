@@ -195,7 +195,7 @@ Assert (@($facts | Where-Object { $_.NewIconPresent }).Count -eq 1176) '1176 nat
 # Load the generated index and check every entity against the expected links.
 $index = Read-Json $indexPath
 $manifest = Read-Json $manifestPath
-Assert ($index.Generator -eq 'DqixSemanticIndexGenerator/1.3' -and $index.SchemaVersion -eq 1) 'generator 1.3 schema 1'
+Assert ($index.Generator -eq 'DqixSemanticIndexGenerator/1.4' -and $index.SchemaVersion -eq 1) 'generator 1.4 schema 1'
 Assert ($manifest.Status -eq 'complete' -and $manifest.Kind -eq 'dqix-semantic-index-manifest') 'manifest complete'
 Assert ($index.Entities.Count -eq 2560 -and [int]$index.Counts.Entities -eq 2560) '2560 entities'
 $byId = @{}
@@ -415,7 +415,7 @@ Assert (@($index.Entities | ForEach-Object { $_.Relationships } | Where-Object {
 
 # Manifest before/after counts and remaining gaps.
 $cov = $manifest.EquipmentItemCoverage
-Assert ($null -ne $cov -and $manifest.Status -eq 'complete' -and $manifest.Generator -eq 'DqixSemanticIndexGenerator/1.3') 'manifest complete generator 1.3'
+Assert ($null -ne $cov -and $manifest.Status -eq 'complete' -and $manifest.Generator -eq 'DqixSemanticIndexGenerator/1.4') 'manifest complete generator 1.4'
 Assert ($manifest.Output.SHA256.ToLowerInvariant() -eq (Get-FileHash -LiteralPath $indexPath -Algorithm SHA256).Hash.ToLowerInvariant()) 'manifest output hash matches semantic-index.json'
 Assert ($cov.Equipment.Definitions -eq 944 -and $cov.Items.Definitions -eq 1178) 'manifest coverage definitions 944/1178'
 Assert ($cov.Equipment.ModelClasses.verified -eq 5 -and $cov.Equipment.ModelClasses.inferred -eq 887 -and $cov.Equipment.ModelClasses.no_dedicated_model -eq 52) 'manifest equipment model classes 5/887/52'
@@ -428,7 +428,7 @@ Assert ($null -ne $s6 -and $s6.SharedModelGroups.EquipmentWithGroup -eq 305 -and
 $bf = $s6.BeforeAfter.Before; $af = $s6.BeforeAfter.After
 Assert ($bf.EquipmentIconLinked -eq 753 -and $bf.EquipmentIconMissing -eq 191 -and $bf.ItemIconLinked -eq 985 -and $bf.ItemIconMissing -eq 193) 'manifest before icons 753/191 and 985/193'
 Assert ($bf.EquipmentOwnNumberModelMissing -eq 233 -and $bf.EquipmentNoDedicatedModel -eq 233) 'manifest before no-model equipment 233'
-Assert ($af.Generator -eq 'DqixSemanticIndexGenerator/1.3' -and $af.EquipmentIconLinked -eq 944 -and $af.EquipmentIconMissing -eq 0 -and $af.ItemIconLinked -eq 1176 -and $af.ItemIconMissing -eq 2) 'manifest after icons 944/0 and 1176/2'
+Assert ($af.Generator -eq 'DqixSemanticIndexGenerator/1.4' -and $af.EquipmentIconLinked -eq 944 -and $af.EquipmentIconMissing -eq 0 -and $af.ItemIconLinked -eq 1176 -and $af.ItemIconMissing -eq 2) 'manifest after icons 944/0 and 1176/2'
 Assert ($af.EquipmentOwnNumberModelMissing -eq 52 -and $af.EquipmentNoDedicatedModel -eq 52) 'manifest after no-model equipment 52'
 Assert ($af.EquipmentUnresolvedEntities -eq 52 -and $af.ItemUnresolvedEntities -eq 286 -and $af.SharedModelGroupsWithGroup -eq 305 -and $af.TextureMaterialBindingParseFailures -eq 0) 'manifest after unresolved 52/286, groups 305, texture failures 0'
 Assert ($af.TechnicalFilenameVerified -eq 5 -and $af.TechnicalFilenameInferred -eq 887 -and $af.TechnicalFilenameUnresolved -eq 52) 'manifest after TechnicalFilename 5/887/52'

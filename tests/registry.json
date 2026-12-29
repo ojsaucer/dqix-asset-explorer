@@ -5948,20 +5948,21 @@
                       "Area":  "research",
                       "Classification":  "fresh-rom",
                       "Gate":  false,
-                      "Prerequisites":  [ "USA YDQE ROM, Bun, extracted DQ9 companion pack" ],
+                      "Prerequisites":  [ "USA YDQE ROM, prepared workspace from that ROM, Bun, extracted DQ9 companion pack" ],
                       "Params":  {
                                      "RomPath":  true,
                                      "Checkpoint":  false,
-                                     "Workspace":  false,
+                                     "Workspace":  true,
+                                     "InventoryPath":  false,
                                      "UiSwitch":  false,
                                      "CompanionPackPath":  true
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixMonsterRecords.ps1 -RomPath <USA YDQE ROM> -CompanionPackPath <DQ9 companion pack>",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixMonsterRecords.ps1 -RomPath <USA YDQE ROM> -CompanionPackPath <DQ9 companion pack> -Workspace <prepared workspace from same ROM> [-InventoryPath <inventory.json>]",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-29"
                                    },
-                      "Note":  "Read-only real-ROM regression for all 438 mon_moddata records: verifies exact joins and copied fields against mon_btldata, packed word remapping, all 23 field-slice classifications, the agility/defence counterexamples, 30 companion comparisons, and all 42 no-drop omissions. Writes only temporary JSON and deletes it."
+                      "Note":  "Read-only real-ROM regression for all 438 mon_moddata records and a generated semantic index: verifies joins/copies, all 18 additive MonsterData fields with source/offset/internal-ID/state provenance, 30 named stat comparisons, all 42 Never drop omissions, and that three Unknown slices are absent. Requires a prepared workspace with the same ROM hash; writes generated JSON only under TEMP and deletes it."
                   }
               ],
     "Drivers":  [

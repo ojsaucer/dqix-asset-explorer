@@ -239,9 +239,32 @@ The direct consumer is now proved in the USA overlay, independently of the ident
 3. `DeserializeElementBuffers020a8e9c` copies the four-byte header, calls `GetElementsByteSize020a8f60`, and that function returns `count * 64`. The USA file header is `0x000001B6` (count 438); therefore this overlay allocates and copies exactly 28,032 body bytes as 438 64-byte entries. This is direct read/deserialization evidence from the runtime battle overlay.
 4. Independently, `func_020a8fd0` declares a 64-byte `Struct020a9304` with the matching layout: six u16 values at `+0x00..+0x0B`, u32 at `+0x0C`, 24 bytes at `+0x10..+0x27`, u32s at `+0x28/+0x2C`, bytes at `+0x30/+0x31`, and six u16s at `+0x32..+0x3D`, then two bytes of compiler padding. It binary-searches entries by the first u16 and copies selected 64-byte records. This corroborates the row shape; the direct path in steps 1-3 already proves the file is read.
 
-Pinned source links: [overlay loader at ZevyaDev/dqix-decomp@e40c44b](https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Overlay_17/017_0219fda0.cpp), [64-byte deserializer](https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Main/DeserializeElementBuffers020a8e9c.cpp), and [count-times-64 size function](https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Main/GetElementsByteSize020a8f60.cpp). The DQ9Recompiled hooks inspected read `mon_btldata`/`mon_data` for their companion report and `mon_data` for extra-monster mapping; they were not evidence for this runtime path. `DqixGameplayData.cs` remains a raw stride-64 preview, and the semantic generator still sources its model/stats relations from `mon_data`/`mon_btldata`. No application code or shared semantic contract was changed.
+Pinned source links: [overlay loader at ZevyaDev/dqix-decomp@e40c44b](https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Overlay_17/017_0219fda0.cpp), [64-byte deserializer](https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Main/DeserializeElementBuffers020a8e9c.cpp), and [count-times-64 size function](https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Main/GetElementsByteSize020a8f60.cpp). The DQ9Recompiled hooks inspected read `mon_btldata`/`mon_data` for their companion report and `mon_data` for extra-monster mapping; they were not evidence for this runtime path. `DqixGameplayData.cs` remains a raw stride-64 preview; Generator 1.4 adds the verified and corroborated fields below to the semantic index. The reader's data model parses their values and provenance; the Avalonia shell, rendering code, and coverage ledger were not changed.
 
 The overlay read proves the consumer and its record stride. It does not by itself prove which downstream battle operations read every byte; the three Unknown slices below remain unresolved at the byte-semantics level.
+
+## Semantic index fields and consumer contract
+
+Generator 1.4 adds an optional top-level `MonsterData` object to each monster entity. Its
+`Fields` object contains `internalMonsterId`, `bestiaryNumber`, `localizedNames`, `modelCode`,
+`maxHp`, `maxMp`, `attack`, `defence`, `agility`, `experience`, `gold`, `elementResistances`,
+`plainAttackResistance`, `ailmentResistances`, `commonDrop`, `rareDrop`, `extraActions`, and
+`actionNumbers`. Existing `Internal` and `Metadata` fields keep their names, types, and meanings.
+
+Every field entry has `Value`, `Type`, `Unit`, `State`, and `Provenance`. Provenance contains
+`SourceTable`, `Offset`, `InternalIdJoin`, and `Note`. Optional `DisplayValue` is presentation-only;
+the raw value remains authoritative. Stats cite their exact `mon_btldata.nat` offset and the
+matching `mon_moddata.nat` offset in the note. Resistance, extra-action, and action-number fields
+retain their Corroborated state and cite their source offsets. Drop values retain numeric item IDs
+and chance steps; step 7 carries `DisplayValue: "Never"`. Action numbers remain numeric. The three
+Unknown slices are not serialized into the default `Fields` object.
+
+Consumers read `SEMANTIC_INDEX/semantic-index.json` and check
+`SEMANTIC_INDEX/semantic-index.manifest.json` for complete status and matching ROM identity.
+Agent 2's reader/browser path is `src/DqixDesktop/Data/DqixSemanticIndex.cs` and
+`src/DqixDesktop/Shell/DqixMonsterPage.cs`; the reader exposes values and provenance through
+`DqixSemanticEntity.MonsterDataFields`. Agent 3's UI consumes the same JSON contract. Presentation
+does not need to read the ROM tables directly.
 
 ## References and provenance
 
