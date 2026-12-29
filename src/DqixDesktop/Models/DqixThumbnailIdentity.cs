@@ -102,8 +102,8 @@ public sealed class DqixThumbnailResolvedPose
     public string ClipRule = "";          // "exact-stand", "first-clip", "explicit", "none"
     public int ClipIndex = -1;
     public string ClipName = "";
-    public double FrameFraction = -1.0;   // 0.0, 0.5 or 0.8 when resolved by policy
-    public int FrameAttempt = -1;         // 0, 1, 2 for the 0/50/80 policy; material frame index otherwise
+    public double FrameFraction = -1.0;   // 0.0, 0.5, 0.8 or a fallback position when resolved by policy
+    public int FrameAttempt = -1;         // 0, 1, 2 for the 0/50/80 policy; 3..11 for fallback positions; material frame index otherwise
     public bool UsedOtherClipFallback;
     public bool UsedIgnoreAlphaFallback;
     public bool UsedRestFallback;

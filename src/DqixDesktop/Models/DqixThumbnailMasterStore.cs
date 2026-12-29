@@ -42,6 +42,10 @@ public sealed class DqixThumbnailMasterEntry
     public string FallbackDetail;
     public object ResolvedPose;
     public bool Visible;
+    // Frame-sampling rule version that produced this master. Old indexes lack the field (0);
+    // only a blank master from an older version is retried, so visible masters stay cached.
+    public int SamplingVersion;
+    public int FrameEvaluations;
     public int Width, Height;
     public long Bytes;
     public DateTime CreatedUtc, LastAccessUtc;
@@ -224,6 +228,8 @@ public sealed class DqixThumbnailMasterStore : IDisposable
     public const int MasterWidth = 256;
     public const int MasterHeight = 256;
     public const string StoreVersion = "dqix-thumbnail-master-1";
+    // Version 2 adds the 0/50/80 fallback sampling positions (Jay 2026-12-28).
+    public const int SamplingRuleVersion = 2;
     public const int MaxUnavailable = 512;
     const int SchemaVersion = 1;
     const string IndexFileName = "index-v1.json";
@@ -240,6 +246,7 @@ public sealed class DqixThumbnailMasterStore : IDisposable
         public string MasterKey, File, PngSha256, ContextId, SourceSha256, NativeSha256, InventorySha256;
         public string PoseFingerprint, RenderFingerprint, Generator, GeneratorVersion, FallbackReason, FallbackDetail;
         public ResolvedPoseRecord ResolvedPose = new ResolvedPoseRecord();
+        public int SamplingVersion, FrameEvaluations;
         public int Width, Height;
         public long Bytes;
         public bool Visible;
@@ -467,7 +474,8 @@ public sealed class DqixThumbnailMasterStore : IDisposable
             PoseFingerprint = record.PoseFingerprint ?? "", RenderFingerprint = record.RenderFingerprint ?? "",
             Generator = record.Generator ?? "", GeneratorVersion = record.GeneratorVersion ?? "",
             FallbackReason = record.FallbackReason ?? "", FallbackDetail = SanitizeDetail(record.FallbackDetail),
-            ResolvedPose = storedPose, Visible = record.Visible, Width = record.Width, Height = record.Height, Bytes = record.Bytes,
+            ResolvedPose = storedPose, Visible = record.Visible, SamplingVersion = record.SamplingVersion,
+            FrameEvaluations = record.FrameEvaluations, Width = record.Width, Height = record.Height, Bytes = record.Bytes,
             CreatedUtc = ParseIso(record.CreatedUtc), LastAccessUtc = ParseIso(record.LastAccessUtc)
         };
     }
@@ -507,7 +515,7 @@ public sealed class DqixThumbnailMasterStore : IDisposable
                             Bytes = info.Length, Width = MasterWidth, Height = MasterHeight,
                             CreatedUtc = info.CreationTimeUtc, LastAccessUtc = info.LastAccessTimeUtc,
                             Generator = "", GeneratorVersion = "", FallbackReason = "", FallbackDetail = "",
-                            ResolvedPose = new DqixThumbnailStoredPose()
+                            ResolvedPose = new DqixThumbnailStoredPose(), SamplingVersion = SamplingRuleVersion
                         };
                         if (existing != null) totalBytes -= existing.Bytes;
                         entries[key] = entry;
@@ -589,6 +597,7 @@ public sealed class DqixThumbnailMasterStore : IDisposable
                 Generator = entry.Generator ?? "", GeneratorVersion = entry.GeneratorVersion ?? "",
                 FallbackReason = entry.FallbackReason ?? "", FallbackDetail = entry.FallbackDetail ?? "",
                 ResolvedPose = PoseToRecord(entry.ResolvedPose), Visible = entry.Visible,
+                SamplingVersion = entry.SamplingVersion, FrameEvaluations = entry.FrameEvaluations,
                 CreatedUtc = Iso(entry.CreatedUtc), LastAccessUtc = Iso(entry.LastAccessUtc)
             });
         }
@@ -767,6 +776,7 @@ public sealed class DqixThumbnailMasterStore : IDisposable
         string fallbackReason = DqixThumbnailReflection.Text(result, "FallbackReason") ?? "";
         string fallbackDetail = SanitizeDetail(DqixThumbnailReflection.Text(result, "FallbackDetail"));
         bool visible = DqixThumbnailReflection.Bool(result, "Visible");
+        int frameEvaluations = DqixThumbnailReflection.Int(result, "FrameEvaluations", 0);
         ResolvedPoseRecord pose = PoseToRecord(DqixThumbnailReflection.Get(result, "ResolvedPose"));
         byte[] png;
         using (Bitmap copy = DqixThumbnailBitmapTools.CloneArgb(image))
@@ -824,7 +834,9 @@ public sealed class DqixThumbnailMasterStore : IDisposable
                 NativeSha256 = identity.NativeSha256 ?? "", InventorySha256 = identity.InventorySha256 ?? "",
                 PoseFingerprint = identity.PoseFingerprint ?? "", RenderFingerprint = identity.RenderFingerprint ?? "",
                 Generator = generator, GeneratorVersion = generatorVersion, FallbackReason = fallbackReason,
-                FallbackDetail = fallbackDetail, ResolvedPose = pose, Visible = visible, CreatedUtc = now, LastAccessUtc = now
+                FallbackDetail = fallbackDetail, ResolvedPose = pose, Visible = visible,
+                SamplingVersion = SamplingRuleVersion, FrameEvaluations = frameEvaluations,
+                CreatedUtc = now, LastAccessUtc = now
             };
             entries[key] = entry;
             relativeFiles[key] = ExpectedRelative(key);

@@ -326,6 +326,13 @@ public sealed class DqixThumbnailCache : IDisposable
         return Same(metadata.ContextId, identity.ContextId) && Same(metadata.SourceSha256, identity.SourceSha256) &&
             Same(metadata.NativeSha256, identity.NativeSha256) && Same(metadata.InventorySha256, identity.InventorySha256);
     }
+    // A cached blank master from an older sampling rule retries once under the new rule. Visible
+    // masters and blanks already produced by the current rule stay cached without a re-render.
+    static bool NeedsSamplingRetry(DqixThumbnailMasterEntry metadata)
+    {
+        return metadata != null && !metadata.Visible &&
+            metadata.SamplingVersion < DqixThumbnailMasterStore.SamplingRuleVersion;
+    }
 
     public DqixThumbnailLookup Lookup(object identity, CancellationToken token)
     {
@@ -364,7 +371,7 @@ public sealed class DqixThumbnailCache : IDisposable
                 DisplayMemoryEntry display;
                 if (displayMemory.TryGetValue(displayKey, out display))
                 {
-                    if (MatchesIdentity(display.Metadata, current))
+                    if (MatchesIdentity(display.Metadata, current) && !NeedsSamplingRetry(display.Metadata))
                     {
                         display.LastUseUtc = DateTime.UtcNow;
                         result.Found = true;
@@ -382,7 +389,7 @@ public sealed class DqixThumbnailCache : IDisposable
             MasterMemoryEntry master;
             if (masterMemory.TryGetValue(masterKey, out master))
             {
-                if (MatchesIdentity(master.Metadata, current))
+                if (MatchesIdentity(master.Metadata, current) && !NeedsSamplingRetry(master.Metadata))
                 {
                     master.LastUseUtc = DateTime.UtcNow;
                     if (masterSize)
@@ -401,10 +408,11 @@ public sealed class DqixThumbnailCache : IDisposable
                     result.Image = resized;
                     return result;
                 }
+                removeDisplaysForMasterLocked(masterKey);
                 RemoveMasterLocked(masterKey);
             }
         }
-        if (!hasEntry) return result;
+        if (!hasEntry || NeedsSamplingRetry(entry)) return result;
 
         Bitmap fromDisk = store.ReadMaster(entry, token);
         if (fromDisk == null) return result;
