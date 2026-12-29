@@ -332,7 +332,7 @@ foreach($item in $selected) {
     # and decoded-pixel comparison is the parity criterion; process completion remains recorded.
     $allEqual=($proc.HasExited -and $missing.Count -eq 0 -and $extra.Count -eq 0 -and @($different|Where-Object {!$_.equal}).Count -eq 0 -and $unresolved.Count -eq 0)
     $rows.Add([ordered]@{
-        context=$contextName;area=$item.Area;sourceFiles=@($item.Files|ForEach-Object {$_.Name});features=@{textured=($item.TextureCount -gt 0);untextured=[bool]$item.Untextured;sharedPalette=[bool]$item.SharedPalette;multiMaterial=[bool]$item.MultiMaterial;patternAnimation=($item.PatternCount -gt 0);patternReferences=$item.PatternCount}
+        context=$contextName;area=$(if ($null -ne $item.PSObject.Properties['Area']) { $item.Area } else { $null });sourceFiles=@($item.Files|ForEach-Object {$_.Name});features=@{textured=($item.TextureCount -gt 0);untextured=[bool]$item.Untextured;sharedPalette=[bool]$item.SharedPalette;multiMaterial=[bool]$item.MultiMaterial;patternAnimation=($item.PatternCount -gt 0);patternReferences=$item.PatternCount}
         apicula=[ordered]@{startUtc=$apStart.ToString('o');endUtc=$apEnd.ToString('o');milliseconds=$apClock.ElapsedMilliseconds;exitCode=$proc.ExitCode;processExited=$proc.HasExited;pngCount=$aFiles.Count;pngs=$aFiles}
         native=[ordered]@{startUtc=$nativeStart.ToString('o');endUtc=$nativeEnd.ToString('o');milliseconds=$nativeClock.ElapsedMilliseconds;exitCode=0;pngCount=$nFiles.Count;pngs=$nFiles;unresolvedReferences=$unresolved;parseErrors=@($context.Errors)}
         parity=[ordered]@{equal=$allEqual;matched=@($different).Count;missingFromNative=$missing;extraInNative=$extra;pixelComparisons=$different}

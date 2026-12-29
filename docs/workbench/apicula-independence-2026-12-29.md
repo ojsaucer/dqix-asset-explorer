@@ -20,7 +20,11 @@ Two accepted 200-context runs on prepared USA inputs measured the same bounded o
 
 Both samples are bounded samples from the prepared workspace. They do not include scan, selection, input copying, pixel comparison, full 2D candidate generation, texture stage, or index/library stage. The two accepted reports each establish a paired run on the same real inputs within that run and the same output counts; the retained machine-readable receipt in this checkout is sample A. Sample B is carried forward from the accepted measurement report, and its exact context list is not retained here. This is not a whole-workspace or whole-ROM speed claim.
 
-A fresh attempt to repeat the saved-list run and a second attempt using the harness’s deterministic selection both stopped before conversion with the same harness error: `Only 0 candidate contexts available; requested 200.` No time from either failed attempt is counted. Repeating that harness route is stopped; the candidate batch selector needs repair before another measurement.
+The selector failure was caused by joining manifest paths that were already absolute beneath the workspace to the workspace a second time. The fix resolves absolute paths directly and relative paths beneath the workspace, selects an explicit context list exactly, and throws a diagnostic error if a request for N contexts produces zero. Its focused regression passed 4 checks. The fix is commit `469ba5d`.
+
+The exact list for this repeated bounded sample is retained at [`artifacts/apicula-independence-2026-12-29/candidate-contexts-200.json`](../../artifacts/apicula-independence-2026-12-29/candidate-contexts-200.json). Three fresh paired runs used those same 200 contexts in the same order, including 20 pattern-animation contexts. Each pair wrote 566 PNGs on both sides; every name set matched and all 566 decoded pixel buffers were equal. Timings were Apicula 29,031 / 30,562 / 29,039 ms (median 29,039 ms, range 29,031–30,562, spread 1,531 ms) and native 5,179 / 5,048 / 4,489 ms (median 5,048 ms, range 4,489–5,179, spread 690 ms). This remains a bounded conversion sample, not a whole candidate-stage measurement.
+
+Separately, three paired `CandidateStage.RunFull` runs used the same complete prepared-workspace candidate inputs: 3,216 product Nitro context groups plus prepared 2D inputs. The exact input list is retained at [`artifacts/apicula-independence-2026-12-29/candidate-stage-contexts-all.json`](../../artifacts/apicula-independence-2026-12-29/candidate-stage-contexts-all.json), with per-run inputs and output comparison summaries at [`candidate-stage-paired-summary.json`](../../artifacts/apicula-independence-2026-12-29/candidate-stage-paired-summary.json). Native times were 99,786.4 / 102,415.7 / 87,550.5 ms (median 99,786.4 ms, range 87,550.5–102,415.7, spread 14,865.2 ms). Apicula times were 180,956.6 / 260,026.0 / 225,106.1 ms (median 225,106.1 ms, range 180,956.6–260,026.0, spread 79,069.3 ms). These are measurements of the same stage and same input set, but they do **not** establish an acceptable native win because output parity failed: each native run wrote 21,136 PNGs and each Apicula run wrote 21,127; the name sets had 0 missing-from-native, 9 native-only, and 21,127 matched names. Of those matched names, 7,226 were pixel-equal and 13,901 were pixel-different, totaling 9,287,702 differing pixels. Timings are reported as observations only, not as a speed claim. The 9 native-only names are `images/i0021128.png` through `images/i0021136.png`.
 
 ### Prepared-workspace stage receipts (native pipeline only)
 
@@ -47,7 +51,7 @@ The current product stage path is `PrepareService` → `CandidateStage.RunFull`,
 | Accepted 200-context conversion sample A | 566 PNGs | 566 PNGs | 566/566 equal | Bounded context sample. |
 | Accepted 200-context conversion sample B | 566 PNGs | 566 PNGs | 566/566 equal | Bounded context sample. |
 | Prepared workspace `TEXTURE_EXPORT` | 77,036 stage files; no PNGs in this manifest | 77,036 native stage files; no PNGs in this manifest | No full Apicula output-set comparison exists | This is the product resource inventory/extraction stage, not the converter’s `--more-textures` output. |
-| Prepared workspace `TEXTURE_CANDIDATES` | No same-run full Apicula baseline retained | 23,529 files, 21,127 PNGs | No full baseline comparison | Current native receipt is not interchangeable with a full Apicula conversion. |
+| Prepared workspace full candidate stage (`CandidateStage.RunFull`) | 21,127 PNGs in each of 3 runs | 21,136 PNGs in each of 3 runs | 7,226/21,127 matched names pixel-equal; 13,901 pixel-different; 9 native-only; none missing from native | Paired full candidate-stage sample; output parity failed, so no speed claim. |
 | Prepared workspace `TEXTURE_LIBRARY` | No Apicula implementation | 32,263 files, 32,052 PNGs | Not applicable | Native searchable library and index outputs. |
 
 The batch parity criterion was matching PNG name sets plus decoded-pixel equality. Byte-for-byte PNG equality is not required.
@@ -63,7 +67,7 @@ The batch parity criterion was matching PNG name sets plus decoded-pixel equalit
 
 ## 3. Blockers before distribution removal
 
-1. Fix the 200-context batch selector so an explicit list and deterministic selection both resolve actual candidate contexts. Its two attempts in this pass failed before any conversion with `Only 0 candidate contexts available; requested 200.` No new timing is inferred from them.
+1. Explain and resolve the full-stage candidate output discrepancy: 9 native-only names and 13,901 pixel-different matched PNGs. Keep the passing 200-context parity sample distinct from this failed full-stage parity result.
 2. Add or identify a contract-equivalent Apicula path for the full texture export and library/index stages. Today the product texture stage is native and the library/index stage has no Apicula backend; there is no fair paired full-stage timing for them.
 3. Produce repeated, identical-window full candidate-stage timings with the fallback enabled and disabled, then repeat texture export and index timings only if a real alternate path exists. Keep scan/selection separately timed if they are to be part of the total.
 4. Resolve the six palette-unproven bank entries with source evidence, and close the known thumbnail pixel defect with instrumented render-input comparison.
@@ -71,5 +75,5 @@ The batch parity criterion was matching PNG name sets plus decoded-pixel equalit
 
 ## Decision
 
-The evidence shows a real gain on the bounded 200-context candidate conversion slice: 24.750–25.286 seconds saved per measured sample with exact pixel parity. It does not establish a whole-preparation gain because the full candidate stage, texture stage, library/index stage, scan, and selection do not share repeated paired timing windows. Apicula cannot be removed from the distribution on this evidence.
+The evidence shows exact parity on the bounded 200-context candidate conversion sample and repeated same-window timings for the full candidate stage. The full-stage output parity failed substantially (13,901 pixel-different files and 9 native-only files), so its timings do not establish a speed win. Texture stage, library/index stage, scan, and selection still lack contract-equivalent paired timing windows. Apicula cannot be removed from the distribution on this evidence.
 
