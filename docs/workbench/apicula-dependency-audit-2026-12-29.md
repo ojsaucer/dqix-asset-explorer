@@ -149,6 +149,61 @@ Results: 20/20 models returned both images; 11/20 were pixel-equal and 9/20 diff
 | `a002597` | `em1520.nsbmd` | 257 |
 
 Two additional real no-texture model probes were not comparable: `a001569/ms_dancer_c1.nsbmd` has no render-script shape draws and Apicula reports empty geometry; `a029597/decoded.nsbmd` has no verified texture or flat colour for material 2. The native thumbnail was refused in both cases, so they have no native-versus-fallback pixel result. This leaves the requested textured/untextured coverage attempted, but no successful untextured parity sample.
+
+## Thumbnail mismatch diagnosis and fresh samples
+
+`GenerateMaster` is the canonical thumbnail stage, not the interactive preview. It produces the 256x256 master image; the interactive preview has additional model browsing, pose/animation controls, and cache orchestration.
+
+### Diagnosis of the original nine differences
+
+I compared each saved native/Apicula pair side by side and measured the two bitmaps. All nine pairs have the same 256x256 output size, zero alpha-channel differences, and no pixels present on only one image's foreground mask. Native material bindings and Apicula `info` select the same texture and palette names for every material that both report. The prior candidate batch also established equal decoded PNG pixels for 566/566 shared texture outputs. These observations rule out a missing part, camera/framing, transparency-mask/alpha-test, and a material texture/palette-name selection error for these nine captures. They do not prove equal UV sampling, vertex-color interpolation, or raster color arithmetic.
+
+| Group | Context / model | Different pixels | Evidence and classification |
+|---|---|---:|---|
+| A | `a002306` / `b018010.nsbmd` | 2,440 | Same foreground mask and alpha; material texture/palette names match. Cause remains unclassified below binding/raster input. |
+| A | `a002543` / `em0010.nsbmd` | 10,572 | Same foreground mask and alpha; material texture/palette names match. Cause remains unclassified below binding/raster input. |
+| A | `a002549` / `em0031.nsbmd` | 1,350 | Same foreground mask and alpha; material texture/palette names match. Cause remains unclassified below binding/raster input. |
+| A | `a002567` / `em0600.nsbmd` | 3,062 | Same foreground mask and alpha; material texture/palette names match. Cause remains unclassified below binding/raster input. |
+| A | `a002569` / `em0710.nsbmd` | 533 | Same foreground mask and alpha; material texture/palette names match. Cause remains unclassified below binding/raster input. |
+| A | `a002570` / `em0720.nsbmd` | 3,289 | Same foreground mask and alpha; material texture/palette names match. Cause remains unclassified below binding/raster input. |
+| A | `a002572` / `em0810.nsbmd` | 2,974 | Same foreground mask and alpha; material texture/palette names match. Cause remains unclassified below binding/raster input. |
+| A | `a002589` / `em1230.nsbmd` | 1,945 | Same foreground mask and alpha; material texture/palette names match. Cause remains unclassified below binding/raster input. |
+| A | `a002597` / `em1520.nsbmd` | 257 | Same foreground mask and alpha; material texture/palette names match. Cause remains unclassified below binding/raster input. |
+
+Group A cannot honestly be assigned to wrong texture/palette, missing transparency, draw-script choice, culling, framing, or missing parts from this evidence. The remaining distinction is the raster's per-pixel color path (including UV/sample and vertex-color behavior), which needs instrumented render inputs or owner review. No rendering code was changed. The agreed thumbnail rules remain in effect: ignore alpha only after zero visible pixels, use single-sided culling, and use the halfway frame when the start frame is empty.
+
+Rerunning those same 20 models reproduced the same equality split: 11/20 equal and 9/20 different, with 26,422 differing pixels in total. Average `GenerateMaster` time was 54.427 ms native and 820.334 ms forced Apicula fallback. Per-context results are unchanged from the table above; per-run timings are not used to infer parity.
+
+### Twenty additional textured models
+
+I selected 20 different USA BMD0 inputs from contexts `a002600` through `a002619`; each source contains a `TEX0` section. Each context was copied to a temporary folder, compared at 256x256, and removed immediately after comparison. All 20 produced both images; no contexts were skipped. Four were pixel-equal and 16 differed, totaling 17,544 differing pixels. Average `GenerateMaster` time was 60.108 ms native and 875.382 ms fallback. This remains thumbnail-only timing, not the whole preparation or interactive preview.
+
+| Context | Model | Different pixels |
+|---|---|---:|
+| `a002600` | `em1610.nsbmd` | 0 |
+| `a002601` | `em1620.nsbmd` | 8 |
+| `a002602` | `em1630.nsbmd` | 89 |
+| `a002603` | `em1631.nsbmd` | 183 |
+| `a002604` | `em1640.nsbmd` | 82 |
+| `a002605` | `em1650.nsbmd` | 1,765 |
+| `a002606` | `em1800.nsbmd` | 49 |
+| `a002607` | `em1810.nsbmd` | 600 |
+| `a002608` | `em1830.nsbmd` | 0 |
+| `a002609` | `encounter.nsbmd` | 0 |
+| `a002610` | `et0000.nsbmd` | 111 |
+| `a002611` | `et0010.nsbmd` | 5,866 |
+| `a002612` | `et0020.nsbmd` | 3,162 |
+| `a002613` | `et0030.nsbmd` | 0 |
+| `a002614` | `et0040.nsbmd` | 1,322 |
+| `a002615` | `et0041.nsbmd` | 13 |
+| `a002616` | `et0042.nsbmd` | 3,883 |
+| `a002617` | `et0050.nsbmd` | 8 |
+| `a002618` | `et0051.nsbmd` | 133 |
+| `a002619` | `et0052.nsbmd` | 270 |
+
+### Untextured model search
+
+There is still no successful untextured native thumbnail parity result. The two original probes remain as documented above. Two more USA files without an embedded `TEX0` marker were checked with Apicula `info`; both failed before a model could be rendered with the same exact parser text, `[ERROR] couldn't parse as a Nitro file: ...: ran out of data`: `a004955/B01M0500.nsbmd` (10,921 bytes) and `a004957/B01M0600.nsbmd` (11,434 bytes). I stopped this no-`TEX0` candidate route after the repeated parser failure. These are not parity comparisons and are not evidence that native rendering is correct for an untextured mesh.
 ## Ranked plan â€” phases 2 to 6
 
 | Rank / phase | Work | Files likely touched | Risk |
