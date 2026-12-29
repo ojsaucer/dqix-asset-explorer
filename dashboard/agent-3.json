@@ -4,8 +4,8 @@
   "work": {
     "title": "Avalonia desktop UI shell and prepared-workspace data",
     "status": "Review",
-    "scope": "Avalonia MVVM shell matched to the approved concept: top bar, icon library rail, thumbnail list, detail tabs, preview stage with floor grid, static axis gizmo, tool strip and disabled playback bar; real catalog data; no GPU viewport yet",
-    "next": "Owner review of the concept match pass; connect the shared catalog, GPU viewport and playback contracts, then make viewport tools and animation controls live",
-    "proof": "Commits e96e078, f95c3fc, 058a301 and ce46e06; docs/workbench/avalonia-shell-2026-12-29.md; Debug build pass; 9 concept-match Windows captures in artifacts/avalonia-concept-match-2026-12-29/ (not committed)"
+    "scope": "Avalonia MVVM shell matched to the approved concept, with four shell defect fixes (rail fit at 150%, top search clear button, wider restore strips with tooltips, full-area workspace-unavailable state with path tried and Retry) and a 28-check real-click/keyboard UI proof; real catalog data; no GPU viewport yet",
+    "next": "Owner review of the concept match pass, the 28-check UI proof and the four defect fixes; connect the shared Agent 1 catalog core and Agent 2 GPU viewport/playback contracts, then make viewport tools and animation controls live",
+    "proof": "Commits e96e078, f95c3fc, 058a301, ce46e06, da574f7 and 9e95946; docs/workbench/avalonia-shell-2026-12-29.md; tests/qa/Invoke-DqixAvaloniaShellUiProof.ps1; Debug build pass; 9 concept-match captures in artifacts/avalonia-concept-match-2026-12-29/ and 28-check proof (summary.json/txt + 22 screenshots) in artifacts/avalonia-shell-ui-proof-2026-12-29/ (not committed)"
   }
 }

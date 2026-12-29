@@ -179,3 +179,66 @@ Known limitations and defects:
 - Window layout auto-fit was verified at 150% scaling on a 1920x1080 display (logical 1280x720); behavior on other DPI/screen sizes is unverified.
 - Search box placeholder is clipped slightly at narrow browser widths; top-bar search is wide enough at default width.
 - Existing WinForms app was not rebuilt or run in this cycle; its project files were not modified.
+
+## Click-through and keyboard proof + defect fixes — third review (2026-12-29)
+
+- Commit: `9e95946` on `work/agent3-avalonia-ui-2026-12-29` (after `da574f7`); not pushed or merged. The documentation and dashboard update follow in the next commit.
+- Automation: `tests/qa/Invoke-DqixAvaloniaShellUiProof.ps1` (non-root and not named `Test-Dqix*`, so it needs no root gate registration). It launches the built app, locates controls with Windows UI Automation, asserts the app window is foreground before each input, and drives real mouse clicks, key presses, hover and typed text through Win32 input (`SendInput`, `keybd_event`, `SetCursorPos`). No `InvokePattern` is used to activate controls. Evidence is written to `artifacts/avalonia-shell-ui-proof-2026-12-29/` (ignored; screenshots contain ROM-derived pixels): `summary.json`, `summary.txt`, 22 PNG captures, `main-prefs.json`, `main-diag.json`, `error-prefs.json`, `error-diag.json`.
+- Result: 28 checks passed, 0 failed, exit code 0. Every check and its evidence is listed in `summary.txt`; the agent inspected `00-shell-loaded.png`, `02-export-menu.png`, `03-game-selector-menu.png`, `04-settings-view.png`, `07-filter-slime.png`, `09-nav-collapsed-restore-strip.png`, `10-browser-collapsed-restore-strip.png`, `20-workspace-unavailable.png` and `21-workspace-recovered.png`. The 9 earlier captures in `artifacts/avalonia-concept-match-2026-12-29/` were not touched.
+- Screenshot method: normal states use `PrintWindow` (clean window surface); menu and restore/tooltip states use a foreground desktop copy because those surfaces float above the main window. The proof ran on Windows at 1920x1080 and 150% scaling with the app auto-fit.
+
+### Real click and key results (final run: 28 passed, 0 failed)
+
+| Check(s) | Input driven | Observed result | Proof |
+| --- | --- | --- | --- |
+| `shell-loads-with-fresh-prefs` | Launch only | Monsters / Abyss diver, 9 realized rows, `main-diag.json`: 438 browser items, 4,101.1 ms load | `00-shell-loaded.png` |
+| `rail-fits-at-150pct` | Launch + UIA geometry | All 21 rail rows inside viewport `0,113 282x933`; Settings row `10,941 262x36`, row bottom 977, `VerticallyScrollable=False` | `01-rail-fit.png` |
+| `export-menu-real-click`, `escape-closes-export-menu` | Click Export, press Escape | 2 items: disabled "Export service not connected yet", enabled "Open Files tab"; menu items 0 after Escape | `02-export-menu.png` |
+| `game-selector-menu-real-click`, `escape-closes-game-selector-menu` | Click "DQIX · USA", press Escape | 2 items: disabled "DQIX · USA (prepared workspace)", enabled "Workspace settings…"; menu items 0 after Escape | `03-game-selector-menu.png` |
+| `settings-gear-real-click` | Click gear | Settings heading and subtitle appear; rail click returns to Monsters | `04-settings-view.png` |
+| `sort-menu-real-click`, `sort-option-real-click-reorders`, `sort-default-order-real-click-restores` | Click sort, click "Name (Z–A)", reopen and click "Default order" | Visible visual row order reversed (Abyss diver…Atlas -> Atlas…Abyss diver) and restored; menus closed each time | `05-sort-menu.png`, `06-sort-z-a.png`, `06b-sort-default-restored.png` |
+| `browser-filter-real-typing`, `escape-clears-browser-filter` | Click filter, atomic keys `slime`, press Escape | Filter value `slime`; visible rows became 9 slime-named monsters; Escape cleared to empty and restored non-slime rows | `07-filter-slime.png` |
+| `grid-toggle-real-click` | Click floor-grid toggle twice | Toggle state On -> Off -> On | `08-grid-off.png` |
+| `nav-collapse-and-restore-real-click` | Click collapse, click restore strip | Rail hidden; restore strip `0,113 54x933` physical, help text and tooltip "Show library rail (Ctrl+Shift+B)"; click restored 282 px rail and hid strip | `09-nav-collapsed-restore-strip.png` |
+| `browser-collapse-and-restore-real-click` | Click collapse, click restore strip | Asset list removed from tree; restore strip `292,113 54x933`, help text and tooltip "Show asset list (Ctrl+B)"; click restored 377 px list and hid strip | `10-browser-collapsed-restore-strip.png` |
+| `tab-switch-real-click` | Click Animations, Statistics, Preview tabs | Animations shows "Animation resources" with preview tools hidden; Statistics shows "Values from the existing semantic index."; Preview returns stage | `11-animations-tab.png`, `12-statistics-tab.png` |
+| `asset-row-real-click-selects` | Click second visible row | Detail title became Bomboulder, row selection true | `13-asset-row-selected.png` |
+| `asset-list-keyboard-traversal` | Down arrow, Up arrow in list | Detail Bomboulder -> Boogie manguini -> Bomboulder; focus stayed on ListItem | `14-asset-list-keyboard-down.png` |
+| `rail-keyboard-tab-traversal` | Click Monsters, Tab, Tab, Shift+Tab | Focus Nav_monsters -> Nav_characters -> Nav_equipment -> Nav_characters | `15-rail-keyboard-tab.png` |
+| `ctrl-k-focuses-search`, `ctrl-f-focuses-search` | Ctrl+K, Ctrl+F from Nav_monsters | Focused element became Edit GlobalSearchBox both times | `16-ctrl-k-search-focus.png` |
+| `search-clear-button-real-click` | Ctrl+F, atomic keys `slime`, click clear button | Typed `slime`; clear button `1387,52 39x38`; title "Search results" with 9 slime rows; click cleared value to empty, hid button, returned Monsters with 9 rows | `17-search-active-clear-button.png`, `18-search-cleared.png` |
+| `disabled-stage-controls-remain-disabled` | UIA state check | Fit to viewport, Viewport screenshot, Expand viewport all `IsEnabled=False` (tooltips unchanged) | `19-disabled-stage-controls.png` |
+| `main-diagnostics-written` | Read `main-diag.json` | Workspace set, load error null, 438 browser items, selected `abyss diver` | `main-diag.json` |
+| `error-state-hides-shell-shows-path-and-retry`, `error-diagnostics-written` | Launch with a missing temp junction path | Title "Workspace unavailable"; path tried equals missing path; error "Workspace folder not found: …"; Retry enabled; rail, asset list and browser title absent; error diagnostics written | `20-workspace-unavailable.png`, `error-diag.json` |
+| `retry-button-real-click-loads-workspace` | Create directory junction to prepared workspace, click Retry | Recovered Monsters / Abyss diver, 438 items, 3,488.3 ms; diagnostics workspace set and load error null | `21-workspace-recovered.png`, `error-diag.json` |
+| `no-app-process-left` | Process query after run | 0 matching dotnet processes | `summary.txt` |
+
+### Defect fixes
+
+- Restore strips: collapsed columns now use 36 logical px (54 physical px at 150%) instead of 20, with the strip filling the full panel height (`54x933` physical), stronger hover/background and border, an 18 px chevron, `AutomationProperties.Name`/`HelpText`, and tooltips "Show library rail (Ctrl+Shift+B)" and "Show asset list (Ctrl+B)". Both tooltips are visible in `09-…` and `10-…`.
+- Top search clear button: a 26 logical px circular clear button with a new close icon appears when the global search has text, hides the Ctrl K hint, invokes `ClearGlobalSearchCommand` (cancels the debounce, empties the field, restores the previous browser category and selection via the normal empty-query path), and disappears when empty. Verified with a real click: value `slime` -> empty, "Search results" -> Monsters.
+- Rail fit: compact rail row padding (9,3), no row margin, smaller section-header spacing, and `AllowAutoHide=False` on the rail scroll viewer. At 150% on 1920x1080 all 21 rows and all three groups, including Workspace (Favorites, Recent, Settings), are visible without scrolling; the vertical scroll pattern is no longer scrollable. If a smaller window ever forces overflow, the scrollbar stays visible and reachable rather than auto-hiding.
+- Workspace unavailable state: the three-panel shell now lives in a `ShellColumns` grid hidden while `HasLoadError` is true. A centered full-area error view replaces it with the title, explanation, a card labeled "PATH TRIED" with `AttemptedPathDisplay`, the load error, and a Retry button. Retry re-runs `WorkspaceDiscovery.Locate`, rebuilds the catalog and thumbnail services through a
+ factory (disposing old thumbnails), clears the VM cache and re-initializes. Error launches now write diagnostics with `AttemptedWorkspace` and `LoadError`, and the main diagnostics include the same fields plus `HasGlobalSearchText`.
+- Unchanged: no GPU viewport, no animation playback, no export service and no shared-file edits. Fit/zoom, screenshot and expand stage tools and the playback bar stay disabled with the same honest pending tooltips; the Export menu keeps its disabled "Export service not connected yet" entry.
+
+### Measurements (this PC, Windows, 1920x1080 at 150%)
+
+- Proof checks: 28 passed, 0 failed (automation exit code 0). Full per-check evidence is in `artifacts/avalonia-shell-ui-proof-2026-12-29/summary.txt` and `summary.json`.
+- Window auto-fit physical size: 1896x1014 content window at 0,32 (physical screen coordinates used by UIA).
+- Rail viewport: `0,113 282x933` physical; Settings row at `10,941 262x36`; maximum rail row bottom 977 against viewport bottom 1046 (69 px spare); vertical scrolling not needed (`VerticallyScrollable=False`).
+- Restore strips (collapsed): rail strip `0,113 54x933`, browser strip `292,113 54x933` physical (36 logical px wide); panel widths restored to 282 px and 377 px after clicking each strip.
+- Search clear button: `1387,52 39x38` physical (26 logical px) when global search has text; hidden when empty.
+- Search for `slime`: title "Search results", 9 realized rows (all slime-named); after clear: title "Monsters", 9 realized rows; filter for `slime`: 9 realized slime rows, then restored non-slime rows after Escape.
+- Sort check: Name (Z–A) reversed realized rows from Abyss diver..Atlas to Atlas..Abyss diver; Default order restored Abyss diver..Atlas.
+- Load timings from diagnostics: main run 4,101.1 ms (438 browser items, 0 load error); retry recovery 3,488.3 ms (438 browser items, 0 load error). Error launch wrote diagnostics with the attempted missing path and no workspace before Retry.
+- Earlier concept-match captures remain unchanged at `artifacts/avalonia-concept-match-2026-12-29/` (9 captures plus diag/prefs files). No frame-rate or GPU timing exists because the GPU viewport is still not built.
+
+### Not verified, remaining defects and next action
+
+- Verified by real click/key in this pass: Export menu, game selector menu, Settings gear, sort menu and two sort choices, browser filter typing, Escape closing menus and clearing the filter, grid toggle, both panel collapses and restore strips (including visible tooltips), tab switch (Preview, Animations, Statistics), asset row selection, asset list Up/Down traversal, rail Tab/Shift+Tab traversal, Ctrl+K and Ctrl+F focus, top search clear button, disabled stage controls, workspace-unavailable state, Retry recovery, and no leftover process.
+- Only compiled or inspected statically, not driven by real input in this pass: splitter drag resizing; keyboard traversal through every focusable control outside the tested rail and asset-list paths; hidden/other contextual tabs beyond Animations and Statistics; favorite toggle, back/forward history, recent and favorites navigation; Ctrl+B, Ctrl+Shift+B, Ctrl+D, Alt+Left and Alt+Right shortcuts. Their handlers compile and are unchanged or only lightly touched, but no new real-input claim is made for them here.
+- Not in scope and not built: GPU viewport, animation playback, export service, shared catalog/renderer contract changes, shared-file edits. The stage tools and playback bar remain disabled with the honest pending tooltips; the game selector and export menu keep their honest disabled entries.
+- Known limits kept: cached source texture/composed icon previews are not 3D; maps and unmapped resources say preview unavailable; Statistics remains an extra tab beyond the concept list; proof automation requires an interactive Windows desktop and uses real foreground mouse/keyboard input, so it should not be run while another person is typing or playing on the same desktop; screenshots for popup/tooltip states include the desktop taskbar because they use a screen copy.
+- Next action: owner review of the 28-check proof, its screenshots and the four defect fixes; then connect the shared Agent 1 catalog core and Agent 2 GPU viewport/playback contracts so the viewport tools and playback bar become live and the cached preview stays as fallback. Add real-input coverage for splitter drag and the remaining shortcuts when the shared contracts settle.
+- Blockers: shared catalog/thumbnail/renderer/playback contracts are not settled (Agent 1 owns the portable core, Agent 2 owns the renderer); the original concept image is still not in the workspace.
