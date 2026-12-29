@@ -7,13 +7,44 @@
 - Completed work: new Avalonia 11.3.24 / .NET 10 MVVM project under `src/DqixAvalonia` (assembly `DQIXAssetExplorer.Avalonia`); real prepared-workspace data; three-panel shell; bounded thumbnail cache; composed cached icon previews; persistence; diagnostics; review screenshots.
 - Current work: first reviewable Avalonia shell, ready for owner design review and contract alignment.
 - Next action: match the approved concept image when received; replace adapter calls with the shared Agent 1 core contract and connect the Agent 2 GPU viewport.
-- Blockers: approved concept image has not reached Agent 3; shared catalog/thumbnail/renderer contract is not fixed yet.
+- Blockers (first pass): shared catalog/thumbnail/renderer contract is not fixed yet; the original concept image did not reach the workspace. A written layout description arrived later; see "Concept match pass" below.
 - Checks executed: `dotnet build src/DqixAvalonia/DqixAvalonia.csproj -c Debug` (pass); 11 launch runs on Windows against the prepared workspace (pass; one expected workspace-not-found state).
 - Checks passed: build and 11 launch runs. Failed: 0. Skipped: new-project unit tests (none exist), Linux build/run, WinForms gate (WinForms project untouched), UI click/drag automation.
 - Coverage changes: none; this work does not change the existing coverage ledger.
 - Files modified: `src/DqixAvalonia/**`, `docs/workbench/avalonia-shell-2026-12-29.md`, `docs/workbench/README.md`, `dashboard/agent-3.json`, `.gitignore` (re-includes `/dashboard/`).
 - Evidence locations: `artifacts/avalonia-shell-2026-12-29/` in the worktree (screenshots and diagnostics; ignored because screenshots contain ROM-derived pixels), `dashboard/agent-3.json`.
 - Timestamp UTC: 2026-12-29T08:16:07Z.
+
+## Concept match pass — second review (2026-12-29)
+
+- Commit: `ce46e06` on `work/agent3-avalonia-ui-2026-12-29` (after `e96e078`, `f95c3fc`, `058a301`); not pushed or merged. The documentation and dashboard update follow in the next commit.
+- Reference: `dqix-ui-concept-2026-12-29.md`, the written layout description from Jay's approved image. The image file itself was not in the workspace, so pixel comparison with the original is not possible.
+- Matched in the running shell: one full-width top bar (mint wing mark, "DQIX Asset Explorer", centered rounded "Search all assets" field with "Ctrl K" key hint, folder + "DQIX · USA" selector, gear, thin divider); icon library rail with "Library" (Monsters, Characters, Equipment, Items, Maps, plus real Skills and Effects) and "Resources" (all real resource categories), with a mint rounded highlight on the selected row; asset column (bold title, filter/favorite, sort and collapse icons; rounded "Search monsters" field; thumbnail + name rows with a capitalized first letter; mint rounded border on the selected row); detail header (large title + outline star, small back/forward buttons, mint Export button with download icon and chevron, tabs with mint underline on the active tab); preview stage (dark blue-gray gradient, perspective floor grid, cached preview, top-left cached-source badge, top-right static X/Y/Z gizmo, right tool strip, floating rounded playback bar on monster previews, note below the stage).
+- Honest limits kept: the stage shows the cached source texture part (monster), cached texture (textures), composed cached icon (equipment/items) or "Preview unavailable" (maps and many other categories); it does not render 3D. The badge and note say so. The gizmo is a static orientation indicator, not a live camera. The grid toggle works and controls both the backdrop grid and the tool-strip check state. Fit, screenshot and expand tools are disabled with GPU-pending tooltips. The playback bar is shown only for monster cached previews and is disabled: clip "No clip", frame "0 / 0", speed "1x", with a pending-playback tooltip and caption. Export opens an honest menu ("Export service not connected yet", "Open Files tab"); the "DQIX · USA" menu shows the prepared workspace and opens Settings. No clip names, frame counts, playback or export output are invented.
+- Real controls kept from the first shell: full category list with real counts (empty/unavailable categories stay honest), Statistics tab on monsters (the concept lists four tabs), back/forward history, favorites-only filter, sort menu, panel collapse in panel headers with thin restore strips, Settings view, Ctrl+K and Ctrl+F focus for global search.
+
+- Verification (executed on Windows, 1920x1080 at 150% scaling, window auto-fit to 1918x1070 physical):
+  - `dotnet build src/DqixAvalonia/DqixAvalonia.csproj -c Debug` succeeded with 0 errors and the expected `AVLN3001` runtime-loader warning for the parameterized MainWindow constructor.
+  - 9 launch captures were taken and inspected by the agent in `artifacts/avalonia-concept-match-2026-12-29/` (ignored, not committed because screenshots contain ROM-derived pixels): `01-slime.png` (Slime selected), `02-green-dragon.png` (Green dragon selected; concept example), `03-search-green-dragon.png` (global search "green dragon", 3 results), `04-textures.png` (cached texture, no playback bar), `05-map-unavailable.png` (honest unavailable state), `06-equipment.png` (composed cached icon), `07-collapsed.png` (both panels collapsed, restore strips shown), `08-error.png` (workspace-not-found error), `09-empty.png` (no search matches). Each launch was closed by the capture script; no app process remains. Jay has not reviewed these captures yet.
+- Measurements (from the matching `diag-*.json` files; total load time in ms):
+
+| Capture | Total ms | List items | Preview | Selected |
+| --- | ---: | ---: | --- | --- |
+| 01 slime | 5,753.1 | 438 | Ready | `monster:0001` |
+| 02 green dragon | 3,534.0 | 438 | Ready | `monster:0169` |
+| 03 search "green dragon" | 2,255.6 | 3 | Ready | `monster:0169` |
+| 04 textures | 3,232.7 | 16,026 | Ready | `texture:010100500_01_57855fb9d14b652c` |
+| 05 maps (unavailable) | 3,049.6 | 669 | Unavailable | `file:a004955#4955` |
+| 06 equipment | 3,222.5 | 944 | Ready | `equipment:12171` |
+| 07 collapsed (seeded flags) | 4,674.3 | 438 | Ready | `monster:0169` |
+| 09 empty search | 3,700.9 | 0 | Unavailable | none |
+
+  Capture 08 (error) has no diagnostics JSON; the workspace path check fails before diagnostics output. Capture 07 used seeded `NavCollapsed=true`, `BrowserCollapsed=true` preferences and rendered both restore strips.
+
+- Not verified in this pass: pointer clicks or keyboard input for the Export menu, game selector menu, sort menu, Settings gear, grid toggle, Ctrl+K, collapse/restore buttons and splitter drag. The handlers compile and seeded preferences render, but no click-through automation was run. The workspace-not-found run wrote no diagnostics file. Non-Windows platforms, other DPI/screen sizes, accessibility and real playback/export are unverified. The WinForms project was not touched.
+- Known gaps and defects: playback bar controls and viewport tools are visible but not functional; they wait for the shared GPU viewport and playback contracts. The rail keeps extra real categories and scrolls, so the Workspace group is below the first view. The error state keeps the rail and browser column visible with "Workspace unavailable". Restore strips are narrow chevrons. Statistics is an extra tab beyond the concept list. The top search field has no visible clear button; clear the query with selection and Backspace.
+- Next action: owner review of this match pass, then connect the shared catalog, GPU viewport and playback contracts so the stage, gizmo, tools and playback bar become live; keep the cached preview as fallback.
+- Blockers: shared catalog/thumbnail/renderer contract is not fixed; original concept image is not in the workspace; click-through UI automation is not set up yet.
 
 ## How to run
 
