@@ -49,3 +49,23 @@ model result and `DQIX_RENDER_BACKEND=auto`:
 The map UI routing checks remain as recorded by commit `e73c909`: automatic map preview uses
 GPU; `software` and `opengl` environment overrides choose their requested backend; a forced
 GPU initialization failure draws with software and records the failure reason.
+
+## F02 first-frame timing
+
+`scripts/Measure-DqixMapFirstFrame.ps1` measured the real map panel with a requested
+1920×1080 top-level window. Windows clamped that window to a 1278×684 client area; both
+backends used the same actual client size. Cold total is wall time from `SelectMap("F02")`
+through the posted first frame. Warm is a second `FitView` render on the same panel, with the
+scene and GPU context already resident. Scene load and renderer-frame time are panel timings;
+GPU context creation and shader compile/link are substeps of the cold GPU renderer-frame time.
+
+| Backend | State | End-to-end total | Scene load | Renderer frame | Context creation | Shader compile/link |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| GPU | Cold | 12,692.896 ms | 10,679.000 ms | 1,711.572 ms | 697.824 ms | 279.326 ms |
+| Software | Cold | 8,631.569 ms | 8,285.000 ms | 104.496 ms | 0 ms | 0 ms |
+| GPU | Warm | 236.529 ms | 0 ms | 228.180 ms | 0 ms | 0 ms |
+| Software | Warm | 70.375 ms | 0 ms | 34.238 ms | 0 ms | 0 ms |
+
+These are measured samples, not a claim that GPU is faster: GPU cold was 4.061 s slower and
+warm was 166.154 ms slower on this F02 map at the actual client size. No playback FPS sample
+was taken in this turn.
