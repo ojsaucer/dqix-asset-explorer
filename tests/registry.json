@@ -5942,6 +5942,25 @@
                       "Date": "2026-12-28"
                     },
                     "Note": "Synthetic ROM-free gate suite for the consolidated texture-member conversion service. Exercises All Files single and batch converted export plus the viewer read path for BNCL/NCLR palette.json + palette.png swatches, NCGR OBJ cells (one-each, R1 loose exact-stem, R2 structural unique match), BNCG/BNSC, LZ10 BCFG, preserved refusals, exact source SHA-256 checks and provenance (converter, commit, output path, file paths/hashes). Parses written palette JSON and PNG swatches back through Agent 2 independent readers and compares them to source bytes. Guards that duplicate conversion implementations are not reintroduced."
+                  },
+                  {
+                    "Name": "tests/agent4/Test-DqixGlbReader.ps1",
+                    "Area": "export",
+                    "Classification": "rom-free",
+                    "Gate": true,
+                    "Prerequisites": [],
+                    "Params": {
+                      "RomPath": false,
+                      "Checkpoint": false,
+                      "Workspace": false,
+                      "UiSwitch": false
+                    },
+                    "Evidence": {
+                      "Command": "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent4\\Test-DqixGlbReader.ps1",
+                      "Result": "PASS",
+                      "Date": "2026-12-29"
+                    },
+                    "Note": "Independent GLB reader checker. Opens one .glb with its own binary glTF 2.0 reader, reports node, mesh, triangle, material, texture and image counts, whether each image is embedded and readable, and the animation count with each clip length. Fails malformed files by the wrong part. With no -Path runs a self-contained fixture and malformed-input self-test (11 checks). Measured 2026-12-29: PASS self-test; real sample eb0000.glb accepted with 7 nodes, 3 meshes, 24 triangles, 3 materials, 2 textures, 2 embedded readable images and one 0.333333s animation."
                   }
               ],
     "Drivers":  [
