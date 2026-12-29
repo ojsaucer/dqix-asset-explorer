@@ -7285,7 +7285,8 @@ public sealed class DqixGpuViewport : IDisposable
     float[] poseFloats;
     System.Numerics.Matrix4x4[] poseMatrices;
     int jointCount;
-    bool sceneSkinned;
+    bool sceneSkinned, sceneRestDraw;
+    long restDrawFingerprint;
     bool lastFrameBlank;
     bool materialAnimated;
     bool lastUsedIgnoreAlphaFallback, lastUsedNativeOpacityFallback, lastUsedTwoSidedFallback, lastUsedTurnedYawFallback;
@@ -7381,7 +7382,14 @@ public sealed class DqixGpuViewport : IDisposable
         // (IRenderSceneUpdateBackend); geometry buffers and unchanged textures stay on the GPU.
         // Skeletal skinning stays on the GPU. This is CPU material evaluation, not GPU material animation.
         materialAnimated = (mesh.MaterialTracks != null && mesh.MaterialTracks.Count > 0) || (mesh.PatternClips != null && mesh.PatternClips.Count > 0);
-        if (!EnsureScene(mesh, resolve)) return false;
+        // Rest view with no clip and no first-clip fallback yet: software draws mesh.Parts raw
+        // part.Positions (which can be a collapsed rest shape that only shows pixels after the
+        // preview applies the first-clip pose). Skin using the bind pose here made the collapsed
+        // rest shape look visible on GPU, so ApplyBlankRestFallbacks never ran. Build a
+        // non-skinned rest scene from the same raw positions instead; active clips and the
+        // first-clip fallback still use the skinned GPU scene.
+        bool restDraw = clipIndex < 0 && double.IsNaN(RestFallbackClipTime);
+        if (!EnsureScene(mesh, resolve, restDraw)) return false;
         if (materialAnimated)
         {
             if (UpdateAnimatedScene(mesh, resolve))
@@ -7399,7 +7407,7 @@ public sealed class DqixGpuViewport : IDisposable
             {
                 // Structure changed (part/vertex/index counts): rebuild and upload once.
                 sceneMesh = null; scene = null;
-                if (!EnsureScene(mesh, resolve)) return false;
+                if (!EnsureScene(mesh, resolve, restDraw)) return false;
             }
         }
 
@@ -7497,15 +7505,40 @@ public sealed class DqixGpuViewport : IDisposable
         return true;
     }
 
-    bool EnsureScene(DqixModelMesh mesh, Func<DqixModelPart, DqixModelTexture> resolve)
+    long RestDrawFingerprint(DqixModelMesh mesh)
     {
-        if (backend.HasScene && ReferenceEquals(sceneMesh, mesh) && scene != null) return true;
+        long hash = 1469598103934665603L;
+        if (mesh != null && mesh.Parts != null)
+        {
+            for (int p = 0; p < mesh.Parts.Count; p++)
+            {
+                DqixModelPart part = mesh.Parts[p];
+                if (part == null || part.Positions == null) continue;
+                for (int i = 0; i < part.Positions.Count; i++)
+                {
+                    Point3D point = part.Positions[i];
+                    hash ^= BitConverter.DoubleToInt64Bits(point.X); hash *= 1099511628211L;
+                    hash ^= BitConverter.DoubleToInt64Bits(point.Y); hash *= 1099511628211L;
+                    hash ^= BitConverter.DoubleToInt64Bits(point.Z); hash *= 1099511628211L;
+                }
+            }
+        }
+        return hash;
+    }
+
+    bool EnsureScene(DqixModelMesh mesh, Func<DqixModelPart, DqixModelTexture> resolve, bool restDraw)
+    {
+        long fingerprint = restDraw ? RestDrawFingerprint(mesh) : 0L;
+        if (backend.HasScene && ReferenceEquals(sceneMesh, mesh) && scene != null && sceneRestDraw == restDraw
+            && (!restDraw || fingerprint == restDrawFingerprint)) return true;
         try
         {
-            if (!ReferenceEquals(sceneMesh, mesh)) rgbaCache.Clear();
-            scene = BuildScene(mesh, resolve);
+            if (!ReferenceEquals(sceneMesh, mesh) || sceneRestDraw != restDraw) rgbaCache.Clear();
+            scene = BuildScene(mesh, resolve, restDraw);
             backend.UploadScene(scene);
             sceneMesh = mesh;
+            sceneRestDraw = restDraw;
+            restDrawFingerprint = fingerprint;
             return true;
         }
         catch (Exception ex)
@@ -7585,7 +7618,7 @@ public sealed class DqixGpuViewport : IDisposable
         return textureId;
     }
 
-    Dqix.Rendering.RenderScene BuildScene(DqixModelMesh mesh, Func<DqixModelPart, DqixModelTexture> resolve)
+    Dqix.Rendering.RenderScene BuildScene(DqixModelMesh mesh, Func<DqixModelPart, DqixModelTexture> resolve, bool restDraw)
     {
         var result = new Dqix.Rendering.RenderScene();
         result.Name = mesh.ModelName ?? "";
@@ -7643,7 +7676,7 @@ public sealed class DqixGpuViewport : IDisposable
             }
             parts.Add(info);
         }
-        bool skinned = mesh.Clips != null && mesh.Clips.Count > 0 ? DqixModelSkin.Supported(mesh) : false;
+        bool skinned = !restDraw && mesh.Clips != null && mesh.Clips.Count > 0 ? DqixModelSkin.Supported(mesh) : false;
         bool skinUsable = skinned && mesh.JointParent != null && mesh.JointParent.Length > 0 && mesh.BindPositions != null
             && mesh.InfluenceCount != null && mesh.InfluenceJoint != null && mesh.InfluenceWeight != null;
         // Only enable GPU skinning when every drawable part carries the full shared bind vertex set.

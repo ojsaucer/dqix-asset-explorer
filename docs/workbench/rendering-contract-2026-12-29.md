@@ -8,8 +8,10 @@ sign-off first. Slice 2 (same date) adds the GPU skeletal-skinning path, map sce
 GPU viewport bridge, the Agent 1 geometry/texture hand-off
 (`agent1-geometry-texture-contract-2026-12-29.md`), the slice 2 measurements
 (`rendering-gpu-slice2-2026-12-29.md`) and the EGL design
-(`rendering-egl-design-2026-12-29.md`, design only, unexecuted); the contract types themselves
-are unchanged from the approved slice 1.
+(`rendering-egl-design-2026-12-29.md`, design only, unexecuted). Slice 3 (same date) adds
+optional additive fields for Agent 1's lost loader data, GPU blank-model fallbacks,
+incremental scene updates and the slice 3 measurements (`rendering-gpu-slice3-2026-12-29.md`).
+Existing fields and defaults are unchanged.
 
 Directive: master directive section 5, AGENT 2 (GPU rendering and performance engineering).
 
@@ -53,19 +55,20 @@ Directive: master directive section 5, AGENT 2 (GPU rendering and performance en
 | Type | Purpose | Key fields |
 | --- | --- | --- |
 | `RenderVertex` | One triangle-list vertex | `Position`, `Normal`, `Uv`, `Color` |
-| `RenderPart` | One drawable surface with one material | `Name`, `Material`, `DoubleSided`, `Visible`, `NativeOpacity`, `Indices`, `Vertices`, `SkinJointIndices`/`SkinWeights` (4 per vertex, empty when static), `ModelName` |
-| `RenderMaterial` | Shading and alpha state of a part | `Name`, `SourceMaterialName`, `Texture`, `DiffuseColor` (RGBA, alpha = opacity), `Emissive`, `DoubleSided`, `AlphaMode`, `AlphaCutoff`, `UvScaleX/Y`, `UvRotation`, `UvTranslateX/Y`, `Disposition` |
-| `RenderTexture` | One verified texture image | `Name`, `Width`, `Height`, `PixelsRgba`, `RepeatS/T`, `MirrorS/T`, `Sha256` |
+| `RenderPart` | One drawable surface with one material | `Name`, `Material`, `DoubleSided`, `Visible`, `NativeOpacity`, `Indices`, `Vertices`, `SkinJointIndices`/`SkinWeights` (4 or 5 per vertex, empty when static), `ModelName`; optional `NativeDrawOrdinal`, `NativeShapeIndex`, `NativeNodeIndex`, `NativeMaterialIndex`, `NativeDrawOrdinals`, `NativeShapeIndices`, `NativeNodeIndices` |
+| `RenderMaterial` | Shading and alpha state of a part | `Name`, `SourceMaterialName`, `Texture`, `DiffuseColor` (RGBA, alpha = opacity), `Emissive`, `DoubleSided`, `AlphaMode`, `AlphaCutoff`, `UvScaleX/Y`, `UvRotation`, `UvTranslateX/Y`, `Disposition`; optional evaluated material fields `ApplyMaterial`, `MaterialR/G/B`, `ApplyAmbient`, `AmbientR/G/B`, `EmissionR/G/B`, `SpecularR/G/B`, `NativeAlpha`, `ApplyNativeOpacity`, `IntrinsicAlphaMode`; optional native words `DiffuseAmbient`, `SpecularEmission`, `PolygonAttr`, `TextureParameters`, `TextureMask`, `PaletteName`, `PaletteBase` |
+| `RenderTexture` | One verified texture image | `Name`, `Width`, `Height`, `PixelsRgba`, `RepeatS/T`, `MirrorS/T`, `Sha256`; optional native metadata `Format`, `Parameters`, `OriginalWidth`, `OriginalHeight`, `PaletteIndex`, `PaletteCount`, `Bank`, `Provenance` |
 | `RenderAlphaMode` | Transparency class | `Opaque`, `Mask` (alpha cut-out), `Blend`, `Hidden` |
 | `RenderCamera` | View state | `Position`, `Target`, `Up`, `FieldOfViewYDegrees`, `Near`, `Far`, `Aspect`; `FromOrbit` |
 | `RenderSkeleton` | Fixed joint data for a skinned scene | `JointNames`, `Parent`, `InverseBind`, `RestLocal` |
 | `RenderPose` | Per-frame animation state | `ClipName`, `TimeSeconds`, `Frame`, `SkinMatrices` |
 | `RenderAnimationClip` | Clip identity and length | `Name`, `DurationSeconds`, `Frames`, `Kind` (`skeletal`, `material`, `pattern`) |
-| `RenderScene` | One loaded model or map scene | `Id`, `Name`, `Source`, `SourceSha256`, `SourceCommit`, `BoundsCenter`, `BoundsRadius`, `Parts`, `Materials`, `Textures`, `Animations`, `Skeleton` |
-| `RenderFrameOptions` | One frame request | `Width`, `Height`, background RGB, `DrawTextured`, `HonorDoubleSided`, `AlphaBlending` |
-| `RenderFrameResult` | One frame result and counters | `Width`, `Height`, `PixelsRgba`, `DrawCalls`, `Triangles`, `Vertices`, `PartsDrawn`, `PartsCulled`, `PartsHidden`, `CpuMilliseconds` |
+| `RenderScene` | One loaded model or map scene | `Id`, `Name`, `Source`, `SourceSha256`, `SourceCommit`, `BoundsCenter`, `BoundsRadius`, `Parts`, `Materials`, `Textures`, `Animations`, `Skeleton`; optional native scene data `DeclaredBounds`, `UpScale`, `NativeVersion`, `NativeVertexCount`, `NativePolygonCount`, `NativeQuadCount`, `HasEmbeddedTextures`, `SiblingTexture`, `PaletteNames`, `Palettes`, `TexelBlock`, `PaletteBound`, `PaletteConflict`, `Provenance` |
+| `RenderFrameOptions` | One frame request | `Width`, `Height`, background RGB, `DrawTextured`, `HonorDoubleSided`, `AlphaBlending`; slice 3 fallback opt-ins `FallbackTwoSidedWhenBlank`, `FallbackIgnoreAlphaWhenBlank`, `FallbackTurnedYawWhenBlank`, `TurnedYaw` |
+| `RenderFrameResult` | One frame result and counters | `Width`, `Height`, `PixelsRgba`, `DrawCalls`, `Triangles`, `Vertices`, `PartsDrawn`, `PartsCulled`, `PartsHidden`, `CpuMilliseconds`; slice 3 `HasVisibleGeometry`, `UsedIgnoreAlphaFallback`, `UsedNativeOpacityDisabledFallback`, `UsedTwoSidedFallback`, `UsedTurnedYawFallback`, `RenderAttempts` |
 | `RenderUploadStats` | One-time scene upload result | part/material/texture counts, vertex/index/texture bytes, upload milliseconds, texture decode milliseconds |
 | `IRenderBackend` | Backend interface | `Name`, `Kind`, `IsInitialized`, `HasScene`, `Initialize`, `DescribeDevice`, `UploadScene`, `RenderFrame(camera, options, pose)`, `ReleaseScene`, `Dispose` |
+| `IRenderSceneUpdateBackend` | Optional incremental update interface | `UpdateScene(scene)` applies changed materials, textures and per-vertex UVs without re-uploading unchanged buffers; falls back to `UploadScene` when structure changes |
 
 ### Geometry and texture hand-off for Agent 1
 
@@ -86,8 +89,10 @@ This is the part of the contract Agent 1's portable representation must line up 
   from the software path's BGRA buffer and never resamples, pads, mipmaps or filters. A
   missing texture binding is the magenta marker (`#FF00FF`) with `Disposition =
   "missing-texture"`, never a guessed image. Texture alpha classification is shared with the
-  software preview through `DqixExportMaterialAlpha` (binary alpha → `Mask`, partial alpha →
-  `Blend`, fully opaque → `Opaque`, hidden alpha-0 material → `Hidden`).
+  preview through `DqixModelRasterizer.RenderCore` (slice 3): a drawable `NativeAlpha==0` part
+  is `Hidden`; `NativeAlpha` 1..30 with alpha evidence scales texel alpha and is `Blend`;
+  `part.HasAlpha` is `Blend`; everything else is `Opaque`. The earlier export-only
+  `DqixExportMaterialAlpha.Classify` MASK/all-hidden rule did not match preview frames.
 - **Materials**: one `RenderMaterial` per unique (material name, texture, RGBA, alpha mode,
   double-sided) combination. Flat colour materials use expanded native RGB555 in
   `DiffuseColor`; textured materials use white × texture; `NativeOpacity` stays on the part.
@@ -103,8 +108,9 @@ This is the part of the contract Agent 1's portable representation must line up 
   SkinMatrices` are the final object-space skin matrices: `inverseBind * world` from
   `DqixModelSkin.ComputeSkinMatrices`, then multiplied by `InstanceWorld` so raw bind positions
   map directly to the same world the software renderer draws. `SkinJointIndices` and
-  `SkinWeights` hold the four largest influences per vertex, weights renormalised to sum to 1
-  (native models have up to five; the fifth is dropped by picking the top four).
+  `SkinWeights` carry up to five native influences per vertex (array length tells 4 or 5 per
+  vertex; the loader already normalised the weights; slice 3 exports all five instead of
+  renormalising top four, which changed posed silhouettes).
 
 ### Alpha and culling rules carried into the contract
 
@@ -122,7 +128,7 @@ This is the part of the contract Agent 1's portable representation must line up 
 
 `RenderBackendSelector` resolves, in order: an explicit argument, the `DQIX_RENDER_BACKEND`
 environment value (`opengl|gl|gpu`, `software|sw|fallback`, `auto`), then `Auto`.
-Current behaviour (slice 2):
+Current behaviour (slice 3):
 
 - **Default / `Auto` / `software`**: the existing software rasterizer (`DqixModelRasterizer`)
   is the default for the desktop model viewport and the reference for all comparisons.
@@ -134,13 +140,16 @@ Current behaviour (slice 2):
   existing bitmap/surface presentation. `GpuStatus` reports the device in use.
 - **Clean fallback**: if context creation, shader setup, scene upload or a frame throws, the
   bridge records the reason in `GpuStatus` and the viewport renders that frame with the
-  software path; it never crashes or leaves a blank viewport. A GPU frame that contains only
-  background pixels also falls back to the software renderer for that frame so the existing
-  blank-model fallbacks (ignore-alpha retry, turned-yaw edge-on camera) still apply. Material
-  animation (BTA0/BMA0/BTP0): the preview evaluates the current frame's material/UV/pattern
-  state with `DqixModelSkin.ApplyMaterialAnimation`; the bridge re-exports that evaluated state
-  and re-uploads the scene while skeletal skinning stays on the GPU. This is CPU material
-  evaluation, not a GPU material-animation implementation; `GpuStatus` says so.
+  software path; it never crashes or leaves a blank viewport. Blank-model fallbacks now run
+  inside the GPU backend's attempt chain (normal, native opacity off, ignore alpha, two-sided
+  repeats; the preview keeps ownership of the edge-on camera turn and the first-clip pose
+  fallback). A blank frame after the chain stays a GPU frame and is handed to the preview's
+  blank-rest logic, not to software. Material animation (BTA0/BMA0/BTP0): the preview still
+  evaluates the frame on the CPU with `DqixModelSkin.ApplyMaterialAnimation`, then updates only
+  changed materials, pattern textures and UVs in place through `IRenderSceneUpdateBackend`
+  (`UpdateScene`); vertex/index buffers and unchanged textures stay on the GPU and skeletal
+  skinning stays on the GPU. `GpuStatus` says "CPU material evaluation + incremental scene
+  update". This is still CPU evaluation, not a GPU material shader.
 - The bench probe (`tools/DqixRenderBench`) accepts `--backend opengl` and rejects `software`
   (exit 3) because the software path is the existing `DqixModelRasterizer`, measured by the
   baseline script.
@@ -215,11 +224,44 @@ Not yet in this slice:
   and `InstanceWorld` transform the software loop uses, so the GPU's last frame matches the
   software last frame for the same clip time. The bench cycles frames when `--poses` is given.
 
+## Slice 3 optional contract fields (Agent 1 gaps)
+
+All fields below are additive with defaults that mean "not provided"; existing consumers and
+old v1 `.dqixscene` files still work. The trailing scene-file extension block (`DXS2` magic
+`0x32535844`, extension version 1) carries them when present; the reader parses it only when
+bytes remain.
+
+- **`RenderScene`**: `DeclaredBounds` (6 floats: x/y/z min and size), `UpScale`,
+  `NativeVersion`, `NativeVertexCount`, `NativePolygonCount`, `NativeQuadCount`,
+  `HasEmbeddedTextures`, `SiblingTexture`, `PaletteNames`, `Palettes`, `TexelBlock`,
+  `PaletteBound`, `PaletteConflict`, `Provenance`.
+- **`RenderPart`**: `NativeDrawOrdinal`, `NativeShapeIndex`, `NativeNodeIndex`,
+  `NativeMaterialIndex` (scalar = value when exactly one native draw maps to the part, else -1),
+  and per-draw arrays `NativeDrawOrdinals`, `NativeShapeIndices`, `NativeNodeIndices` in native
+  render-script order. `SkinJointIndices`/`SkinWeights` export 5 influences per vertex when
+  native data has 5 (4 accepted by the backend for older scenes).
+- **`RenderMaterial`**: evaluated material/animation state `ApplyMaterial`, `MaterialR/G/B`,
+  `ApplyAmbient`, `AmbientR/G/B`, `EmissionR/G/B`, `SpecularR/G/B`, `NativeAlpha`,
+  `ApplyNativeOpacity`, `IntrinsicAlphaMode`; native raw words and palette binding
+  `DiffuseAmbient`, `SpecularEmission`, `PolygonAttr`, `TextureParameters`, `TextureMask`,
+  `PaletteName`, `PaletteBase` (raw bits carried unchanged; zero/empty means not provided).
+- **`RenderTexture`**: `Format`, `Parameters`, `OriginalWidth`, `OriginalHeight`,
+  `PaletteIndex`, `PaletteCount`, `Bank`, `Provenance` (defaults `Format=-1`, `PaletteIndex=-1`,
+  empty strings).
+- **`RenderFrameOptions`**: `FallbackTwoSidedWhenBlank`, `FallbackIgnoreAlphaWhenBlank`,
+  `FallbackTurnedYawWhenBlank`, `TurnedYaw`; **`RenderFrameResult`**: `HasVisibleGeometry`,
+  `UsedIgnoreAlphaFallback`, `UsedNativeOpacityDisabledFallback`, `UsedTwoSidedFallback`,
+  `UsedTurnedYawFallback`, `RenderAttempts`.
+- **Update interface**: `IRenderSceneUpdateBackend.UpdateScene(RenderScene)`; the OpenGL backend
+  implements it. It keeps unchanged vertex/index buffers and textures and accepts 4- or
+  5-influence skin arrays.
+
 ## Performance rules
 
 - One upload per scene for static geometry and maps. A camera move or skeletal pose frame must
   not re-run model decoding, texture decoding or vertex/index upload; material-animated
-  viewport meshes are the documented exception (CPU evaluation + re-export per frame).
+  viewport meshes use incremental `UpdateScene` (changed materials, pattern textures and UVs
+  only; CPU evaluation remains).
 - Frame readback must reuse one result and one native buffer; per-frame managed allocation is
   measured by the probe (`allocatedBytesPerFrame`).
 - The adapter and backends expose per-stage timings; `dashboard/performance.json` records the

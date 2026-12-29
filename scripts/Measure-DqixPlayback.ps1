@@ -44,6 +44,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.InteropServices;
 public sealed class DqixPlaybackProbe
 {
     public readonly List<double> Times = new List<double>();
@@ -54,6 +55,15 @@ public sealed class DqixPlaybackProbe
     readonly Stopwatch clock = new Stopwatch();
     readonly object browser;
     readonly PropertyInfo animProperty, frameProperty;
+    [DllImport("user32.dll", SetLastError=true)]
+    static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    // Windows limits normal top-level windows to the desktop size (1300x740 on a 1280x720
+    // screen). SetWindowPos with SWP_NOSENDCHANGING lets an off-screen measurement window reach
+    // the requested 1920x1080 size while staying off-screen.
+    public static bool ForceWindowSize(IntPtr hwnd, int width, int height)
+    {
+        return SetWindowPos(hwnd, IntPtr.Zero, -20000, -20000, width, height, 0x0400 | 0x0010 | 0x0004 | 0x0002);
+    }
     public DqixPlaybackProbe(object target)
     {
         browser = target;
@@ -115,6 +125,14 @@ try {
     if($WindowWidth -gt 0){ $viewer.Width = $WindowWidth }
     if($WindowHeight -gt 0){ $viewer.Height = $WindowHeight }
     $viewer.Show()
+    [Windows.Forms.Application]::DoEvents()
+    if($WindowWidth -gt 0 -or $WindowHeight -gt 0){
+        $targetW = if($WindowWidth -gt 0){ $WindowWidth } else { $viewer.Width }
+        $targetH = if($WindowHeight -gt 0){ $WindowHeight } else { $viewer.Height }
+        $forced = [DqixPlaybackProbe]::ForceWindowSize($viewer.Handle, $targetW, $targetH)
+        [Windows.Forms.Application]::DoEvents()
+        Write-Host ("ForceWindowSize {0}x{1}: ok={2} actual={3}x{4} client={5}x{6}" -f $targetW, $targetH, $forced, $viewer.Width, $viewer.Height, $viewer.ClientSize.Width, $viewer.ClientSize.Height)
+    }
     Pump { $viewer.ActiveSection -eq 'All Files' } 'startup section' 120
     $viewer.OpenModels()
     $browser = $viewer.ModelBrowser
@@ -190,145 +208,193 @@ try {
     $surface = $browser.GetType().GetField('surface', [Reflection.BindingFlags]'Instance,NonPublic').GetValue($browser)
     if($null -eq $surface){ throw 'Model surface control is missing.' }
     if(!$surface.IsHandleCreated -or !$surface.Visible -or $surface.ClientSize.Width -le 0 -or $surface.ClientSize.Height -le 0){ throw ('Model surface is not visible for measurement: handle=' + $surface.IsHandleCreated + ' visible=' + $surface.Visible + ' size=' + $surface.ClientSize.Width + 'x' + $surface.ClientSize.Height) }
+    $Runs = 1
     $probe = [DqixPlaybackProbe]::new($browser)
-    $stopTimer = [Windows.Forms.Timer]::new()
-    $stopTimer.Interval = [Math]::Max(500, [int]($Seconds * 1000))
-    $stopHandler = [EventHandler]{
-        param($sender, $eventArgs)
-        $stopTimer.Stop()
-        try { $browser.PauseAnimation() } catch { }
-        [Windows.Forms.Application]::ExitThread()
-    }
-    $stopTimer.Add_Tick($stopHandler)
     $browser.add_FramePresented($probe.Handler)
     [Windows.Forms.Application]::DoEvents()
-    $loadBefore = Get-CpuLoadPercent
-    $memBefore = Get-FreePhysicalMemoryMB
-    $cpuCounter = $null
-    $loadDuring = -1.0
-    try {
-        $cpuCounter = New-Object System.Diagnostics.PerformanceCounter('Processor','% Processor Time','_Total')
-        [void]$cpuCounter.NextValue()
-    } catch { $cpuCounter = $null }
-    $probe.Clear()
-    $probe.Restart()
-    $stopTimer.Start()
-    $browser.PlayAnimation($clip.Name)
-    [Windows.Forms.Application]::Run()
-    $probe.Stop()
-    if($null -ne $cpuCounter){
-        try { $loadDuring = [Math]::Round([double]$cpuCounter.NextValue(), 1); $cpuCounter.Dispose() } catch { $loadDuring = -1.0 }
+    $runSummaries = New-Object 'System.Collections.Generic.List[object]'
+    for($runIndex = 1; $runIndex -le $Runs; $runIndex++){
+        $browser.PauseAnimation()
+        if(!$browser.SelectClip($clip.Name)){ throw ('Clip not available for measurement: ' + $clip.Name) }
+        [Windows.Forms.Application]::DoEvents()
+        $stopTimer = [Windows.Forms.Timer]::new()
+        $stopTimer.Interval = [Math]::Max(500, [int]($Seconds * 1000))
+        $stopHandler = [EventHandler]{
+            param($sender, $eventArgs)
+            $stopTimer.Stop()
+            try { $browser.PauseAnimation() } catch { }
+            [Windows.Forms.Application]::ExitThread()
+        }
+        $stopTimer.Add_Tick($stopHandler)
+        $loadBefore = Get-CpuLoadPercent
+        $memBefore = Get-FreePhysicalMemoryMB
+        $cpuCounter = $null
+        $loadDuring = -1.0
+        try {
+            $cpuCounter = New-Object System.Diagnostics.PerformanceCounter('Processor','% Processor Time','_Total')
+            [void]$cpuCounter.NextValue()
+        } catch { $cpuCounter = $null }
+        $probe.Clear()
+        $probe.Restart()
+        $stopTimer.Start()
+        $browser.PlayAnimation($clip.Name)
+        [Windows.Forms.Application]::Run()
+        $probe.Stop()
+        if($null -ne $cpuCounter){
+            try { $loadDuring = [Math]::Round([double]$cpuCounter.NextValue(), 1); $cpuCounter.Dispose() } catch { $loadDuring = -1.0 }
+        }
+        $loadAfter = Get-CpuLoadPercent
+        $memAfter = Get-FreePhysicalMemoryMB
+        $stopTimer.Stop()
+        $stopTimer.Remove_Tick($stopHandler)
+        $stopTimer.Dispose()
+        $browser.PauseAnimation()
+        [Windows.Forms.Application]::DoEvents()
+        $samples = New-Object 'System.Collections.Generic.List[object]'
+        for($si = 0; $si -lt $probe.Times.Count; $si++){ $samples.Add([pscustomobject]@{ T = $probe.Times[$si]; Anim = $probe.Anims[$si]; Frame = $probe.Frames[$si]; WorkMs = $probe.Works[$si] }) }
+
+        $gpuStatus = ''
+        $gpuProp = $browser.GetType().GetProperty('GpuStatus')
+        if($gpuProp){ try { $gpuStatus = [string]$gpuProp.GetValue($browser, $null) } catch { } }
+        $renderBackendEnv = ''
+        if($env:DQIX_RENDER_BACKEND){ $renderBackendEnv = [string]$env:DQIX_RENDER_BACKEND }
+        $query = $browser.GetType().GetMethod('QueryDisplayRefreshHz', [Reflection.BindingFlags]'Static,NonPublic')
+        $reportedHz = 60.0
+        if($query){ $reportedHz = [double]$query.Invoke($null, @()) }
+        $normalizedHz = [DqixPreviewTiming]::NormalizeDisplayRefreshHz($reportedHz)
+
+        $count = $samples.Count
+        if($count -lt 2){ throw ("Only {0} frame(s) were presented during measurement run {1}." -f $count, $runIndex) }
+        $deltas = New-Object 'System.Collections.Generic.List[double]'
+        $wraps = New-Object 'System.Collections.Generic.List[object]'
+        $duplicates = 0
+        for($i = 1; $i -lt $count; $i++){
+            $dt = [double]$samples[$i].T - [double]$samples[$i-1].T
+            $deltas.Add($dt)
+            $previousAnim = [double]$samples[$i-1].Anim
+            $currentAnim = [double]$samples[$i].Anim
+            if([Math]::Abs($currentAnim - $previousAnim) -lt 1e-7){ $duplicates++ }
+            if($currentAnim -lt $previousAnim - 0.01){
+                # A loop wrap is a large source-time fall; small falls would be noise.
+                if($previousAnim -gt 0.05){
+                    $wraps.Add([pscustomobject]@{ AtSeconds = [double]$samples[$i].T; FromSeconds = $previousAnim; ToSeconds = $currentAnim; IntervalMs = $dt * 1000.0 })
+                }
+            }
+        }
+        $span = [double]$samples[$count-1].T - [double]$samples[0].T
+        $fps = ($count - 1) / $span
+        $sorted = @($deltas | Sort-Object)
+        $mean = 0.0
+        foreach($d in $deltas){ $mean += $d }
+        $mean = $mean / $deltas.Count
+        $variance = 0.0
+        foreach($d in $deltas){ $variance += ($d - $mean) * ($d - $mean) }
+        $stdev = [Math]::Sqrt($variance / [Math]::Max(1, $deltas.Count))
+        $slotSeconds = 1.0 / $normalizedHz
+        $longFrames = @($deltas | Where-Object { $_ -gt ($slotSeconds * 1.5) }).Count
+        $overTwentyMs = @($deltas | Where-Object { $_ -gt 0.020 }).Count
+        $loopIntervals = @($wraps | ForEach-Object { $_.IntervalMs })
+        $p50 = $sorted[[int][Math]::Floor(($sorted.Count - 1) * 0.5)]
+        $p95 = $sorted[[int][Math]::Floor(($sorted.Count - 1) * 0.95)]
+        $p99 = $sorted[[int][Math]::Floor(($sorted.Count - 1) * 0.99)]
+        $summary = [ordered]@{
+            RunIndex = $runIndex
+            Timestamp = (Get-Date).ToString('o')
+            Checkpoint = $CheckpointPath
+            ModelSource = $chosen.Source
+            ModelClipCount = $clips.Count
+            Clip = $clip.Name
+            ClipDurationSeconds = $clip.Duration
+            Parts = $measuredParts
+            Triangles = $measuredTriangles
+            WindowWidth = $viewer.Width
+            WindowHeight = $viewer.Height
+            WindowClientWidth = $viewer.ClientSize.Width
+            WindowClientHeight = $viewer.ClientSize.Height
+            SurfaceWidth = $surface.ClientSize.Width
+            SurfaceHeight = $surface.ClientSize.Height
+            RenderBackendEnv = $renderBackendEnv
+            GpuStatus = $gpuStatus
+            ReportedDisplayHz = $reportedHz
+            NormalizedDisplayHz = $normalizedHz
+            MeasuredSeconds = $span
+            FramesPresented = $count
+            Fps = [Math]::Round($fps, 2)
+            FrameIntervalMeanMs = [Math]::Round($mean * 1000.0, 3)
+            FrameIntervalMedianMs = [Math]::Round($p50 * 1000.0, 3)
+            FrameIntervalP95Ms = [Math]::Round($p95 * 1000.0, 3)
+            FrameIntervalP99Ms = [Math]::Round($p99 * 1000.0, 3)
+            FrameIntervalMinMs = [Math]::Round($sorted[0] * 1000.0, 3)
+            FrameIntervalMaxMs = [Math]::Round($sorted[$sorted.Count - 1] * 1000.0, 3)
+            FrameIntervalStdevMs = [Math]::Round($stdev * 1000.0, 3)
+            RenderWorkMeanMs = [Math]::Round((($samples | ForEach-Object { [double]$_.WorkMs } | Measure-Object -Average).Average), 3)
+            RenderWorkMaxMs = [Math]::Round((($samples | ForEach-Object { [double]$_.WorkMs } | Measure-Object -Maximum).Maximum), 3)
+            CpuLoadBeforePercent = $loadBefore
+            CpuLoadDuringPercent = $loadDuring
+            CpuLoadAfterPercent = $loadAfter
+            FreePhysicalMemoryMBBefore = $memBefore
+            FreePhysicalMemoryMBAfter = $memAfter
+            DisplaySlotMs = [Math]::Round($slotSeconds * 1000.0, 3)
+            LongFramesOver1_5Slots = $longFrames
+            FramesOver20Ms = $overTwentyMs
+            LoopWraps = $wraps.Count
+            LoopWrapIntervalsMs = @($loopIntervals | ForEach-Object { [Math]::Round($_, 3) })
+            RepeatedAnimationTimes = $duplicates
+            ModelAttempts = @($attempts)
+        }
+        $runSummaries.Add([pscustomobject]$summary)
+        Write-Host ("Run {0}/{1}: fps={2} medianMs={3} p95Ms={4} p99Ms={5} workMeanMs={6} cpuDuring={7}%" -f $runIndex, $Runs, $summary.Fps, $summary.FrameIntervalMedianMs, $summary.FrameIntervalP95Ms, $summary.FrameIntervalP99Ms, $summary.RenderWorkMeanMs, $summary.CpuLoadDuringPercent)
     }
-    $loadAfter = Get-CpuLoadPercent
-    $memAfter = Get-FreePhysicalMemoryMB
-    $stopTimer.Stop()
-    $stopTimer.Remove_Tick($stopHandler)
-    $stopTimer.Dispose()
     $browser.remove_FramePresented($probe.Handler)
-    $browser.PauseAnimation()
-    [Windows.Forms.Application]::DoEvents()
-    $samples = New-Object 'System.Collections.Generic.List[object]'
-    for($si = 0; $si -lt $probe.Times.Count; $si++){ $samples.Add([pscustomobject]@{ T = $probe.Times[$si]; Anim = $probe.Anims[$si]; Frame = $probe.Frames[$si]; WorkMs = $probe.Works[$si] }) }
-
-    $gpuStatus = ''
-    $gpuProp = $browser.GetType().GetProperty('GpuStatus')
-    if($gpuProp){ try { $gpuStatus = [string]$gpuProp.GetValue($browser, $null) } catch { } }
-    $renderBackendEnv = ''
-    if($env:DQIX_RENDER_BACKEND){ $renderBackendEnv = [string]$env:DQIX_RENDER_BACKEND }
-    $query = $browser.GetType().GetMethod('QueryDisplayRefreshHz', [Reflection.BindingFlags]'Static,NonPublic')
-    $reportedHz = 60.0
-    if($query){ $reportedHz = [double]$query.Invoke($null, @()) }
-    $normalizedHz = [DqixPreviewTiming]::NormalizeDisplayRefreshHz($reportedHz)
-
-    $count = $samples.Count
-    if($count -lt 2){ throw ("Only {0} frame(s) were presented during the measurement." -f $count) }
-    $deltas = New-Object 'System.Collections.Generic.List[double]'
-    $wraps = New-Object 'System.Collections.Generic.List[object]'
-    $duplicates = 0
-    $backward = 0
-    for($i = 1; $i -lt $count; $i++){
-        $dt = [double]$samples[$i].T - [double]$samples[$i-1].T
-        $deltas.Add($dt)
-        $previousAnim = [double]$samples[$i-1].Anim
-        $currentAnim = [double]$samples[$i].Anim
-        if([Math]::Abs($currentAnim - $previousAnim) -lt 1e-7){ $duplicates++ }
-        if($currentAnim -lt $previousAnim - 0.01){
-            # A loop wrap is a large source-time fall; small falls would be noise.
-            if($previousAnim -gt 0.05){
-                $wraps.Add([pscustomobject]@{ AtSeconds = [double]$samples[$i].T; FromSeconds = $previousAnim; ToSeconds = $currentAnim; IntervalMs = $dt * 1000.0 })
+    $aggregate = $null
+    if($Runs -gt 1){
+        $aggregate = [ordered]@{}
+        foreach($metric in @('Fps','FrameIntervalMeanMs','FrameIntervalMedianMs','FrameIntervalP95Ms','FrameIntervalP99Ms','FrameIntervalMaxMs','RenderWorkMeanMs','RenderWorkMaxMs','CpuLoadDuringPercent')){
+            $values = @($runSummaries | ForEach-Object { [double]$_.$metric } | Sort-Object)
+            $n = $values.Count
+            $median = if($n % 2 -eq 1){ $values[($n - 1) / 2] } else { ($values[$n / 2 - 1] + $values[$n / 2]) / 2.0 }
+            $aggregate[$metric] = [ordered]@{
+                Median = [Math]::Round($median, 3)
+                Min = [Math]::Round($values[0], 3)
+                Max = [Math]::Round($values[$n - 1], 3)
+                Spread = [Math]::Round($values[$n - 1] - $values[0], 3)
+                Values = @($values | ForEach-Object { [Math]::Round($_, 3) })
             }
         }
     }
-    $span = [double]$samples[$count-1].T - [double]$samples[0].T
-    $fps = ($count - 1) / $span
-    $sorted = @($deltas | Sort-Object)
-    function Percentile([double[]]$Values, [double]$Fraction){
-        if($Values.Count -eq 0){ return 0.0 }
-        $index = [int][Math]::Floor(($Values.Count - 1) * $Fraction)
-        if($index -lt 0){ $index = 0 }
-        if($index -ge $Values.Count){ $index = $Values.Count - 1 }
-        return [double]$Values[$index]
-    }
-    $mean = 0.0
-    foreach($d in $deltas){ $mean += $d }
-    $mean = $mean / $deltas.Count
-    $variance = 0.0
-    foreach($d in $deltas){ $variance += ($d - $mean) * ($d - $mean) }
-    $stdev = [Math]::Sqrt($variance / [Math]::Max(1, $deltas.Count))
-    $slotSeconds = 1.0 / $normalizedHz
-    $longFrames = @($deltas | Where-Object { $_ -gt ($slotSeconds * 1.5) }).Count
-    $overTwentyMs = @($deltas | Where-Object { $_ -gt 0.020 }).Count
-    $loopIntervals = @($wraps | ForEach-Object { $_.IntervalMs })
-    $summary = [ordered]@{
-        Timestamp = (Get-Date).ToString('o')
-        Checkpoint = $CheckpointPath
-        ModelSource = $chosen.Source
-        ModelClipCount = $clips.Count
-        Clip = $clip.Name
-        ClipDurationSeconds = $clip.Duration
-        Parts = $measuredParts
-        Triangles = $measuredTriangles
-        WindowWidth = $viewer.Width
-        WindowHeight = $viewer.Height
-        WindowClientWidth = $viewer.ClientSize.Width
-        WindowClientHeight = $viewer.ClientSize.Height
-        SurfaceWidth = $surface.ClientSize.Width
-        SurfaceHeight = $surface.ClientSize.Height
-        RenderBackendEnv = $renderBackendEnv
-        GpuStatus = $gpuStatus
-        ReportedDisplayHz = $reportedHz
-        NormalizedDisplayHz = $normalizedHz
-        MeasuredSeconds = $span
-        FramesPresented = $count
-        Fps = [Math]::Round($fps, 2)
-        FrameIntervalMeanMs = [Math]::Round($mean * 1000.0, 3)
-        FrameIntervalMedianMs = [Math]::Round((Percentile $sorted 0.5) * 1000.0, 3)
-        FrameIntervalP95Ms = [Math]::Round((Percentile $sorted 0.95) * 1000.0, 3)
-        FrameIntervalP99Ms = [Math]::Round((Percentile $sorted 0.99) * 1000.0, 3)
-        FrameIntervalMinMs = [Math]::Round((Percentile $sorted 0.0) * 1000.0, 3)
-        FrameIntervalMaxMs = [Math]::Round((Percentile $sorted 1.0) * 1000.0, 3)
-        FrameIntervalStdevMs = [Math]::Round($stdev * 1000.0, 3)
-        RenderWorkMeanMs = [Math]::Round((($samples | ForEach-Object { [double]$_.WorkMs } | Measure-Object -Average).Average), 3)
-        RenderWorkMaxMs = [Math]::Round((($samples | ForEach-Object { [double]$_.WorkMs } | Measure-Object -Maximum).Maximum), 3)
-        CpuLoadBeforePercent = $loadBefore
-        CpuLoadDuringPercent = $loadDuring
-        CpuLoadAfterPercent = $loadAfter
-        FreePhysicalMemoryMBBefore = $memBefore
-        FreePhysicalMemoryMBAfter = $memAfter
-        DisplaySlotMs = [Math]::Round($slotSeconds * 1000.0, 3)
-        LongFramesOver1_5Slots = $longFrames
-        FramesOver20Ms = $overTwentyMs
-        LoopWraps = $wraps.Count
-        LoopWrapIntervalsMs = @($loopIntervals | ForEach-Object { [Math]::Round($_, 3) })
-        RepeatedAnimationTimes = $duplicates
-        ModelAttempts = @($attempts)
-    }
-    $json = $summary | ConvertTo-Json -Depth 6
+    $summary = $runSummaries[0]
+    if($Runs -gt 1){
+        $output = [ordered]@{
+            Timestamp = (Get-Date).ToString('o')
+            Checkpoint = $CheckpointPath
+            ModelSource = $chosen.Source
+            ModelClipCount = $clips.Count
+            Clip = $clip.Name
+            ClipDurationSeconds = $clip.Duration
+            Parts = $measuredParts
+            Triangles = $measuredTriangles
+            WindowWidth = $viewer.Width
+            WindowHeight = $viewer.Height
+            WindowClientWidth = $viewer.ClientSize.Width
+            WindowClientHeight = $viewer.ClientSize.Height
+            SurfaceWidth = $surface.ClientSize.Width
+            SurfaceHeight = $surface.ClientSize.Height
+            RenderBackendEnv = $runSummaries[0].RenderBackendEnv
+            GpuStatus = $runSummaries[0].GpuStatus
+            ReportedDisplayHz = $runSummaries[0].ReportedDisplayHz
+            NormalizedDisplayHz = $runSummaries[0].NormalizedDisplayHz
+            Runs = $Runs
+            Aggregate = $aggregate
+            RunSummaries = @($runSummaries)
+        }
+    } else { $output = $summary }
+    $json = $output | ConvertTo-Json -Depth 8
     if($OutJson){ [IO.File]::WriteAllText($OutJson, $json, (New-Object System.Text.UTF8Encoding($false))) }
     [IO.File]::WriteAllText("$run\playback.json", $json, (New-Object System.Text.UTF8Encoding($false)))
     Write-Host '--- summary ---'
     Write-Host $json
-    Write-Host ("RESULT fps={0} medianMs={1} p95Ms={2} p99Ms={3} maxMs={4} wraps={5} repeatedTimes={6}" -f $summary.Fps, $summary.FrameIntervalMedianMs, $summary.FrameIntervalP95Ms, $summary.FrameIntervalP99Ms, $summary.FrameIntervalMaxMs, $summary.LoopWraps, $summary.RepeatedAnimationTimes)
+    if($Runs -gt 1){ Write-Host ("RESULT runs={0} fpsMedian={1} fpsMin={2} fpsMax={3} medianMsMedian={4} medianMsSpread={5} workMeanMedian={6}" -f $Runs, $aggregate.Fps.Median, $aggregate.Fps.Min, $aggregate.Fps.Max, $aggregate.FrameIntervalMedianMs.Median, $aggregate.FrameIntervalMedianMs.Spread, $aggregate.RenderWorkMeanMs.Median) }
+    else { Write-Host ("RESULT fps={0} medianMs={1} p95Ms={2} p99Ms={3} maxMs={4} wraps={5} repeatedTimes={6}" -f $summary.Fps, $summary.FrameIntervalMedianMs, $summary.FrameIntervalP95Ms, $summary.FrameIntervalP99Ms, $summary.FrameIntervalMaxMs, $summary.LoopWraps, $summary.RepeatedAnimationTimes) }
 } finally {
     try { if($viewer -and !$viewer.IsDisposed){ $viewer.Close(); $viewer.Dispose() } } catch { }
     # Remove only the scratch folder this run created under the workspace user data.
