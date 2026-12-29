@@ -18,7 +18,7 @@ namespace Dqix.Bootstrap
     static class Program
     {
         const string Payload = "DqixPayload.zip";
-        const string AppExe = "DQIXAssetExplorer.exe";
+        const string AppExe = "DQIXAssetExplorer.Avalonia.exe";
         // Tools that live in the workspace Runtime\tools folder rather than beside the application.
         static readonly string[] RuntimeTools = new string[]
         {
