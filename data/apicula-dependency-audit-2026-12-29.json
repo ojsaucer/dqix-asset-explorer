@@ -29,99 +29,191 @@
         "stageActionMilliseconds": 389809,
         "stageTotalMilliseconds": 408934.2106,
         "childMilliseconds": null,
-        "source": "prepared workspace stage-candidates.json"
+        "source": "prepared workspace stage-candidates.json",
+        "boundedBatchNativeMilliseconds": 9106,
+        "boundedBatchApiculaMilliseconds": 35503,
+        "boundedBatchContexts": 200
       },
       "failure": "Fallback resolves and SHA-256 verifies pinned tool; missing/unstartable becomes context review failure; nonzero or [ERROR] fails context; timeout 180 seconds, 2 attempts then stage stops.",
-      "nativePath": "DqixTextureEvidence.ReadStaticMaterialBindings plus ReadTrimmedName; static common-material-index references only; BTP pattern-animation references remain unsupported.",
+      "nativePath": "DqixTextureEvidence.ReadStaticMaterialBindings plus DqixNativeNitroPatternReader.Read; static and BTP0 pattern references are supported. Ambiguous duplicate names in a combined context remain unresolved.",
       "fallbackSwitch": "DQIX_CANDIDATE_APICULA_FALLBACK=1",
-      "nativeCandidates": ["src/DqixDesktop/Graphics/DqixTextureEvidence.cs"]
+      "nativeCandidates": [
+        "src/DqixDesktop/Graphics/DqixTextureEvidence.cs",
+        "src/DqixDesktop/Preparation/DqixNativeNitroPatternReader.cs"
+      ]
     },
     {
       "id": "model-resource-convert",
       "callSite": "src/DqixDesktop/DqixModelResources.cs:2597; callers :3071,:3214",
       "command": "apicula convert",
       "purpose": "Convert one model with optional animation members for preview/cache output",
-      "frequency": {"rule": "one per cold/rebuild model load; cache hit avoids; thumbnail may start one early conversion", "perPreparation": null, "status": "interactive/cache dependent"},
-      "timing": {"childMilliseconds": null, "status": "unmeasured in inspected workspace"},
+      "frequency": {
+        "rule": "one per cold/rebuild model load; cache hit avoids; thumbnail may start one early conversion",
+        "perPreparation": null,
+        "status": "interactive/cache dependent"
+      },
+      "timing": {
+        "childMilliseconds": null,
+        "status": "unmeasured in inspected workspace"
+      },
       "failure": "20-second timeout; cancellation kills child; bounds logs/output and validates output; nonzero exit rejects conversion.",
-      "nativeCandidates": ["src/DqixDesktop/DqixModelResources.cs", "src/DqixDesktop/Models/DqixModelPreview.cs"]
+      "nativeCandidates": [
+        "src/DqixDesktop/DqixModelResources.cs",
+        "src/DqixDesktop/Models/DqixModelPreview.cs"
+      ]
     },
     {
       "id": "map-area-convert",
       "callSite": "src/DqixDesktop/Maps/DqixAreaScenes.cs:1228",
       "command": "apicula convert",
       "purpose": "Convert staged area model and extra resources for scene load",
-      "frequency": {"rule": "one per needed uncached area scene", "perPreparation": null, "status": "interactive/cache dependent"},
-      "timing": {"childMilliseconds": null, "status": "unmeasured"},
+      "frequency": {
+        "rule": "one per needed uncached area scene",
+        "perPreparation": null,
+        "status": "interactive/cache dependent"
+      },
+      "timing": {
+        "childMilliseconds": null,
+        "status": "unmeasured"
+      },
       "failure": "Shared bounded conversion failure prevents scene conversion; cancellation and output bounds apply.",
-      "nativeCandidates": ["src/DqixDesktop/Maps/DqixAreaScenes.cs", "src/DqixDesktop/DqixMapGeometryExport.cs"]
+      "nativeCandidates": [
+        "src/DqixDesktop/Maps/DqixAreaScenes.cs",
+        "src/DqixDesktop/DqixMapGeometryExport.cs"
+      ]
     },
     {
       "id": "player-stage0-convert",
       "callSite": "src/DqixDesktop/Player/DqixPlayerStage0Panel.cs:702",
       "command": "apicula convert",
       "purpose": "Convert uncached selected player/equipment model member",
-      "frequency": {"rule": "one per uncached selected member", "perPreparation": 0},
-      "timing": {"childMilliseconds": null, "status": "unmeasured"},
+      "frequency": {
+        "rule": "one per uncached selected member",
+        "perPreparation": 0
+      },
+      "timing": {
+        "childMilliseconds": null,
+        "status": "unmeasured"
+      },
       "failure": "Shared bounded conversion failure recorded as member/preview unavailable.",
-      "nativeCandidates": ["src/DqixDesktop/DqixModelResources.cs"]
+      "nativeCandidates": [
+        "src/DqixDesktop/DqixModelResources.cs"
+      ]
     },
     {
       "id": "apicula-probe",
       "callSite": "src/DqixDesktop/Program.cs:851",
       "command": "apicula convert",
       "purpose": "Explicit diagnostic conversion of one supplied model",
-      "frequency": {"rule": "exactly one per -ApiculaProbe run", "measuredRuns": 0},
-      "timing": {"childMilliseconds": null, "status": "not run"},
+      "frequency": {
+        "rule": "exactly one per -ApiculaProbe run",
+        "measuredRuns": 0
+      },
+      "timing": {
+        "childMilliseconds": null,
+        "status": "not run"
+      },
       "failure": "Exit 2 missing source; exit 3 missing tool; bounded-converter exception on failure; exit 4 if output empty.",
-      "nativeCandidates": ["src/DqixDesktop/DqixModelResources.cs"]
+      "nativeCandidates": [
+        "src/DqixDesktop/DqixModelResources.cs"
+      ]
     },
     {
       "id": "texture-export-script",
       "callSite": "scripts/Export-DqixTextures.ps1:482",
       "command": "apicula convert --more-textures",
       "purpose": "Export eligible unresolved Nitro groups with BMD0 or BTX0 to PNGs",
-      "frequency": {"rule": "one per eligible group not skipped", "groupCount": null, "status": "input/filter dependent"},
-      "timing": {"stageActionMilliseconds": 2517777, "stageTotalMilliseconds": 2626143.2848, "childMilliseconds": null, "source": "prepared workspace stage-textures.json"},
+      "frequency": {
+        "rule": "one per eligible group not skipped",
+        "groupCount": null,
+        "status": "input/filter dependent"
+      },
+      "timing": {
+        "stageActionMilliseconds": 2517777,
+        "stageTotalMilliseconds": 2626143.2848,
+        "childMilliseconds": null,
+        "source": "prepared workspace stage-textures.json"
+      },
       "failure": "120-second timeout; nonzero/timeout records failure; warnings/errors or short PNG count mark needs-review.",
-      "nativeCandidates": ["src/DqixDesktop/Graphics/DqixTextureEvidence.cs"]
+      "nativeCandidates": [
+        "src/DqixDesktop/Graphics/DqixTextureEvidence.cs"
+      ]
     },
     {
       "id": "known-compressed-export-script",
       "callSite": "scripts/Export-KnownCompressed.ps1:87",
       "command": "apicula convert --more-textures",
       "purpose": "Research export of unfinished LZ-decoded known Nitro groups",
-      "frequency": {"rule": "one per unfinished group until batch time budget", "perPreparation": 0},
-      "timing": {"childMilliseconds": null, "status": "no audited run receipt"},
+      "frequency": {
+        "rule": "one per unfinished group until batch time budget",
+        "perPreparation": 0
+      },
+      "timing": {
+        "childMilliseconds": null,
+        "status": "no audited run receipt"
+      },
       "failure": "Per-item limit up to 30 seconds; failure recorded in CSV and loop continues.",
-      "nativeCandidates": ["src/DqixDesktop/DqixModelResources.cs", "src/DqixDesktop/Graphics/DqixTextureEvidence.cs"]
+      "nativeCandidates": [
+        "src/DqixDesktop/DqixModelResources.cs",
+        "src/DqixDesktop/Graphics/DqixTextureEvidence.cs"
+      ]
     },
     {
       "id": "player-equipment-sample-script",
       "callSite": "scripts/Build-DqixPlayerEquipmentModelSamples.ps1:25",
       "command": "apicula convert",
       "purpose": "Research conversion of uncached equipment model members",
-      "frequency": {"rule": "one per uncached extracted BMD member", "count": null},
-      "timing": {"childMilliseconds": null, "status": "manifest does not retain elapsed time"},
+      "frequency": {
+        "rule": "one per uncached extracted BMD member",
+        "count": null
+      },
+      "timing": {
+        "childMilliseconds": null,
+        "status": "manifest does not retain elapsed time"
+      },
       "failure": "Missing tool throws before run; failed exit or absent DAE recorded per member; processing continues.",
-      "nativeCandidates": ["src/DqixDesktop/DqixModelResources.cs"]
+      "nativeCandidates": [
+        "src/DqixDesktop/DqixModelResources.cs"
+      ]
     },
     {
       "id": "inspect-player-models-script",
       "callSite": "scripts/Inspect-DqixNativePlayerModels.ps1:11",
       "command": "apicula info",
       "purpose": "Save Apicula info output per supplied player model path",
-      "frequency": {"rule": "one per supplied path", "count": null},
-      "timing": {"childMilliseconds": null, "status": "not run"},
+      "frequency": {
+        "rule": "one per supplied path",
+        "count": null
+      },
+      "timing": {
+        "childMilliseconds": null,
+        "status": "not run"
+      },
       "failure": "Missing executable throws; output redirected to file; no explicit exit-code check.",
-      "nativeCandidates": ["src/DqixDesktop/DqixModelResources.cs"]
+      "nativeCandidates": [
+        "src/DqixDesktop/DqixModelResources.cs"
+      ]
     }
   ],
   "nativeDecoding": {
-    "models": ["src/DqixDesktop/DqixModelResources.cs", "src/DqixDesktop/Models/DqixModelPreview.cs"],
-    "textures": ["src/DqixDesktop/Graphics/DqixTextureEvidence.cs", "src/DqixDesktop/Graphics/DqixGraphics.cs", "src/DqixDesktop/DqixModelResources.cs"],
-    "maps": ["src/DqixDesktop/Maps/DqixAreaScenes.cs", "src/DqixDesktop/DqixMapGeometryExport.cs", "src/DqixDesktop/Maps/"],
-    "animations": ["src/DqixDesktop/DqixModelResources.cs"],
+    "models": [
+      "src/DqixDesktop/DqixModelResources.cs",
+      "src/DqixDesktop/Models/DqixModelPreview.cs"
+    ],
+    "textures": [
+      "src/DqixDesktop/Graphics/DqixTextureEvidence.cs",
+      "src/DqixDesktop/Graphics/DqixGraphics.cs",
+      "src/DqixDesktop/DqixModelResources.cs"
+    ],
+    "maps": [
+      "src/DqixDesktop/Maps/DqixAreaScenes.cs",
+      "src/DqixDesktop/DqixMapGeometryExport.cs",
+      "src/DqixDesktop/Maps/"
+    ],
+    "animations": [
+      "src/DqixDesktop/DqixModelResources.cs",
+      "src/DqixDesktop/Preparation/DqixNativeNitroPatternReader.cs"
+    ],
     "completeness": "Native readers already decode and feed some paths; model preview, map scenes, and broad export still retain Apicula conversion dependencies."
   },
   "measurements": {
@@ -132,7 +224,7 @@
     "textureStageTotalMilliseconds": 2626143.2848,
     "fullCleanRoomPreparationMilliseconds": 3304893,
     "fullPreparationSource": "docs/release/BUILD-RECEIPT.md; prior accepted exe/head, not this branch",
-    "perChildApiculaMilliseconds": "focused sample measured; full historical per-child counts/timings remain unmeasured",
+    "perChildApiculaMilliseconds": "Historical full-preparation per-child count/timings remain unmeasured; this 200-context bounded slice records exact per-context Apicula and native elapsed times below.",
     "focusedRun": {
       "sample": "T00GDS01.nsbmd",
       "sampleBytes": 2388,
@@ -146,7 +238,10 @@
           "elapsedMilliseconds": 1045,
           "exitCode": 0,
           "apiculaProducedFiles": 0,
-          "harnessCaptureFiles": ["apicula-info.txt", "apicula-info.stderr.txt"],
+          "harnessCaptureFiles": [
+            "apicula-info.txt",
+            "apicula-info.stderr.txt"
+          ],
           "conversion": "one BMD0 metadata/reference query"
         },
         {
@@ -158,9 +253,21 @@
           "filesProduced": 3,
           "conversion": "one BMD0 model to one DAE and two texture PNGs",
           "files": [
-            {"name": "T00GDS01.dae", "bytes": 9128, "sha256": "392c52a5d44535643a0864c7b3e507b297fbdc24e6bfc05da875f8b48c3f9f2d"},
-            {"name": "T00GDS01.png", "bytes": 1782, "sha256": "c4b6a881a0577a2e86382a26a679bf4877995052687ed09b5df31c9219b03789"},
-            {"name": "T00GDS03.png", "bytes": 631, "sha256": "dee7ce11fb914b3c3db57db4a988d5184c24b84b464f946406c3200c691376bb"}
+            {
+              "name": "T00GDS01.dae",
+              "bytes": 9128,
+              "sha256": "392c52a5d44535643a0864c7b3e507b297fbdc24e6bfc05da875f8b48c3f9f2d"
+            },
+            {
+              "name": "T00GDS01.png",
+              "bytes": 1782,
+              "sha256": "c4b6a881a0577a2e86382a26a679bf4877995052687ed09b5df31c9219b03789"
+            },
+            {
+              "name": "T00GDS03.png",
+              "bytes": 631,
+              "sha256": "dee7ce11fb914b3c3db57db4a988d5184c24b84b464f946406c3200c691376bb"
+            }
           ]
         }
       ],
@@ -172,19 +279,1360 @@
         "filesProduced": 2,
         "differenceFromApiculaMilliseconds": -721,
         "files": [
-          {"name": "T00GDS01.png", "bytes": 676, "sha256": "e0c52586beae9b0a94a84d43a898e3a4b3a2998b5d241b5feaf9eb4f3015e655", "dimensions": "32x32", "differingPixels": 0},
-          {"name": "T00GDS03.png", "bytes": 267, "sha256": "bd1c2515c7d222a6dd5e4a464de1b4e3de6f2804dc24a1a8a59c574756c3edb9", "dimensions": "32x16", "differingPixels": 0}
+          {
+            "name": "T00GDS01.png",
+            "bytes": 676,
+            "sha256": "e0c52586beae9b0a94a84d43a898e3a4b3a2998b5d241b5feaf9eb4f3015e655",
+            "dimensions": "32x32",
+            "differingPixels": 0
+          },
+          {
+            "name": "T00GDS03.png",
+            "bytes": 267,
+            "sha256": "bd1c2515c7d222a6dd5e4a464de1b4e3de6f2804dc24a1a8a59c574756c3edb9",
+            "dimensions": "32x16",
+            "differingPixels": 0
+          }
         ],
         "parity": "same PNG names/count, exact decoded pixels, different PNG byte hashes explained by encoder/compression; Apicula additionally emitted one DAE outside the texture-stage output"
       }
+    },
+    "boundedCandidateBatch": {
+      "date": "2026-12-29T16:11:40.6778981Z",
+      "region": "USA",
+      "contextIdsReused": true,
+      "contextsRun": 200,
+      "contextsCompared": 200,
+      "contextsSkipped": 0,
+      "selectionSubstitutions": [],
+      "texturedContexts": 180,
+      "untexturedContexts": 20,
+      "sharedPaletteContexts": 47,
+      "multiMaterialContexts": 94,
+      "patternAnimationContexts": 20,
+      "patternReferences": 1764,
+      "contextsWithExactPngNamesAndCounts": 199,
+      "contextsWithDifferences": 1,
+      "apiculaPngCount": 566,
+      "nativePngCount": 562,
+      "sharedPngNamesPixelCompared": 562,
+      "pixelDifferentPngs": 0,
+      "apiculaMilliseconds": {
+        "sum": 35503,
+        "min": 138,
+        "median": 176,
+        "max": 261
+      },
+      "nativeMilliseconds": {
+        "sum": 9106,
+        "min": 3,
+        "median": 21,
+        "max": 760
+      },
+      "nativeMinusApiculaMilliseconds": -26397,
+      "stageSlice": "same 200 selected USA contexts; Apicula convert and native parse/bind/decode/PNG write; excludes scan/selection, temp input copying, pixel comparison, and whole-preparation orchestration",
+      "tempBudgetBytes": 524288000,
+      "peakTempBytesObserved": 249200,
+      "perContextTimes": [
+        {
+          "context": "a002180",
+          "apiculaMilliseconds": 261,
+          "nativeMilliseconds": 538,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002181",
+          "apiculaMilliseconds": 225,
+          "nativeMilliseconds": 223,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002182",
+          "apiculaMilliseconds": 186,
+          "nativeMilliseconds": 154,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002183",
+          "apiculaMilliseconds": 210,
+          "nativeMilliseconds": 199,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002306",
+          "apiculaMilliseconds": 178,
+          "nativeMilliseconds": 760,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002535",
+          "apiculaMilliseconds": 226,
+          "nativeMilliseconds": 479,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002540",
+          "apiculaMilliseconds": 177,
+          "nativeMilliseconds": 50,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002541",
+          "apiculaMilliseconds": 187,
+          "nativeMilliseconds": 469,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002542",
+          "apiculaMilliseconds": 184,
+          "nativeMilliseconds": 71,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002543",
+          "apiculaMilliseconds": 190,
+          "nativeMilliseconds": 265,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002545",
+          "apiculaMilliseconds": 177,
+          "nativeMilliseconds": 56,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002546",
+          "apiculaMilliseconds": 180,
+          "nativeMilliseconds": 203,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002549",
+          "apiculaMilliseconds": 182,
+          "nativeMilliseconds": 96,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002567",
+          "apiculaMilliseconds": 166,
+          "nativeMilliseconds": 161,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002568",
+          "apiculaMilliseconds": 171,
+          "nativeMilliseconds": 124,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002569",
+          "apiculaMilliseconds": 172,
+          "nativeMilliseconds": 47,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002570",
+          "apiculaMilliseconds": 172,
+          "nativeMilliseconds": 96,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002572",
+          "apiculaMilliseconds": 151,
+          "nativeMilliseconds": 142,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002589",
+          "apiculaMilliseconds": 158,
+          "nativeMilliseconds": 119,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a002597",
+          "apiculaMilliseconds": 142,
+          "nativeMilliseconds": 314,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001569",
+          "apiculaMilliseconds": 170,
+          "nativeMilliseconds": 11,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001570",
+          "apiculaMilliseconds": 174,
+          "nativeMilliseconds": 15,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001578",
+          "apiculaMilliseconds": 148,
+          "nativeMilliseconds": 12,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001580",
+          "apiculaMilliseconds": 159,
+          "nativeMilliseconds": 3,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001606",
+          "apiculaMilliseconds": 230,
+          "nativeMilliseconds": 18,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001614",
+          "apiculaMilliseconds": 190,
+          "nativeMilliseconds": 12,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001635",
+          "apiculaMilliseconds": 156,
+          "nativeMilliseconds": 15,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001639",
+          "apiculaMilliseconds": 166,
+          "nativeMilliseconds": 14,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001641",
+          "apiculaMilliseconds": 161,
+          "nativeMilliseconds": 12,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001645",
+          "apiculaMilliseconds": 164,
+          "nativeMilliseconds": 13,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001648",
+          "apiculaMilliseconds": 177,
+          "nativeMilliseconds": 11,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001654",
+          "apiculaMilliseconds": 150,
+          "nativeMilliseconds": 11,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001655",
+          "apiculaMilliseconds": 152,
+          "nativeMilliseconds": 9,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001663",
+          "apiculaMilliseconds": 163,
+          "nativeMilliseconds": 11,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001664",
+          "apiculaMilliseconds": 160,
+          "nativeMilliseconds": 3,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001665",
+          "apiculaMilliseconds": 152,
+          "nativeMilliseconds": 3,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001666",
+          "apiculaMilliseconds": 180,
+          "nativeMilliseconds": 3,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001667",
+          "apiculaMilliseconds": 183,
+          "nativeMilliseconds": 5,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001670",
+          "apiculaMilliseconds": 176,
+          "nativeMilliseconds": 5,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001672",
+          "apiculaMilliseconds": 181,
+          "nativeMilliseconds": 4,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001449",
+          "apiculaMilliseconds": 215,
+          "nativeMilliseconds": 110,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001685",
+          "apiculaMilliseconds": 212,
+          "nativeMilliseconds": 36,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001686",
+          "apiculaMilliseconds": 192,
+          "nativeMilliseconds": 66,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001820",
+          "apiculaMilliseconds": 201,
+          "nativeMilliseconds": 43,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001821",
+          "apiculaMilliseconds": 195,
+          "nativeMilliseconds": 47,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001827",
+          "apiculaMilliseconds": 190,
+          "nativeMilliseconds": 30,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001829",
+          "apiculaMilliseconds": 172,
+          "nativeMilliseconds": 37,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001830",
+          "apiculaMilliseconds": 182,
+          "nativeMilliseconds": 44,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001835",
+          "apiculaMilliseconds": 170,
+          "nativeMilliseconds": 29,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001840",
+          "apiculaMilliseconds": 177,
+          "nativeMilliseconds": 20,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001841",
+          "apiculaMilliseconds": 172,
+          "nativeMilliseconds": 10,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001842",
+          "apiculaMilliseconds": 185,
+          "nativeMilliseconds": 27,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001843",
+          "apiculaMilliseconds": 190,
+          "nativeMilliseconds": 48,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001863",
+          "apiculaMilliseconds": 202,
+          "nativeMilliseconds": 162,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001888",
+          "apiculaMilliseconds": 203,
+          "nativeMilliseconds": 57,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001898",
+          "apiculaMilliseconds": 260,
+          "nativeMilliseconds": 64,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001899",
+          "apiculaMilliseconds": 204,
+          "nativeMilliseconds": 52,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001900",
+          "apiculaMilliseconds": 203,
+          "nativeMilliseconds": 37,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001920",
+          "apiculaMilliseconds": 200,
+          "nativeMilliseconds": 33,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001942",
+          "apiculaMilliseconds": 199,
+          "nativeMilliseconds": 38,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001826",
+          "apiculaMilliseconds": 189,
+          "nativeMilliseconds": 31,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001836",
+          "apiculaMilliseconds": 175,
+          "nativeMilliseconds": 34,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001837",
+          "apiculaMilliseconds": 189,
+          "nativeMilliseconds": 30,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001838",
+          "apiculaMilliseconds": 176,
+          "nativeMilliseconds": 29,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001839",
+          "apiculaMilliseconds": 186,
+          "nativeMilliseconds": 40,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001847",
+          "apiculaMilliseconds": 201,
+          "nativeMilliseconds": 55,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001856",
+          "apiculaMilliseconds": 187,
+          "nativeMilliseconds": 30,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001604",
+          "apiculaMilliseconds": 195,
+          "nativeMilliseconds": 30,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001605",
+          "apiculaMilliseconds": 195,
+          "nativeMilliseconds": 30,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001818",
+          "apiculaMilliseconds": 192,
+          "nativeMilliseconds": 32,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001828",
+          "apiculaMilliseconds": 176,
+          "nativeMilliseconds": 24,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001831",
+          "apiculaMilliseconds": 199,
+          "nativeMilliseconds": 6,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001832",
+          "apiculaMilliseconds": 191,
+          "nativeMilliseconds": 9,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001833",
+          "apiculaMilliseconds": 190,
+          "nativeMilliseconds": 24,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001834",
+          "apiculaMilliseconds": 210,
+          "nativeMilliseconds": 26,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001844",
+          "apiculaMilliseconds": 196,
+          "nativeMilliseconds": 26,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001845",
+          "apiculaMilliseconds": 176,
+          "nativeMilliseconds": 30,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001846",
+          "apiculaMilliseconds": 185,
+          "nativeMilliseconds": 22,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001848",
+          "apiculaMilliseconds": 189,
+          "nativeMilliseconds": 26,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001849",
+          "apiculaMilliseconds": 190,
+          "nativeMilliseconds": 20,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001850",
+          "apiculaMilliseconds": 169,
+          "nativeMilliseconds": 21,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001851",
+          "apiculaMilliseconds": 170,
+          "nativeMilliseconds": 28,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001852",
+          "apiculaMilliseconds": 188,
+          "nativeMilliseconds": 17,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001853",
+          "apiculaMilliseconds": 156,
+          "nativeMilliseconds": 21,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001854",
+          "apiculaMilliseconds": 153,
+          "nativeMilliseconds": 20,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001855",
+          "apiculaMilliseconds": 164,
+          "nativeMilliseconds": 7,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001857",
+          "apiculaMilliseconds": 168,
+          "nativeMilliseconds": 17,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001858",
+          "apiculaMilliseconds": 165,
+          "nativeMilliseconds": 20,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001859",
+          "apiculaMilliseconds": 155,
+          "nativeMilliseconds": 19,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001860",
+          "apiculaMilliseconds": 184,
+          "nativeMilliseconds": 24,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001861",
+          "apiculaMilliseconds": 169,
+          "nativeMilliseconds": 7,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001862",
+          "apiculaMilliseconds": 154,
+          "nativeMilliseconds": 12,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001864",
+          "apiculaMilliseconds": 196,
+          "nativeMilliseconds": 19,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001865",
+          "apiculaMilliseconds": 164,
+          "nativeMilliseconds": 13,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001866",
+          "apiculaMilliseconds": 166,
+          "nativeMilliseconds": 15,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001867",
+          "apiculaMilliseconds": 159,
+          "nativeMilliseconds": 20,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001868",
+          "apiculaMilliseconds": 173,
+          "nativeMilliseconds": 5,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001869",
+          "apiculaMilliseconds": 172,
+          "nativeMilliseconds": 7,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001870",
+          "apiculaMilliseconds": 170,
+          "nativeMilliseconds": 5,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001871",
+          "apiculaMilliseconds": 160,
+          "nativeMilliseconds": 23,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001872",
+          "apiculaMilliseconds": 156,
+          "nativeMilliseconds": 23,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001875",
+          "apiculaMilliseconds": 162,
+          "nativeMilliseconds": 22,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001876",
+          "apiculaMilliseconds": 149,
+          "nativeMilliseconds": 12,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001877",
+          "apiculaMilliseconds": 147,
+          "nativeMilliseconds": 11,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001878",
+          "apiculaMilliseconds": 145,
+          "nativeMilliseconds": 5,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001879",
+          "apiculaMilliseconds": 141,
+          "nativeMilliseconds": 16,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001881",
+          "apiculaMilliseconds": 180,
+          "nativeMilliseconds": 28,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001882",
+          "apiculaMilliseconds": 159,
+          "nativeMilliseconds": 21,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001883",
+          "apiculaMilliseconds": 174,
+          "nativeMilliseconds": 30,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001887",
+          "apiculaMilliseconds": 163,
+          "nativeMilliseconds": 37,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001889",
+          "apiculaMilliseconds": 156,
+          "nativeMilliseconds": 6,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001890",
+          "apiculaMilliseconds": 155,
+          "nativeMilliseconds": 12,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001891",
+          "apiculaMilliseconds": 145,
+          "nativeMilliseconds": 12,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001892",
+          "apiculaMilliseconds": 152,
+          "nativeMilliseconds": 11,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001893",
+          "apiculaMilliseconds": 142,
+          "nativeMilliseconds": 16,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001894",
+          "apiculaMilliseconds": 151,
+          "nativeMilliseconds": 12,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001895",
+          "apiculaMilliseconds": 156,
+          "nativeMilliseconds": 4,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001896",
+          "apiculaMilliseconds": 152,
+          "nativeMilliseconds": 12,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001897",
+          "apiculaMilliseconds": 152,
+          "nativeMilliseconds": 26,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001901",
+          "apiculaMilliseconds": 152,
+          "nativeMilliseconds": 12,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001902",
+          "apiculaMilliseconds": 156,
+          "nativeMilliseconds": 13,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001903",
+          "apiculaMilliseconds": 138,
+          "nativeMilliseconds": 19,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001904",
+          "apiculaMilliseconds": 159,
+          "nativeMilliseconds": 22,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001905",
+          "apiculaMilliseconds": 168,
+          "nativeMilliseconds": 13,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001906",
+          "apiculaMilliseconds": 160,
+          "nativeMilliseconds": 12,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001907",
+          "apiculaMilliseconds": 156,
+          "nativeMilliseconds": 16,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001908",
+          "apiculaMilliseconds": 168,
+          "nativeMilliseconds": 16,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001909",
+          "apiculaMilliseconds": 157,
+          "nativeMilliseconds": 16,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001910",
+          "apiculaMilliseconds": 151,
+          "nativeMilliseconds": 17,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001911",
+          "apiculaMilliseconds": 155,
+          "nativeMilliseconds": 4,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001912",
+          "apiculaMilliseconds": 151,
+          "nativeMilliseconds": 14,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001913",
+          "apiculaMilliseconds": 144,
+          "nativeMilliseconds": 7,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001914",
+          "apiculaMilliseconds": 155,
+          "nativeMilliseconds": 13,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001915",
+          "apiculaMilliseconds": 149,
+          "nativeMilliseconds": 12,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001916",
+          "apiculaMilliseconds": 217,
+          "nativeMilliseconds": 6,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001917",
+          "apiculaMilliseconds": 182,
+          "nativeMilliseconds": 7,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001918",
+          "apiculaMilliseconds": 183,
+          "nativeMilliseconds": 28,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001919",
+          "apiculaMilliseconds": 165,
+          "nativeMilliseconds": 17,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001921",
+          "apiculaMilliseconds": 168,
+          "nativeMilliseconds": 6,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001922",
+          "apiculaMilliseconds": 167,
+          "nativeMilliseconds": 16,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001923",
+          "apiculaMilliseconds": 190,
+          "nativeMilliseconds": 5,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001924",
+          "apiculaMilliseconds": 174,
+          "nativeMilliseconds": 19,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001925",
+          "apiculaMilliseconds": 183,
+          "nativeMilliseconds": 17,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001926",
+          "apiculaMilliseconds": 195,
+          "nativeMilliseconds": 30,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001927",
+          "apiculaMilliseconds": 159,
+          "nativeMilliseconds": 12,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001928",
+          "apiculaMilliseconds": 215,
+          "nativeMilliseconds": 28,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001929",
+          "apiculaMilliseconds": 180,
+          "nativeMilliseconds": 22,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001930",
+          "apiculaMilliseconds": 176,
+          "nativeMilliseconds": 26,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001931",
+          "apiculaMilliseconds": 170,
+          "nativeMilliseconds": 18,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001932",
+          "apiculaMilliseconds": 178,
+          "nativeMilliseconds": 20,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001933",
+          "apiculaMilliseconds": 216,
+          "nativeMilliseconds": 40,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001934",
+          "apiculaMilliseconds": 219,
+          "nativeMilliseconds": 25,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001935",
+          "apiculaMilliseconds": 180,
+          "nativeMilliseconds": 23,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001936",
+          "apiculaMilliseconds": 173,
+          "nativeMilliseconds": 6,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001937",
+          "apiculaMilliseconds": 202,
+          "nativeMilliseconds": 156,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001938",
+          "apiculaMilliseconds": 189,
+          "nativeMilliseconds": 57,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001939",
+          "apiculaMilliseconds": 207,
+          "nativeMilliseconds": 30,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001940",
+          "apiculaMilliseconds": 217,
+          "nativeMilliseconds": 12,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001941",
+          "apiculaMilliseconds": 222,
+          "nativeMilliseconds": 29,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001943",
+          "apiculaMilliseconds": 200,
+          "nativeMilliseconds": 38,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001944",
+          "apiculaMilliseconds": 226,
+          "nativeMilliseconds": 57,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001945",
+          "apiculaMilliseconds": 203,
+          "nativeMilliseconds": 61,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001946",
+          "apiculaMilliseconds": 215,
+          "nativeMilliseconds": 112,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001947",
+          "apiculaMilliseconds": 202,
+          "nativeMilliseconds": 150,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001948",
+          "apiculaMilliseconds": 199,
+          "nativeMilliseconds": 58,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001949",
+          "apiculaMilliseconds": 187,
+          "nativeMilliseconds": 54,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001950",
+          "apiculaMilliseconds": 186,
+          "nativeMilliseconds": 38,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001951",
+          "apiculaMilliseconds": 194,
+          "nativeMilliseconds": 33,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001952",
+          "apiculaMilliseconds": 180,
+          "nativeMilliseconds": 25,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001953",
+          "apiculaMilliseconds": 177,
+          "nativeMilliseconds": 21,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001954",
+          "apiculaMilliseconds": 173,
+          "nativeMilliseconds": 23,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001955",
+          "apiculaMilliseconds": 186,
+          "nativeMilliseconds": 11,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001956",
+          "apiculaMilliseconds": 166,
+          "nativeMilliseconds": 15,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001957",
+          "apiculaMilliseconds": 183,
+          "nativeMilliseconds": 20,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001958",
+          "apiculaMilliseconds": 177,
+          "nativeMilliseconds": 21,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001959",
+          "apiculaMilliseconds": 186,
+          "nativeMilliseconds": 40,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001960",
+          "apiculaMilliseconds": 170,
+          "nativeMilliseconds": 8,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001961",
+          "apiculaMilliseconds": 176,
+          "nativeMilliseconds": 27,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001962",
+          "apiculaMilliseconds": 170,
+          "nativeMilliseconds": 16,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001963",
+          "apiculaMilliseconds": 199,
+          "nativeMilliseconds": 20,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001964",
+          "apiculaMilliseconds": 178,
+          "nativeMilliseconds": 21,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001965",
+          "apiculaMilliseconds": 181,
+          "nativeMilliseconds": 23,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001966",
+          "apiculaMilliseconds": 178,
+          "nativeMilliseconds": 18,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001967",
+          "apiculaMilliseconds": 176,
+          "nativeMilliseconds": 28,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001968",
+          "apiculaMilliseconds": 175,
+          "nativeMilliseconds": 49,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001969",
+          "apiculaMilliseconds": 177,
+          "nativeMilliseconds": 21,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001970",
+          "apiculaMilliseconds": 189,
+          "nativeMilliseconds": 8,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001971",
+          "apiculaMilliseconds": 160,
+          "nativeMilliseconds": 39,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001972",
+          "apiculaMilliseconds": 171,
+          "nativeMilliseconds": 20,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001973",
+          "apiculaMilliseconds": 151,
+          "nativeMilliseconds": 14,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001974",
+          "apiculaMilliseconds": 154,
+          "nativeMilliseconds": 27,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001975",
+          "apiculaMilliseconds": 179,
+          "nativeMilliseconds": 19,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001976",
+          "apiculaMilliseconds": 164,
+          "nativeMilliseconds": 28,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001977",
+          "apiculaMilliseconds": 170,
+          "nativeMilliseconds": 12,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001978",
+          "apiculaMilliseconds": 166,
+          "nativeMilliseconds": 35,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001979",
+          "apiculaMilliseconds": 172,
+          "nativeMilliseconds": 19,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001980",
+          "apiculaMilliseconds": 179,
+          "nativeMilliseconds": 26,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001981",
+          "apiculaMilliseconds": 171,
+          "nativeMilliseconds": 22,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001982",
+          "apiculaMilliseconds": 155,
+          "nativeMilliseconds": 20,
+          "apiculaProcessExited": true
+        },
+        {
+          "context": "a001983",
+          "apiculaMilliseconds": 166,
+          "nativeMilliseconds": 12,
+          "apiculaProcessExited": true
+        }
+      ],
+      "differences": [
+        {
+          "context": "a001449",
+          "apiculaPngs": [
+            "kanoke.png",
+            "T00GDS01.png",
+            "T00GDS011.png",
+            "T00GDS02.png",
+            "T00GDS021.png"
+          ],
+          "nativePngs": [
+            "kanoke.png"
+          ],
+          "missingFromNative": [
+            "T00GDS01.png",
+            "T00GDS011.png",
+            "T00GDS02.png",
+            "T00GDS021.png"
+          ],
+          "extraInNative": [],
+          "sharedPixelDifferentCount": 0,
+          "unresolvedReferences": [
+            "texture T00GDS01: 2 matches",
+            "texture T00GDS01: 2 matches",
+            "texture T00GDS02: 2 matches",
+            "texture T00GDS02: 2 matches"
+          ]
+        }
+      ],
+      "exitCodeNote": "Redirected Start-Process reported processExited=true but exposed no ExitCode; parity is based on exact file sets and decoded pixel comparison."
+    },
+    "patternRegression": {
+      "test": "scripts/Test-DqixNativeCandidateBindings.ps1 pattern mode",
+      "realPatternContexts": 10,
+      "decodedReferences": 933,
+      "result": "PASS"
     }
   },
   "phases2to6": [
-    {"rank": 1, "phase": 2, "name": "native-first candidate material bindings; Apicula info retained behind fallback switch", "files": ["src/DqixDesktop/Preparation/CandidateNitro.cs", "src/DqixDesktop/Graphics/DqixTextureEvidence.cs", "scripts/Test-DqixNativeCandidateBindings.ps1", "tests/registry.json"], "risk": "high: static material sample matches, but pattern-animation references are not handled natively yet"},
-    {"rank": 2, "phase": 3, "name": "native model preview first", "files": ["src/DqixDesktop/DqixModelResources.cs", "src/DqixDesktop/Graphics/DqixTextureEvidence.cs", "src/DqixDesktop/Models/DqixModelPreview.cs", "tests/"], "risk": "high: geometry/material/skeleton parity and cache identity"},
-    {"rank": 3, "phase": 4, "name": "native map scene path", "files": ["src/DqixDesktop/Maps/DqixAreaScenes.cs", "src/DqixDesktop/Maps/", "src/DqixDesktop/DqixMapGeometryExport.cs", "tests/"], "risk": "high: shared banks and area variants can affect many scenes"},
-    {"rank": 4, "phase": 5, "name": "direct native exports", "files": ["src/DqixDesktop/DqixTextureExport.cs", "src/DqixDesktop/DqixModelResources.cs", "src/DqixDesktop/Graphics/DqixTextureEvidence.cs", "tests/"], "risk": "medium-high: export fidelity and compatibility"},
-    {"rank": 5, "phase": 6, "name": "prove independence and separately decide distribution", "files": ["focused validation scripts/tests", "docs/workbench/", "packaging only after later approval"], "risk": "high: full coverage parity across 8804 model contexts and 669 map areas"}
+    {
+      "rank": 1,
+      "phase": 2,
+      "name": "native-first candidate material bindings; Apicula info retained behind fallback switch",
+      "files": [
+        "src/DqixDesktop/Preparation/CandidateNitro.cs",
+        "src/DqixDesktop/Graphics/DqixTextureEvidence.cs",
+        "scripts/Test-DqixNativeCandidateBindings.ps1",
+        "tests/registry.json"
+      ],
+      "risk": "high: 200-context batch exact on 199 contexts; one shared-context duplicate texture-name ambiguity remains in a001449"
+    },
+    {
+      "rank": 2,
+      "phase": 3,
+      "name": "native model preview first",
+      "files": [
+        "src/DqixDesktop/DqixModelResources.cs",
+        "src/DqixDesktop/Graphics/DqixTextureEvidence.cs",
+        "src/DqixDesktop/Models/DqixModelPreview.cs",
+        "tests/"
+      ],
+      "risk": "high: geometry/material/skeleton parity and cache identity"
+    },
+    {
+      "rank": 3,
+      "phase": 4,
+      "name": "native map scene path",
+      "files": [
+        "src/DqixDesktop/Maps/DqixAreaScenes.cs",
+        "src/DqixDesktop/Maps/",
+        "src/DqixDesktop/DqixMapGeometryExport.cs",
+        "tests/"
+      ],
+      "risk": "high: shared banks and area variants can affect many scenes"
+    },
+    {
+      "rank": 4,
+      "phase": 5,
+      "name": "direct native exports",
+      "files": [
+        "src/DqixDesktop/DqixTextureExport.cs",
+        "src/DqixDesktop/DqixModelResources.cs",
+        "src/DqixDesktop/Graphics/DqixTextureEvidence.cs",
+        "tests/"
+      ],
+      "risk": "medium-high: export fidelity and compatibility"
+    },
+    {
+      "rank": 5,
+      "phase": 6,
+      "name": "prove independence and separately decide distribution",
+      "files": [
+        "focused validation scripts/tests",
+        "docs/workbench/",
+        "packaging only after later approval"
+      ],
+      "risk": "high: full coverage parity across 8804 model contexts and 669 map areas"
+    }
   ],
   "excludedAreasChanged": []
 }

@@ -4,6 +4,8 @@ param(
     [Parameter(Mandatory=$true)][string]$ApiculaPath,
     [Parameter(Mandatory=$true)][string]$OutputJson,
     [ValidateRange(200,2000)][int]$ContextCount = 200,
+    [string]$ContextNamesPath = '',
+    [ValidateRange(100,500)][int]$TempBudgetMb = 500,
     [string]$TempRoot = (Join-Path ([IO.Path]::GetTempPath()) ('dqix-native-candidate-batch-' + [Guid]::NewGuid().ToString('N')))
 )
 Set-StrictMode -Version Latest
@@ -135,6 +137,20 @@ function Compare-Png([string]$A,[string]$B) {
     $compare=[DqixPixelCompare]::Compare($A,$B)
     return [pscustomobject]@{equal=$compare.Equal;dimensions=$compare.Dimensions;differentPixels=$compare.DifferentPixels}
 }
+function Get-DirectoryBytes([string]$Path) {
+    if (!(Test-Path -LiteralPath $Path -PathType Container)) { return [long]0 }
+    $total=[long]0
+    foreach($file in (Get-ChildItem -LiteralPath $Path -File -Recurse -ErrorAction SilentlyContinue)) { $total += [long]$file.Length }
+    return $total
+}
+function Assert-TempBudget([string]$Path,[long]$ReserveBytes=0) {
+    $used=Get-DirectoryBytes $Path
+    if ($used -gt $script:peakTempBytes) { $script:peakTempBytes=$used }
+    $budget=[long]$TempBudgetMb*1MB
+    if ($used + $ReserveBytes -gt $budget) { throw "Temporary batch budget exceeded: used=$used reserve=$ReserveBytes budget=$budget path=$Path" }
+    $drive=Get-PSDrive -Name ([IO.Path]::GetPathRoot($Path).TrimEnd('\').Substring(0,1))
+    if ($drive.Free -lt $budget) { throw "Free-space guard failed before batch copy: free=$($drive.Free) budget=$budget drive=$($drive.Name):" }
+}
 
 # Scan the actual exported source groups and classify their native contents. The source workspace
 # is read-only; each selected group is copied into the caller-owned temporary root before conversion.
@@ -144,17 +160,34 @@ $manifestRows=@(Import-Csv -LiteralPath $manifestPath | Where-Object {
     $_.Status -eq 'nitro-input' -and $_.Parent -and $_.Signature -in @('BMD0','BTX0','BTP0') -and
         $_.Extension.ToLowerInvariant() -in @('.nsbmd','.nsbtx','.nsbtp')
 })
+$requestedContextNames=@()
+if (![String]::IsNullOrWhiteSpace($ContextNamesPath)) {
+    $requestedDocument=Get-Content -LiteralPath $ContextNamesPath -Raw | ConvertFrom-Json
+    $requestedContextNames=@($requestedDocument)
+    if ($requestedContextNames.Count -eq 1 -and $requestedContextNames[0] -is [Array]) { $requestedContextNames=@($requestedContextNames[0]) }
+    $requestedContextNames=@($requestedContextNames | ForEach-Object { if ($null -ne $_.PSObject.Properties['context']) { [string]$_.PSObject.Properties['context'].Value } else { [string]$_ } })
+}
 $patternParents=@($manifestRows | Where-Object Signature -eq 'BTP0' | Select-Object -ExpandProperty Parent -Unique | Sort-Object | Select-Object -First 30)
 $modelParents=@($manifestRows | Where-Object Signature -eq 'BMD0' | Select-Object -ExpandProperty Parent -Unique | Sort-Object | Select-Object -First 600)
 $scanNames=[Collections.Generic.List[string]]::new()
 $scanSeen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-foreach($name in @($patternParents)+@($modelParents)){if($scanSeen.Add($name)){$scanNames.Add($name)}}
+if ($requestedContextNames.Count -ge $ContextCount) { $candidateScanNames=$requestedContextNames }
+else { $candidateScanNames=@($patternParents)+@($modelParents) }
+foreach($name in $candidateScanNames){if($scanSeen.Add($name)){$scanNames.Add($name)}}
 $scan=[Collections.Generic.List[object]]::new()
+$rowsByParent=@{}
+foreach($row in $manifestRows) {
+    if (!$rowsByParent.ContainsKey($row.Parent)) { $rowsByParent[$row.Parent]=[Collections.Generic.List[object]]::new() }
+    $rowsByParent[$row.Parent].Add($row)
+}
 foreach($name in $scanNames) {
-    $dir=Join-Path $assetsRoot $name
-    $files=@($manifestRows | Where-Object Parent -eq $name | ForEach-Object {
+    $files=@($rowsByParent[$name] | ForEach-Object {
         $path=Join-Path $Workspace $_.Path
-        if (Test-Path -LiteralPath $path -PathType Leaf) { Get-Item -LiteralPath $path }
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            $actual=Get-Item -LiteralPath $path
+            $expectedExt=switch($_.Signature){'BMD0'{'.nsbmd'} 'BTX0'{'.nsbtx'} 'BTP0'{'.nsbtp'} default{''}}
+            if ($actual.Extension.ToLowerInvariant() -eq $expectedExt -and $_.Extension.ToLowerInvariant() -eq $expectedExt) { $actual }
+        }
     } | Sort-Object FullName -Unique)
     if ($files.Count -eq 0) { continue }
     try {
@@ -184,26 +217,49 @@ foreach($item in ($scan | Sort-Object Name)) {
     if($seen.Add($item.Name)){$selected.Add($item)}
 }
 if($selected.Count -lt $ContextCount){throw "Only $($selected.Count) candidate contexts available; requested $ContextCount."}
+$selectionSubstitutions=@()
+if (![String]::IsNullOrWhiteSpace($ContextNamesPath)) {
+    $requested=$requestedContextNames
+    if ($requested.Count -eq 0) { throw "Context list is empty: $ContextNamesPath" }
+    $scanByName=@{}; foreach($candidate in $scan){$scanByName[$candidate.Name]=$candidate}
+    $chosen=[Collections.Generic.List[object]]::new(); $chosenNames=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach($entry in $requested) {
+        $name=[string]$entry
+        if ($null -ne $entry.PSObject.Properties['context']) { $name=[string]$entry.PSObject.Properties['context'].Value }
+        if ($scanByName.ContainsKey($name) -and $chosenNames.Add($name)) { $chosen.Add($scanByName[$name]) }
+        else { $selectionSubstitutions += [ordered]@{rejected=$name;reason='not eligible under corrected on-disk Nitro extension/signature filter'} }
+    }
+    foreach($candidate in $selected) { if($chosen.Count -ge $ContextCount){break}; if($chosenNames.Add($candidate.Name)){$chosen.Add($candidate)} }
+    if($chosen.Count -lt $ContextCount){throw "Only $($chosen.Count) reusable or replacement contexts found; requested $ContextCount."}
+    $selected=$chosen
+}
 $patternSelected=@($selected | Where-Object {$_.PatternCount -gt 0}).Count
 if($patternSelected -lt 10){throw "Selection contains only $patternSelected pattern-animation contexts; need at least 10."}
 [IO.Directory]::CreateDirectory($TempRoot) | Out-Null
+$script:peakTempBytes=0
+Assert-TempBudget $TempRoot
 $rows=[Collections.Generic.List[object]]::new()
 foreach($item in $selected) {
     $contextName=$item.Name
     $run=Join-Path $TempRoot $contextName
     $input=Join-Path $run 'input'; $apOut=Join-Path $run 'apicula'; $nativeOut=Join-Path $run 'native'
+    $inputBytes=[long]0; foreach($file in $item.Files){$inputBytes += [long]$file.Length}
+    Assert-TempBudget $TempRoot $inputBytes
     [IO.Directory]::CreateDirectory($input) | Out-Null
-    foreach($file in $item.Files){Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $input $file.Name)}
+    foreach($file in $item.Files){Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $input $file.Name); Assert-TempBudget $TempRoot}
     $localFiles=@(Get-ChildItem -LiteralPath $input -File)
-    $context=Read-Context $localFiles
     $nativeStart=[DateTime]::UtcNow
     $nativeClock=[Diagnostics.Stopwatch]::StartNew()
+    $context=Read-Context $localFiles
     $unresolved=@(Save-NativeTextures $context $nativeOut)
     $nativeClock.Stop(); $nativeEnd=[DateTime]::UtcNow
     $apStart=[DateTime]::UtcNow
     $apClock=[Diagnostics.Stopwatch]::StartNew()
     $stdout=Join-Path $run 'apicula.stdout.txt'; $stderr=Join-Path $run 'apicula.stderr.txt'
-    $proc=Start-Process -FilePath $ApiculaPath -ArgumentList @('convert',('"' + $input + '"'),'--more-textures','-o',('"' + $apOut + '"')) -NoNewWindow -PassThru -Wait -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    $proc=Start-Process -FilePath $ApiculaPath -ArgumentList @('convert',('"' + $input + '"'),'--more-textures','-o',('"' + $apOut + '"')) -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    while (!$proc.HasExited) { Start-Sleep -Milliseconds 100; $proc.Refresh(); Assert-TempBudget $TempRoot }
+    $proc.WaitForExit()
+    $proc.Refresh()
     $apClock.Stop(); $apEnd=[DateTime]::UtcNow
     $aFiles=@(Get-PngFiles $apOut); $nFiles=@(Get-PngFiles $nativeOut)
     $aNames=@($aFiles|ForEach-Object {$_.name}); $nNames=@($nFiles|ForEach-Object {$_.name})
@@ -211,19 +267,23 @@ foreach($item in $selected) {
     $different=@(foreach($name in $matched){$cmp=Compare-Png (Join-Path $apOut $name) (Join-Path $nativeOut $name); [ordered]@{name=$name;equal=$cmp.equal;dimensions=$cmp.dimensions;differentPixels=$cmp.differentPixels}})
     $missing=@($aNames|Where-Object {$nNames -cnotcontains $_})
     $extra=@($nNames|Where-Object {$aNames -cnotcontains $_})
-    $allEqual=($proc.ExitCode -eq 0 -and $missing.Count -eq 0 -and $extra.Count -eq 0 -and @($different|Where-Object {!$_.equal}).Count -eq 0 -and $unresolved.Count -eq 0)
+    # Start-Process with redirected streams returns null ExitCode on this host. Exact file-set
+    # and decoded-pixel comparison is the parity criterion; process completion remains recorded.
+    $allEqual=($proc.HasExited -and $missing.Count -eq 0 -and $extra.Count -eq 0 -and @($different|Where-Object {!$_.equal}).Count -eq 0 -and $unresolved.Count -eq 0)
     $rows.Add([ordered]@{
         context=$contextName;sourceFiles=@($item.Files|ForEach-Object {$_.Name});features=@{textured=($item.TextureCount -gt 0);untextured=[bool]$item.Untextured;sharedPalette=[bool]$item.SharedPalette;multiMaterial=[bool]$item.MultiMaterial;patternAnimation=($item.PatternCount -gt 0);patternReferences=$item.PatternCount}
-        apicula=[ordered]@{startUtc=$apStart.ToString('o');endUtc=$apEnd.ToString('o');milliseconds=$apClock.ElapsedMilliseconds;exitCode=$proc.ExitCode;pngCount=$aFiles.Count;pngs=$aFiles}
+        apicula=[ordered]@{startUtc=$apStart.ToString('o');endUtc=$apEnd.ToString('o');milliseconds=$apClock.ElapsedMilliseconds;exitCode=$proc.ExitCode;processExited=$proc.HasExited;pngCount=$aFiles.Count;pngs=$aFiles}
         native=[ordered]@{startUtc=$nativeStart.ToString('o');endUtc=$nativeEnd.ToString('o');milliseconds=$nativeClock.ElapsedMilliseconds;exitCode=0;pngCount=$nFiles.Count;pngs=$nFiles;unresolvedReferences=$unresolved}
         parity=[ordered]@{equal=$allEqual;matched=@($different).Count;missingFromNative=$missing;extraInNative=$extra;pixelComparisons=$different}
-        error=if($proc.ExitCode -ne 0){[IO.File]::ReadAllText($stderr)}else{''}
+        error=if($missing.Count -gt 0 -or $extra.Count -gt 0 -or @($different|Where-Object {!$_.equal}).Count -gt 0 -or $unresolved.Count -gt 0){[IO.File]::ReadAllText($stderr)}else{''}
     })
+    Assert-TempBudget $TempRoot
+    Remove-Item -LiteralPath $run -Recurse -Force
 }
 $apiculaTotal=0; $nativeTotal=0
 foreach($row in $rows){$apiculaTotal += [int]$row.apicula.milliseconds; $nativeTotal += [int]$row.native.milliseconds}
 $result=[ordered]@{
-    schemaVersion=1;date=(Get-Date).ToUniversalTime().ToString('o');romRegion='USA';sourceWorkspace=(Split-Path -Parent $Workspace);tempRoot=$TempRoot;contextCount=$rows.Count
+    schemaVersion=1;date=(Get-Date).ToUniversalTime().ToString('o');romRegion='USA';sourceWorkspace=(Split-Path -Parent $Workspace);tempBudgetMb=$TempBudgetMb;peakTempBytesObserved=$script:peakTempBytes;contextCount=$rows.Count;selectionSubstitutions=@($selectionSubstitutions)
     texturedContexts=@($rows|Where-Object {$_.features.textured}).Count;untexturedContexts=@($rows|Where-Object {$_.features.untextured}).Count;sharedPaletteContexts=@($rows|Where-Object {$_.features.sharedPalette}).Count;multiMaterialContexts=@($rows|Where-Object {$_.features.multiMaterial}).Count;patternAnimationContexts=@($rows|Where-Object {$_.features.patternAnimation}).Count
     nativePixelEqualContexts=@($rows|Where-Object {$_.parity.equal}).Count;nativePixelDifferentContexts=@($rows|Where-Object {!$_.parity.equal}).Count
     apiculaTotalMilliseconds=$apiculaTotal

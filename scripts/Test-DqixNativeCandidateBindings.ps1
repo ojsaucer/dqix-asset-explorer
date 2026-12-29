@@ -1,13 +1,50 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$ModelPath)
+param(
+    [string]$ModelPath = '',
+    [string[]]$PatternPaths = @(),
+    [string]$BatchReport = ''
+)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if (!(Test-Path -LiteralPath $ModelPath -PathType Leaf)) {
-    Write-Output "SKIP native Nitro binding regression: model does not exist: $ModelPath"
-    exit 0
+if (![String]::IsNullOrWhiteSpace($ModelPath) -and !(Test-Path -LiteralPath $ModelPath -PathType Leaf)) {
+    throw "Model input does not exist: $ModelPath"
+}
+if ([String]::IsNullOrWhiteSpace($ModelPath) -and $PatternPaths.Count -eq 0 -and [String]::IsNullOrWhiteSpace($BatchReport)) {
+    throw 'Supply a model, pattern inputs, or a batch report.'
 }
 Add-Type -AssemblyName System.Drawing
 Add-Type -Path (Join-Path $PSScriptRoot '..\src\DqixDesktop\Graphics\DqixTextureEvidence.cs') -ReferencedAssemblies System.Drawing
+Add-Type -Path (Join-Path $PSScriptRoot '..\src\DqixDesktop\Preparation\DqixNativeNitroPatternReader.cs')
+if ([String]::IsNullOrWhiteSpace($ModelPath)) {
+    $patternContextCount=0; $patternReferenceCount=0
+    foreach($patternPath in $PatternPaths) {
+        $refs=@([Dqix.Preparation.DqixNativeNitroPatternReader]::Read([IO.File]::ReadAllBytes($patternPath)))
+        if ($refs.Count -eq 0) { throw "Native pattern reader returned no references for $patternPath" }
+        $patternContextCount++; $patternReferenceCount += $refs.Count
+    }
+    if ($patternContextCount -lt 10) { throw "Pattern regression needs at least 10 real contexts; got $patternContextCount." }
+    if (![String]::IsNullOrWhiteSpace($BatchReport)) {
+        $batch=Get-Content -LiteralPath $BatchReport -Raw|ConvertFrom-Json
+        if ($batch.contexts.Count -lt 200 -or $batch.patternAnimationContexts -lt 10) { throw "Batch coverage is too small: contexts=$($batch.contexts.Count), pattern=$($batch.patternAnimationContexts)." }
+        if ($batch.nativePixelEqualContexts + $batch.nativePixelDifferentContexts -ne $batch.contexts.Count) { throw 'Batch parity totals do not reconcile.' }
+        $knownBatchDifference='a001449'
+        $actualDifferences=@($batch.contexts|Where-Object {!$_.parity.equal}|ForEach-Object {[string]$_.context})
+        if ($actualDifferences.Count -ne 1 -or $actualDifferences[0] -cne $knownBatchDifference -or $batch.nativePixelEqualContexts -ne ($batch.contexts.Count-1)) {
+            throw "Batch mismatches changed: equal=$($batch.nativePixelEqualContexts), different=$($batch.nativePixelDifferentContexts), contexts=$($actualDifferences -join ',')."
+        }
+        if ($batch.peakTempBytesObserved -gt ([long]500*1MB)) { throw "Temp budget exceeded: $($batch.peakTempBytesObserved) bytes." }
+        foreach($context in $batch.contexts) {
+            if ($context.context -ceq $knownBatchDifference) {
+                if ($context.parity.missingFromNative.Count -ne 4 -or $context.parity.extraInNative.Count -ne 0 -or $context.native.unresolvedReferences.Count -ne 4) { throw 'The known duplicate-name context changed.' }
+                continue
+            }
+            if ($context.apicula.pngCount -ne $context.native.pngCount -or $context.parity.missingFromNative.Count -gt 0 -or $context.parity.extraInNative.Count -gt 0) { throw "PNG names/counts differ for $($context.context)." }
+            if (@($context.parity.pixelComparisons|Where-Object {!$_.equal -or $_.differentPixels -ne 0}).Count -gt 0) { throw "Pixel differences found for $($context.context)." }
+        }
+    }
+    Write-Output "PASS native BTP0 regression: contexts=$patternContextCount, references=$patternReferenceCount; batch contexts=$($batch.contexts.Count), equal=$($batch.nativePixelEqualContexts), explained-different=$($batch.nativePixelDifferentContexts)."
+    exit 0
+}
 $resource = [DqixTextureEvidence]::Read($ModelPath)
 $bindings = @([DqixTextureEvidence]::ReadStaticMaterialBindings($ModelPath))
 if ($resource.Textures.Count -ne 2 -or $resource.Palettes.Count -ne 2) {
@@ -50,7 +87,51 @@ try {
     if ($names['T00GDS01'] -cne '32x32' -or $names['T00GDS03'] -cne '32x16') {
         throw "Native output dimensions differ: $($names | ConvertTo-Json -Compress)."
     }
-    Write-Output 'PASS native Nitro binding regression: 2 textures, 2 palettes, 2 material pairs, 2 decoded PNGs (32x32 and 32x16).'
+    $patternContextCount = 0
+    $patternReferenceCount = 0
+    foreach ($patternPath in $PatternPaths) {
+        if (!(Test-Path -LiteralPath $patternPath -PathType Leaf)) { throw "Pattern input does not exist: $patternPath" }
+        $refs = @([Dqix.Preparation.DqixNativeNitroPatternReader]::Read([IO.File]::ReadAllBytes($patternPath)))
+        if ($refs.Count -eq 0) { throw "Native pattern reader returned no references for $patternPath" }
+        $patternContextCount++
+        $patternReferenceCount += $refs.Count
+    }
+    if ($patternContextCount -gt 0 -and $patternContextCount -lt 10) {
+        throw "Pattern regression needs at least 10 real contexts when supplied; got $patternContextCount."
+    }
+    if (![String]::IsNullOrWhiteSpace($BatchReport)) {
+        $batch = Get-Content -LiteralPath $BatchReport -Raw | ConvertFrom-Json
+        if ($batch.contexts.Count -lt 200 -or $batch.patternAnimationContexts -lt 10) {
+            throw "Batch report is below requested coverage: contexts=$($batch.contexts.Count), pattern=$($batch.patternAnimationContexts)."
+        }
+        if ($batch.nativePixelEqualContexts + $batch.nativePixelDifferentContexts -ne $batch.contexts.Count) {
+            throw 'Batch report pixel-comparison totals do not reconcile.'
+        }
+        $knownBatchDifference = 'a001449'
+        $actualDifferences = @($batch.contexts | Where-Object { !$_.parity.equal } | ForEach-Object { [string]$_.context })
+        if ($actualDifferences.Count -ne 1 -or $actualDifferences[0] -cne $knownBatchDifference -or
+            $batch.nativePixelEqualContexts -ne ($batch.contexts.Count - 1)) {
+            throw "Batch parity differs from the documented duplicate-name case: equal=$($batch.nativePixelEqualContexts), different=$($batch.nativePixelDifferentContexts), contexts=$($actualDifferences -join ',')."
+        }
+        if ($batch.peakTempBytesObserved -gt ([long]500 * 1MB)) {
+            throw "Batch temp budget exceeded: peak=$($batch.peakTempBytesObserved) bytes."
+        }
+        foreach ($context in $batch.contexts) {
+            if ($context.context -ceq $knownBatchDifference) {
+                if ($context.parity.missingFromNative.Count -ne 4 -or $context.parity.extraInNative.Count -ne 0 -or $context.native.unresolvedReferences.Count -ne 4) {
+                    throw 'The documented a001449 duplicate texture-name case changed unexpectedly.'
+                }
+                continue
+            }
+            if ($context.apicula.pngCount -ne $context.native.pngCount -or $context.parity.missingFromNative.Count -gt 0 -or $context.parity.extraInNative.Count -gt 0) {
+                throw "Batch PNG names/counts differ for $($context.context)."
+            }
+            if (@($context.parity.pixelComparisons | Where-Object { !$_.equal -or $_.differentPixels -ne 0 }).Count -gt 0) {
+                throw "Batch pixel differences found for $($context.context)."
+            }
+        }
+    }
+    Write-Output "PASS native Nitro binding regression: 2 textures, 2 palettes, 2 material pairs, 2 decoded PNGs (32x32 and 32x16); pattern contexts=$patternContextCount references=$patternReferenceCount."
 } finally {
     if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
 }

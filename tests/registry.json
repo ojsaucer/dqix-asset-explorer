@@ -4312,18 +4312,21 @@
                       "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
-                                            "USA decoded BMD0 model input via -ModelPath"
+                                            "USA decoded BMD0 model input for the static binding mode, or 10 real BTP0 inputs for pattern mode",
+                                            "Optional 200-context batch JSON for complete batch parity assertions"
                                         ],
                       "Params":  {
-                                     "ModelPath":  true
+                                     "ModelPath":  false,
+                                     "PatternPaths":  false,
+                                     "BatchReport":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixNativeCandidateBindings.ps1 -ModelPath <decoded-nsbmd>",
-                                       "Result":  "REGISTERED",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixNativeCandidateBindings.ps1 -PatternPaths <10-real-nsbtp> -BatchReport <200-context-json>",
+                                       "Result":  "PASS: 10 pattern contexts, 933 references; 200 batch rows, 199 exact and one documented duplicate-name mismatch",
                                        "Date":  "2026-12-29",
-                                       "DurationSeconds":  null
+                                       "DurationSeconds":  2.0
                                    },
-                      "Note":  "Checks native static common-material bindings, texture/palette joins and decoded PNG dimensions on a real decoded BMD0. Uses a temporary output folder and does not write to the ROM or prepared workspace."
+                      "Note":  "Checks native static common-material bindings when ModelPath is supplied, or parses at least 10 real BTP0 pattern contexts and validates the measured batch report. Uses temporary output only and does not write to the ROM or prepared workspace."
                   },
                   {
                       "Name":  "Test-DqixTextureMemberExport.ps1",
