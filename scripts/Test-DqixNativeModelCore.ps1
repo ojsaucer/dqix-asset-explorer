@@ -54,6 +54,35 @@ try {
     $clipFramesValid = $true
     foreach ($clip in $mesh.Clips) { foreach ($track in $clip.Tracks) { if ($track.Times.Length -lt 1 -or $track.Frames.Length -ne $track.Times.Length -or $track.Joint -lt 0 -or $track.Joint -ge $mesh.Joints) { $clipFramesValid = $false } } }
     Assert 'Native clips carry bounded per-joint frame matrices for the shared mesh contract' $clipFramesValid
+    $skinSupported = [DqixModelSkin]::Supported($mesh)
+    Assert 'Native Slime has renderer-supported skin influence arrays' $skinSupported
+    Assert 'Native Slime skin arrays match the shared five-influence layout' ($skinSupported -and $mesh.BindPositions.Length -eq $mesh.Vertices -and $mesh.InfluenceCount.Length -eq $mesh.Vertices -and $mesh.InfluenceJoint.Length -eq ($mesh.Vertices * 5) -and $mesh.InfluenceWeight.Length -eq ($mesh.Vertices * 5) -and $mesh.JointRestLocal.Length -eq $mesh.Joints -and $mesh.JointInverseBind.Length -eq $mesh.Joints)
+    $poseDifference = 0.0
+    $poseClip = $null
+    $poseTimes = $null
+    if ($skinSupported) {
+        foreach ($clipIndex in 0..($mesh.Clips.Count - 1)) {
+            $clip = $mesh.Clips[$clipIndex]
+            $frameCount = [DqixModelSkin]::Frames($clip)
+            $rate = [DqixModelSkin]::SampleRate($clip)
+            if ($frameCount -lt 2 -or $rate -le 0) { continue }
+            $endTime = ($frameCount - 1) / $rate
+            [DqixModelSkin]::Pose($mesh, $clipIndex, 0.0)
+            $firstPose = @($mesh.Parts[0].Positions)
+            [DqixModelSkin]::Pose($mesh, $clipIndex, $endTime)
+            $lastPose = @($mesh.Parts[0].Positions)
+            $difference = 0.0
+            for ($vertex = 0; $vertex -lt [Math]::Min($firstPose.Count, $lastPose.Count); $vertex++) {
+                $dx = $lastPose[$vertex].X - $firstPose[$vertex].X
+                $dy = $lastPose[$vertex].Y - $firstPose[$vertex].Y
+                $dz = $lastPose[$vertex].Z - $firstPose[$vertex].Z
+                $distance = [Math]::Sqrt($dx*$dx + $dy*$dy + $dz*$dz)
+                if ($distance -gt $difference) { $difference = $distance }
+            }
+            if ($difference -gt $poseDifference) { $poseDifference = $difference; $poseClip = $clip.Name; $poseTimes = @([double]0, [double]$endTime) }
+        }
+    }
+    Assert 'At least one native Slime clip moves a skinned vertex between sampled poses' ($poseDifference -gt 0.000001)
     Assert 'Native-only result records that Apicula was not invoked' ($result.Provenance.Contains('Apicula was not invoked') -and !(Test-Path -LiteralPath $options.ConverterPath))
     $report = [ordered]@{
         schemaVersion=1
@@ -70,7 +99,10 @@ try {
         texturedParts=@($mesh.Parts | Where-Object { !$_.HasFlatColor }).Count
         flatColorParts=@($mesh.Parts | Where-Object { $_.HasFlatColor }).Count
         nativeClips=$mesh.Clips.Count
-        skeletalPoseSupported=[DqixModelSkin]::Supported($mesh)
+        skeletalPoseSupported=$skinSupported
+        poseDifferenceMaximumVertexDisplacement=$poseDifference
+        poseDifferenceClip=$poseClip
+        poseDifferenceTimesSeconds=$poseTimes
         materialTracks=$mesh.MaterialTracks.Count
         patternClips=$mesh.PatternClips.Count
         texturePaths=@($mesh.Parts | Where-Object { $_.TexturePath } | ForEach-Object { $_.TexturePath } | Select-Object -Unique)

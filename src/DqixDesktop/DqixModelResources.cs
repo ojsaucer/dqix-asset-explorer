@@ -3293,8 +3293,170 @@ public sealed class DqixModelResources
             if (clip.Tracks.Count > 0) mesh.Clips.Add(clip);
         }
         mesh.MaterialTracks.AddRange(materialTracks); mesh.PatternClips.AddRange(patternClips);
+        BuildNativeSkinArrays(mesh, model, referenced, baseByShape);
         if (mesh.Parts.Count == 0 || mesh.Triangles == 0) throw new InvalidDataException("Native conversion produced no drawable parts.");
         return mesh;
+    }
+
+    // Translate the NSBMD render-script skin expressions into the renderer's existing five-slot
+    // influence contract. Unsupported expression shapes are rejected so LoadNativeOrFallback can
+    // use the per-resource Apicula path instead of silently dropping a joint or matrix slot.
+    static void BuildNativeSkinArrays(DqixModelMesh mesh, DqixNsbmdModel model, SortedSet<int> referenced,
+        Dictionary<int, int> baseByShape)
+    {
+        if (model.Nodes.Count == 0 || model.Skins.Count == 0) return;
+        if (model.Nodes.Any(n => n.Index < 0 || n.Index >= model.Nodes.Count) ||
+            model.Nodes.Select(n => n.Index).Distinct().Count() != model.Nodes.Count)
+            throw new InvalidDataException("Native skin node ordinals are not a dense renderer joint array.");
+
+        int joints = model.Nodes.Count;
+        mesh.JointParent = new int[joints]; mesh.JointRestLocal = new Matrix3D[joints];
+        mesh.JointStaticAbove = new Matrix3D[joints]; mesh.JointInverseBind = Enumerable.Repeat(Matrix3D.Identity, joints).ToArray();
+        var nodeByIndex = model.Nodes.ToDictionary(n => n.Index);
+        for (int j = 0; j < joints; j++)
+        {
+            DqixNsbmdNode node = nodeByIndex[j];
+            if (node.Parent < -1 || node.Parent >= joints)
+                throw new InvalidDataException("Native skin joint " + j + " has invalid parent " + node.Parent + ".");
+            // Retail stores the root as a self-parent (0 -> 0); the native pose reader treats any
+            // non-earlier parent as a root. Mirror that established interpretation in the shared rig.
+            mesh.JointParent[j] = node.Parent >= 0 && node.Parent < j ? node.Parent : -1;
+            mesh.JointRestLocal[j] = NativeNodeRestMatrix(node);
+            mesh.JointStaticAbove[j] = Matrix3D.Identity;
+        }
+
+        int vertices = mesh.Vertices;
+        mesh.BindPositions = new Point3D[vertices]; mesh.InfluenceCount = new int[vertices];
+        mesh.InfluenceJoint = new int[vertices * 5]; mesh.InfluenceWeight = new double[vertices * 5];
+        var inverseByJoint = new Dictionary<int, int>();
+        var directJoints = new HashSet<int>();
+        var expressionByShape = new Dictionary<int, DqixSkinExpression>();
+        foreach (DqixNsbmdSkin skin in model.Skins)
+            if (!expressionByShape.ContainsKey(skin.MeshIndex)) expressionByShape.Add(skin.MeshIndex, skin.Expression);
+
+        foreach (int shapeIndex in referenced)
+        {
+            DqixNsbmdShape shape = model.Shapes[shapeIndex];
+            DqixSkinExpression shapeExpression;
+            if (!expressionByShape.TryGetValue(shapeIndex, out shapeExpression) || shapeExpression == null)
+                throw new InvalidDataException("Native skin has no render-script expression for shape " + shapeIndex + ".");
+            int baseVertex = baseByShape[shapeIndex];
+            for (int v = 0; v < shape.Positions.Count; v++)
+            {
+                DqixSkinExpression expression = shapeExpression;
+                int slot = v < shape.VertexSlots.Count ? shape.VertexSlots[v] : -1;
+                DqixSkinExpression restored;
+                if (slot >= 0 && shape.Restored.TryGetValue(slot, out restored) && restored != null) expression = restored;
+                float scale = ExtractNativeSkinScale(ref expression);
+                if (expression == null || scale <= 0 || float.IsNaN(scale) || float.IsInfinity(scale))
+                    throw new InvalidDataException("Native skin expression for shape " + shapeIndex + " vertex " + v + " has an unsupported scale.");
+                float[] vertexScale = v < shape.VertexScales.Count ? shape.VertexScales[v] : null;
+                float sx = scale * (vertexScale != null && vertexScale.Length > 0 ? vertexScale[0] : 1);
+                float sy = scale * (vertexScale != null && vertexScale.Length > 1 ? vertexScale[1] : 1);
+                float sz = scale * (vertexScale != null && vertexScale.Length > 2 ? vertexScale[2] : 1);
+                float[] p = shape.Positions[v];
+                mesh.BindPositions[baseVertex + v] = new Point3D(p[0] * sx, p[1] * sy, p[2] * sz);
+
+                var terms = new List<Tuple<int, int, double>>();
+                var bone = expression as DqixSkinBone;
+                var blend = expression as DqixSkinBlend;
+                if (bone != null) terms.Add(Tuple.Create(bone.Bone, -1, 1.0));
+                else if (blend != null && blend.Terms != null && blend.Binds != null && blend.Weights != null &&
+                    blend.Terms.Length == blend.Binds.Length && blend.Terms.Length == blend.Weights.Length && blend.Terms.Length > 0 && blend.Terms.Length <= 5)
+                {
+                    for (int k = 0; k < blend.Terms.Length; k++)
+                    {
+                        DqixSkinBone termBone = blend.Terms[k] as DqixSkinBone;
+                        if (termBone == null) throw new InvalidDataException("Native nested skin blend is not representable by renderer influences.");
+                        terms.Add(Tuple.Create(termBone.Bone, blend.Binds[k], (double)blend.Weights[k]));
+                    }
+                }
+                else throw new InvalidDataException("Native skin expression for shape " + shapeIndex + " is not a direct bone or a flat five-term blend.");
+
+                double total = terms.Sum(t => t.Item3);
+                if (total <= 0 || double.IsNaN(total) || double.IsInfinity(total)) throw new InvalidDataException("Native skin weights are not positive and finite.");
+                mesh.InfluenceCount[baseVertex + v] = terms.Count;
+                for (int k = 0; k < terms.Count; k++)
+                {
+                    int joint = terms[k].Item1, bind = terms[k].Item2;
+                    if (joint < 0 || joint >= joints) throw new InvalidDataException("Native skin references joint " + joint + " outside the model.");
+                    if (bind >= 0)
+                    {
+                        if (bind >= model.InverseBinds.Count || model.InverseBinds[bind] == null)
+                            throw new InvalidDataException("Native skin references missing inverse bind " + bind + ".");
+                        if (directJoints.Contains(joint) && !IsNativeIdentityInverse(model.InverseBinds[bind]))
+                            throw new InvalidDataException("Native joint " + joint + " mixes direct and non-identity inverse-bound skin expressions.");
+                        int previous;
+                        if (inverseByJoint.TryGetValue(joint, out previous) && !SameNativeInverse(model.InverseBinds[previous], model.InverseBinds[bind]))
+                            throw new InvalidDataException("Native joint " + joint + " uses conflicting inverse-bind matrices.");
+                        if (!inverseByJoint.ContainsKey(joint)) inverseByJoint.Add(joint, bind);
+                    }
+                    else
+                    {
+                        directJoints.Add(joint);
+                        if (inverseByJoint.ContainsKey(joint) && !IsNativeIdentityInverse(model.InverseBinds[inverseByJoint[joint]]))
+                            throw new InvalidDataException("Native joint " + joint + " mixes direct and non-identity inverse-bound skin expressions.");
+                    }
+                    mesh.InfluenceJoint[(baseVertex + v) * 5 + k] = joint;
+                    mesh.InfluenceWeight[(baseVertex + v) * 5 + k] = terms[k].Item3 / total;
+                }
+            }
+        }
+        foreach (KeyValuePair<int, int> item in inverseByJoint)
+            mesh.JointInverseBind[item.Key] = NativeInverseBindMatrix(model.InverseBinds[item.Value]);
+        mesh.JointHasMesh = new bool[joints]; mesh.JointShapeCount = new int[joints];
+        foreach (DqixNsbmdDraw draw in model.RenderDraws)
+            if (draw.NodeIndex >= 0 && draw.NodeIndex < joints) { mesh.JointHasMesh[draw.NodeIndex] = true; mesh.JointShapeCount[draw.NodeIndex]++; }
+    }
+
+    static float ExtractNativeSkinScale(ref DqixSkinExpression expression)
+    {
+        float scale = 1;
+        while (expression is DqixSkinScaled)
+        {
+            DqixSkinScaled scaled = (DqixSkinScaled)expression;
+            if (scaled.Inner == null || scaled.Scale <= 0 || float.IsNaN(scaled.Scale) || float.IsInfinity(scaled.Scale)) return -1;
+            scale *= scaled.Scale; expression = scaled.Inner;
+        }
+        return scale;
+    }
+
+    static bool SameNativeInverse(float[] left, float[] right)
+    {
+        if (left == null || right == null) return left == right;
+        if (left.Length != right.Length) return false;
+        for (int i = 0; i < left.Length; i++) if (left[i] != right[i]) return false;
+        return true;
+    }
+
+    static bool IsNativeIdentityInverse(float[] values)
+    {
+        if (values == null || values.Length != 12) return false;
+        for (int i = 0; i < values.Length; i++)
+        {
+            float expected = i == 0 || i == 4 || i == 8 ? 1 : 0;
+            if (values[i] != expected) return false;
+        }
+        return true;
+    }
+
+    static Matrix3D NativeInverseBindMatrix(float[] values)
+    {
+        if (values == null || values.Length != 12) throw new InvalidDataException("Native inverse-bind matrix is not a 3x4 matrix.");
+        // The NSBMD reader stores the 3x4 block column-major. DqixModelSkin uses WPF row-vector
+        // matrices; transpose the linear block and retain the native translation vector.
+        return new Matrix3D(values[0], values[3], values[6], 0, values[1], values[4], values[7], 0,
+            values[2], values[5], values[8], 0, values[9], values[10], values[11], 1);
+    }
+
+    static Matrix3D NativeNodeRestMatrix(DqixNsbmdNode node)
+    {
+        float[] r = node.Rotation;
+        double sx = node.Scale[0], sy = node.Scale[1], sz = node.Scale[2];
+        return new Matrix3D(sx * r[0], sx * r[1], sx * r[2], 0,
+            sy * r[3], sy * r[4], sy * r[5], 0,
+            sz * r[6], sz * r[7], sz * r[8], 0,
+            node.Translation[0], node.Translation[1], node.Translation[2], 1);
     }
 
     static string WriteNativeTexture(Bitmap bitmap, string destination, int model, int material, CancellationToken token)
