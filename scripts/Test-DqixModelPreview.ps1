@@ -32,6 +32,11 @@ public sealed class DqixInjectedCacheSharingViolation : IOException
 {
     public DqixInjectedCacheSharingViolation() : base("Injected cache directory sharing violation") { HResult = unchecked((int)0x80070020); }
 }
+public static class DqixInjectedCacheTimestampHook
+{
+    public static int Calls;
+    public static void Fail(string path) { System.Threading.Interlocked.Increment(ref Calls); throw new DqixInjectedCacheSharingViolation(); }
+}
 '@
 }
 $checks=[Collections.Generic.List[object]]::new()
@@ -499,10 +504,11 @@ try{
     $hit=$resources.Load($firstContext,$false,$token,$null)
     Assert 'Second exact load is a verified cache hit' ($hit.CacheHit -and $hit.CacheKey -ceq $firstResult.CacheKey -and $hit.Mesh.Triangles -eq $firstResult.Mesh.Triangles)
     $timestampHookField=[DqixModelResources].GetField('CacheTimestampForTest',[Reflection.BindingFlags]'Static,NonPublic')
-    $script:timestampCalls=0
-    $timestampHookField.SetValue($null,[Action[string]]{param($path)$script:timestampCalls++;throw [DqixInjectedCacheSharingViolation]::new()})
+    [DqixInjectedCacheTimestampHook]::Calls=0
+    $timestampHook=[Delegate]::CreateDelegate([Action[string]],[DqixInjectedCacheTimestampHook].GetMethod('Fail'))
+    $timestampHookField.SetValue($null,$timestampHook)
     try{$timestampFallback=$resources.Load($firstContext,$false,$token,$null)}finally{$timestampHookField.SetValue($null,$null)}
-    Assert 'A locked cache-entry timestamp retries then preserves a valid cache hit' ($timestampFallback.CacheHit -and $script:timestampCalls -eq 3)
+    Assert 'A locked cache-entry timestamp retries then preserves a valid cache hit' ($timestampFallback.CacheHit -and [DqixInjectedCacheTimestampHook]::Calls -eq 3)
     $dae=(Get-ChildItem "$($hit.CacheDirectory)\converted" -Filter '*.dae').FullName
     $goodDae=[IO.File]::ReadAllText($dae)
     [IO.File]::AppendAllText($dae,' ')
