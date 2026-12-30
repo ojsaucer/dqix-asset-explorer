@@ -117,6 +117,7 @@ namespace Dqix.Bootstrap
         static Procedure procedure;
         static readonly IntPtr Text = new IntPtr(0xFFFFFFFA); // -6, the default GUI font.
 
+        [STAThread]
         static int Main(string[] args)
         {
             if (args.Length == 1 && (String.Equals(args[0], "-Version", StringComparison.OrdinalIgnoreCase)
