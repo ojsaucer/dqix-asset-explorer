@@ -566,6 +566,23 @@ public sealed class DqixModelResources
     }
     static string HashBytes(byte[] bytes) { using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant(); }
     static string Key(string text) { return HashBytes(Encoding.UTF8.GetBytes(text)); }
+    static string OccurrenceIdentity(DqixModelContext context)
+    {
+        if (context == null || context.Records == null || context.Records.Count == 0) return "no-occurrences";
+        var text = new StringBuilder();
+        foreach (var row in context.Records)
+        {
+            DqixRow values = row.Resolve();
+            foreach (var pair in values.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                string value = pair.Value == null ? "" : Convert.ToString(pair.Value, CultureInfo.InvariantCulture);
+                text.Append(pair.Key.Length).Append(':').Append(pair.Key)
+                    .Append(value.Length).Append(':').Append(value);
+            }
+            text.Append("\n--row--\n");
+        }
+        return Key(text.ToString());
+    }
     // The helper source a start recorded: the code directory first, so a source tree and a folder
     // build read exactly the file they read before, then the workspace Runtime folder that a
     // single-file package writes its sources into. LocalPath still refuses a link or an escape.
@@ -3043,15 +3060,17 @@ public sealed class DqixModelResources
         VerifyCode(token);
         if (!privateCacheChecked || !Directory.Exists(cache))
         {
-            DqixViewerStartup.PrivateDirectory(cache);
+            if (!DqixViewerStartup.PrivateWorkspaceFolder(cache))
+                throw new DqixViewerStartup.PrivateRuleUnavailableException(cache, null);
             privateCacheChecked = true;
         }
         if (progress != null) progress("Verifying exact native source/member identity...");
         byte[] native = VerifyNative(context, token);
         string pending = LocalPath(cache, "pending-" + Guid.NewGuid().ToString("N"));
-        // The cache root was verified private above and grants only the current user and SYSTEM with
-        // inheritance, so the plain child inherits that same rule without re-applying a directory ACL.
-        Directory.CreateDirectory(pending);
+        // Give each staging directory the same explicit private-folder rule as the cache root. Some
+        // prepared workspaces do not reliably propagate the root's inherited rule to new children.
+        if (!DqixViewerStartup.PrivateWorkspaceFolder(pending))
+            throw new DqixViewerStartup.PrivateRuleUnavailableException(pending, null);
         DqixViewerStartup.NoLinks(pending);
         List<Binding> bindings = null;
         Task earlyConversion = null;
@@ -3145,7 +3164,8 @@ public sealed class DqixModelResources
                 String.Join("\n", context.PatternAnimations.Select(m => m.SHA256.ToLowerInvariant()));
             animationIdentity += "\nmaterial:" + materialIdentity + "\ncolour:" + colourIdentity + "\npattern:" + patternIdentity;
             string key = Key(Version + "\n" + DqixModelGeometry.Version + "\n" + codeIdentity + "\n" + ConverterSHA256 + "\n" +
-                (library.Catalog == null ? "explicit-test-library" : library.Catalog.Fingerprint) + "\n" + context.Id + "\n" + animationIdentity + "\n" + context.SourceSHA256 + "\n" + context.NativeSHA256 + "\n" + textureKey);
+                (library.Catalog == null ? "explicit-test-library" : library.Catalog.Fingerprint) + "\n" + context.Id + "\n" +
+                "occurrences:" + OccurrenceIdentity(context) + "\n" + animationIdentity + "\n" + context.SourceSHA256 + "\n" + context.NativeSHA256 + "\n" + textureKey);
             string destination = LocalPath(cache, key);
             using (var gate = new Mutex(false, @"Local\DQIXModel-" + Key(cache + key)))
             {

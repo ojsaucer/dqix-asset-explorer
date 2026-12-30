@@ -7787,7 +7787,7 @@ public sealed class DqixGpuViewport : IDisposable
         options.BackgroundR = (byte)raster.BackgroundR;
         options.BackgroundG = (byte)raster.BackgroundG;
         options.BackgroundB = (byte)raster.BackgroundB;
-        options.DrawTextured = true;
+        options.DrawTextured = raster.DrawTextured;
         options.HonorDoubleSided = raster.HonorDoubleSided;
         options.AlphaBlending = true;
         // Match DqixModelRasterizer.RenderChain inside the backend. The preview keeps ownership of
