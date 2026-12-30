@@ -304,6 +304,7 @@ try{
     Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} 'production source index workers'
     Assert 'Production model index is available before individual preview certification' $browser.IndexReady
     $index=$browser.Index
+    Assert 'Model index excludes contexts without a native hash and file inside the workspace' (@($index.Contexts | Where-Object { [string]::IsNullOrWhiteSpace($_.NativeSHA256) -or [string]::IsNullOrWhiteSpace($_.NativePath) -or !(Test-Path -LiteralPath $_.NativePath -PathType Leaf) }).Count -eq 0)
     # The saved index must be reused by a second Open with the same options; a rebuild would
     # rewrite the .idx file and report "rebuilt" instead of "from the saved index".
     $modelCachePath=[DqixModelIndexCache]::PathFor($library.ModelOptions)

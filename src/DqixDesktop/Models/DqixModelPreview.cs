@@ -6756,6 +6756,8 @@ public static class DqixModelIndexCache
 
         DqixModelIndex index = resources.BuildIndex(token, progress);
 
+        KeepBackedContexts(index, options.Workspace);
+
         note.FromCache = false; note.Seconds = clock.Elapsed.TotalSeconds; note.Contexts = index.Contexts.Count;
 
         string saved = " and saved";
@@ -6824,6 +6826,28 @@ public static class DqixModelIndexCache
 
     }
 
+    // A catalog context is loadable only when it names a native file inside this workspace
+    // and carries the native identity used to verify that file. Keep this rule identical for
+    // newly built and cached indexes so an unbacked catalog row never reaches a loader.
+    static bool HasNativeFileBacking(DqixModelContext context, string workspace)
+    {
+        if (context == null || String.IsNullOrEmpty(context.NativeSHA256) || String.IsNullOrEmpty(context.NativePath)) return false;
+        try
+        {
+            string root = Path.GetFullPath(workspace).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string full = Path.GetFullPath(context.NativePath);
+            if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return false;
+            return File.Exists(full);
+        }
+        catch (Exception) { return false; }
+    }
+
+    static int KeepBackedContexts(DqixModelIndex index, string workspace)
+    {
+        int before = index.Contexts.Count;
+        index.Contexts.RemoveAll(delegate(DqixModelContext context) { return !HasNativeFileBacking(context, workspace); });
+        return before - index.Contexts.Count;
+    }
     // A field that can hold any text: a tab would break the column, a newline the line.
 
     static string Esc(string value)
@@ -7209,6 +7233,14 @@ public static class DqixModelIndexCache
 
         index.AnimationLibraries.AddRange(libraries);
 
+        // Older indexes can contain catalog rows whose decode never produced a native file.
+        // Drop those rows before catalog reattachment; keep the record flags aligned by object.
+        var recordsByContext = new Dictionary<DqixModelContext, bool>();
+        for (int i = 0; i < index.Contexts.Count; i++) recordsByContext[index.Contexts[i]] = hadRecords[i];
+        int staleContexts = KeepBackedContexts(index, options.Workspace);
+        if (staleContexts > 0) { reason = "the saved index contains contexts without native file backing"; return null; }
+        hadRecords.Clear();
+        foreach (DqixModelContext context in index.Contexts) hadRecords.Add(recordsByContext[context]);
         // Every file it was built from must still be the same file.
 
         foreach (var entry in files)
