@@ -513,6 +513,8 @@ public sealed class DqixModelExportTexture : IDisposable
 
 public sealed class DqixModelResources
 {
+    // Focused regression seam for the optional cache-directory timestamp. Null in every normal run.
+    internal static Action<string> CacheTimestampForTest;
     public const string Version = "dqix-model-cache-12-partial-single-frame-clips";
     public const string ConverterSHA256 = "b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8";
     public const string Limitations = "STATIC/REST DEFAULT with same-container skeletal clips and same-container material (BTA0) UV SRT / pattern (BTP0) frame animation: bind-neutral rest pose, geometric normals, diffuse lighting, two-sided surfaces. " +
@@ -3003,6 +3005,34 @@ public sealed class DqixModelResources
         if (full == null) return;
         lock (cachePinGate) recentCacheDirectories[full] = DateTime.UtcNow;
     }
+    void SetCacheDirectoryTimestampBestEffort(string directory)
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                Action<string> injected = CacheTimestampForTest;
+                if (injected == null) Directory.SetLastWriteTimeUtc(directory, DateTime.UtcNow);
+                else injected(directory);
+                DqixModelCacheTrace.Log("cache-entry-timestamp.ok", directory, "attempt=" + (attempt + 1).ToString(CultureInfo.InvariantCulture));
+                return;
+            }
+            catch (Exception error)
+            {
+                bool sharingViolation = error.HResult == unchecked((int)0x80070020);
+                if (sharingViolation && attempt < 2)
+                {
+                    DqixModelCacheTrace.Log("cache-entry-timestamp.retry", directory, "attempt=" + (attempt + 1).ToString(CultureInfo.InvariantCulture) + " hresult=0x80070020 message=" + error.Message);
+                    Thread.Sleep(25 * (attempt + 1));
+                    continue;
+                }
+                string message = "Best-effort model cache timestamp update failed for " + directory + " after " + (attempt + 1).ToString(CultureInfo.InvariantCulture) + " attempt(s): " + error;
+                Trace.TraceWarning(message);
+                DqixModelCacheTrace.Exception("cache-entry-timestamp.ignored", directory, cache, workspace, error);
+                return;
+            }
+        }
+    }
     bool CacheDirectoryProtected(string directory, DateTime now)
     {
         string full = NormalizeCacheDirectory(directory);
@@ -3888,7 +3918,7 @@ public sealed class DqixModelResources
                         : context.WithheldAnimations > 0 ? "withheld: container holds " + context.WithheldModels + " models" : "none";
                     if (clipMismatch) animationDisposition += "; animation merge mismatch";
                     if (unavailableClips > 0) animationDisposition += "; " + unavailableClips + " staged clip(s) unavailable (converter emitted no clip)";
-                    Directory.SetLastWriteTimeUtc(destination, DateTime.UtcNow);
+                    SetCacheDirectoryTimestampBestEffort(destination);
                     token.ThrowIfCancellationRequested();
                     // TexturedMaterials counts texture-bound parts only; FlatColorMaterials counts textureless parts
                     // resolved to their native diffuse colour. Both are honest, separate counts. Never claims DS

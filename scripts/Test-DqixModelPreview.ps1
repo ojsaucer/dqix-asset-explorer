@@ -24,6 +24,16 @@ $run=Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run_'+[guid]::NewGuid().ToS
 [IO.Directory]::CreateDirectory($run)|Out-Null
 $previousStagingTrace=[Environment]::GetEnvironmentVariable('DQIX_MODEL_CACHE_TRACE','Process')
 if($TraceModelCacheStaging){[Environment]::SetEnvironmentVariable('DQIX_MODEL_CACHE_TRACE',(Join-Path $run 'model-cache-staging-trace.log'),'Process')}
+if(-not ('DqixInjectedCacheSharingViolation' -as [type])){
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+public sealed class DqixInjectedCacheSharingViolation : IOException
+{
+    public DqixInjectedCacheSharingViolation() : base("Injected cache directory sharing violation") { HResult = unchecked((int)0x80070020); }
+}
+'@
+}
 $checks=[Collections.Generic.List[object]]::new()
 $models=[Collections.Generic.List[object]]::new()
 $rejections=[Collections.Generic.List[object]]::new()
@@ -488,6 +498,11 @@ try{
     $browser.Fit();Assert 'Fit retains deterministic camera' ($browser.CameraPosition -eq $position)
     $hit=$resources.Load($firstContext,$false,$token,$null)
     Assert 'Second exact load is a verified cache hit' ($hit.CacheHit -and $hit.CacheKey -ceq $firstResult.CacheKey -and $hit.Mesh.Triangles -eq $firstResult.Mesh.Triangles)
+    $timestampHookField=[DqixModelResources].GetField('CacheTimestampForTest',[Reflection.BindingFlags]'Static,NonPublic')
+    $script:timestampCalls=0
+    $timestampHookField.SetValue($null,[Action[string]]{param($path)$script:timestampCalls++;throw [DqixInjectedCacheSharingViolation]::new()})
+    try{$timestampFallback=$resources.Load($firstContext,$false,$token,$null)}finally{$timestampHookField.SetValue($null,$null)}
+    Assert 'A locked cache-entry timestamp retries then preserves a valid cache hit' ($timestampFallback.CacheHit -and $script:timestampCalls -eq 3)
     $dae=(Get-ChildItem "$($hit.CacheDirectory)\converted" -Filter '*.dae').FullName
     $goodDae=[IO.File]::ReadAllText($dae)
     [IO.File]::AppendAllText($dae,' ')
