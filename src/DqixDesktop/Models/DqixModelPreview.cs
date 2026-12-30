@@ -4590,7 +4590,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 center.X + right.X * shiftX + up.X * shiftY,
                 center.Y + right.Y * shiftX + up.Y * shiftY,
                 center.Z + right.Z * shiftX + up.Z * shiftY);
-            homeCenter = center;
+            // The visible-pixel correction adjusts the working view centre. Keep the reset
+            // anchor at the model's stable home centre so repeated Fit/Reset calls do not
+            // accumulate that correction or inherit a pan/zoom-adjusted centre.
             double scale = Math.Min(
                 rendered.Width * 0.84 / visibleWidth,
                 rendered.Height * 0.84 / visibleHeight);
