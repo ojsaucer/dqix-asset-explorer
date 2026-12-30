@@ -87,6 +87,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _frameLabel.Foreground = Brush("#A7B4C2");
         _speedPicker = new ComboBox { Width = 52, IsEnabled = false, SelectedIndex = 1 };
         foreach (var speed in new[] { "0.5x", "1x", "2x", "4x", "8x" }) _speedPicker.Items.Add(speed);
+        _speedPicker.SelectedIndex = 1;
         _loopToggle = Toggle("Loop");
         _lightingToggle = Toggle("Lighting");
         _wireframeToggle = Toggle("Wireframe");
@@ -103,6 +104,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             .ToArray();
         foreach (var action in _actionButtons) actionRow.Children.Add(action);
         actionRow.Children.Add(_clipPicker);
+        HighlightAction("Stand");
 
         var playbackRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         playbackRow.Children.Add(_playButton);
@@ -116,7 +118,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         controls.Children.Add(actionRow);
         Grid.SetRow(actionRow, 1);
 
-        var overlay = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 3, Margin = new Thickness(8) };
+        var overlay = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Spacing = 3, Margin = new Thickness(8) };
         overlay.Children.Add(CompactButton("Fit", () => _modelBrowser.Fit()));
         overlay.Children.Add(CompactButton("Reset", AlignCameraToThumbnailRecipe));
         overlay.Children.Add(CompactToggle("Light", _lightingToggle));
@@ -209,7 +211,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         {
             if (_animationList.SelectedItem is ClipChoice clip)
             {
-                _clipPicker.SelectedItem = clip;
+                _clipPicker.SelectedItem = _clipPicker.Items.Cast<object>().OfType<ClipChoice>()
+                    .FirstOrDefault(item => StringComparer.Ordinal.Equals(item.Name, clip.Name));
                 _modelBrowser.SelectClip(clip.Name);
                 UpdateFrameControls();
             }
@@ -526,6 +529,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             var action = button.Content?.ToString() ?? "";
             button.IsEnabled = action == "Stand" ? _standClip is not null : FindAction(choices, action) is not null;
         }
+        HighlightAction(_standClip is null ? "" : "Stand");
+        _clipPicker.IsEnabled = choices.Any(choice => !primaryNames.Contains(choice.Name));
         UpdateFrameControls();
     }
 
@@ -558,6 +563,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _scheduledStandReturnUtc = default;
         _modelBrowser.Loop = true;
         _modelBrowser.PlayAnimation(_standClip.Name);
+        HighlightAction("Stand");
         SelectClipInViews(_standClip);
     }
 
@@ -567,6 +573,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _returnToStandTimer.Stop();
         _modelBrowser.Loop = false;
         _modelBrowser.PlayAnimation(clip.Name);
+        HighlightAction(ActionKind(clip.Name) ?? "");
         SelectClipInViews(clip);
         var clipIndex = _modelBrowser.Clips.ToList().FindIndex(item => StringComparer.Ordinal.Equals(item.Name, clip.Name));
         var duration = clip.Duration;
@@ -592,9 +599,22 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         UpdateFrameControls();
     }
 
+    private void HighlightAction(string action)
+    {
+        foreach (var button in _actionButtons)
+        {
+            var active = StringComparer.OrdinalIgnoreCase.Equals(button.Content?.ToString(), action);
+            button.Background = Brush(active ? "#123B2D" : "#202B36");
+            button.BorderBrush = Brush(active ? "#52C69A" : "#364654");
+            button.Foreground = Brush(active ? "#8FE8C4" : "#E2EAF0");
+        }
+    }
+
+    private ClipChoice? CurrentClipChoice => _animationList.SelectedItem as ClipChoice ?? _clipPicker.SelectedItem as ClipChoice;
+
     private void UpdateFrameControls()
     {
-        var clip = _clipPicker.SelectedItem as ClipChoice;
+        var clip = CurrentClipChoice;
         var frames = clip?.Frames ?? 0;
         _updatingControls = true;
         try
@@ -610,7 +630,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
     private void UpdateFrameReadout()
     {
-        var frames = (_clipPicker.SelectedItem as ClipChoice)?.Frames ?? 0;
+        var frames = CurrentClipChoice?.Frames ?? 0;
         _updatingControls = true;
         try
         {
