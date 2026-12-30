@@ -31,7 +31,15 @@
                   "validation",
                   "general"
               ],
-    "Tests":  [
+    "Tests":  [                  {
+                      "Name":  "tests/agent1/Test-DqixCandidateBatchSelector.ps1",
+                      "Area":  "preparation",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Note":  "Checks absolute and relative prepared-workspace manifest paths and requires a loud requested-versus-selected count error when the candidate batch selector returns zero contexts."
+                  },
                   {
                       "Name":  "tests/agent3/Test-DqixMemberListing.ps1",
                       "Area":  "archive",
@@ -2119,6 +2127,22 @@
                                      "UiSwitch":  false
                                  },
                       "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
+                  },
+                  {
+                      "Name":  "Test-DqixNativeModelCore.ps1",
+                      "Area":  "model",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Uses a temporary checkpoint without optional resource packages; verifies native Slime geometry, materials, textures, and clips with Apicula absent. OutputDirectory is on a caller-selected local drive."
                   },
                   {
                       "Name":  "Test-DqixNativeThumbnailGenerator.ps1",
@@ -4368,6 +4392,28 @@
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  2.5
                                    }
+                  },
+                  {
+                      "Name":  "Test-DqixNativeCandidateBindings.ps1",
+                      "Area":  "preparation",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "USA decoded BMD0 model input for the static binding mode, or 10 real BTP0 inputs for pattern mode",
+                                            "Optional 200-context batch JSON for complete batch parity assertions"
+                                        ],
+                      "Params":  {
+                                     "ModelPath":  false,
+                                     "PatternPaths":  false,
+                                     "BatchReport":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixNativeCandidateBindings.ps1 -PatternPaths <10-real-nsbtp> -BatchReport <200-context-json>",
+                                       "Result":  "PASS: 10 real BTP0 contexts / 933 references; 200/200 contexts exact, 566/566 PNGs pixel-equal; a001449 five outputs exact and pixel-equal.",
+                                       "Date":  "2026-12-29",
+                                       "DurationSeconds":  4.0
+                                   },
+                      "Note":  "Checks native static common-material bindings, real BTP0 pattern parsing, 200-context batch parity, per-model resource scope for a001449, and decoded pixel equality. Temporary outputs only; no ROM or prepared-workspace writes."
                   },
                   {
                       "Name":  "Test-DqixTextureMemberExport.ps1",

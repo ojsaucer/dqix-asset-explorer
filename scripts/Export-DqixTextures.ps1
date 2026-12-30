@@ -21,6 +21,7 @@ param(
     [string]$RomPath,
     [string]$Workspace,
     [switch]$SkipConversions,
+    [string[]]$AreaCodes = @(),
     [Threading.CancellationToken]$CancellationToken = [Threading.CancellationToken]::None
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
@@ -55,6 +56,13 @@ if ((Test-DqixInside $outputRoot $inputRoot) -or (Test-DqixInside $inputRoot $ou
 }
 $apicula = Join-Path $PSScriptRoot '..\apicula-latest-windows\apicula.exe'
 if (!$SkipConversions) { & "$PSScriptRoot\Verify-DqixDependencies.ps1" -Workspace (Split-Path -Parent $PSScriptRoot) }
+$selectedAreaCodes = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($areaCode in $AreaCodes) {
+    $areaCode = ([string]$areaCode).Trim()
+    if ($areaCode -notmatch '^[A-Z0-9]{3}$') { throw "Area code must be exactly three ASCII letters/digits: $areaCode" }
+    if (!$selectedAreaCodes.Add($areaCode)) { throw "Area code is repeated: $areaCode" }
+}
+if ($Resume -and $selectedAreaCodes.Count -gt 0) { throw 'Area-filtered export cannot resume a previous full or differently filtered export.' }
 if (!('DqixArchiveExtraction' -as [type])) {
     Add-Type -Path @('DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixExportRules.cs','DqixGp2Extractor.cs','DqixArchiveExtraction.cs','DqixLzDecompressor.cs' | ForEach-Object { $(if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) $_) -PathType Leaf) { Join-Path (Split-Path -Parent $PSScriptRoot) $_ } elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot $_) -PathType Leaf) { Join-Path $PSScriptRoot $_ } else { $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'src\DqixDesktop') -Recurse -File -Filter $_ -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'data') -File -Filter $_ -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $PSScriptRoot $_ } }) })
 }
@@ -156,6 +164,16 @@ function Add-NitroInput {
         $groups[$Group] = [Collections.Generic.List[object]]::new()
     }
     $groups[$Group].Add([pscustomobject]@{ Path = $Path; Signature = $Signature })
+}
+
+function Get-AreaCodeFromRootPath([string]$RelativePath) {
+    if ($RelativePath -match '^data\\map\\([A-Z0-9]{3})[^\\]*\.(?:ambl|amdj|mse)$') { return $Matches[1] }
+    return ''
+}
+
+function Get-ArchiveDedupKey([string]$Hash, [string]$Group) {
+    if ($selectedAreaCodes.Count -gt 0 -and $Group -like 'area:*') { return $Group + '|' + $Hash }
+    return $Hash
 }
 
 function Expand-Gpc1 {
@@ -265,11 +283,20 @@ if ($Resume) {
     }
 }
 $rootFiles = @(Get-ChildItem -LiteralPath $inputRoot -File -Recurse -Filter $FileFilter | Sort-Object FullName)
+if ($selectedAreaCodes.Count -gt 0) {
+    $rootFiles = @($rootFiles | Where-Object {
+        $relative = $_.FullName.Substring($inputRoot.Length + 1).Replace('/', '\\')
+        $area = Get-AreaCodeFromRootPath $relative
+        $area -and $selectedAreaCodes.Contains($area)
+    })
+}
 $rootFiles | Where-Object { !$completedPaths.ContainsKey($_.FullName) } | ForEach-Object {
     $relative = $_.FullName.Substring($inputRoot.Length + 1)
+    $area = Get-AreaCodeFromRootPath $relative
+    $group = if ($selectedAreaCodes.Count -gt 0 -and $area) { 'area:' + $area } else { 'root:' + $_.DirectoryName.Substring($inputRoot.Length) }
     $queue.Enqueue([pscustomobject]@{
         Path = $_.FullName; Source = $relative; Parent = ''; Depth = 0
-        Group = 'root:' + $_.DirectoryName.Substring($inputRoot.Length)
+        Group = $group
     })
 }
 $rootCount = $rootFiles.Count
@@ -331,9 +358,10 @@ try {
                 $record.Detail = $item.Group
             }
             elseif ($signature -in @('NARC', 'GPC2', 'GPC1')) {
-                if ($seen.ContainsKey($record.SHA256)) {
+                $dedupeKey = Get-ArchiveDedupKey $record.SHA256 $item.Group
+                if ($seen.ContainsKey($dedupeKey)) {
                     $record.Status = 'duplicate-archive'
-                    $record.CanonicalId = $seen[$record.SHA256]
+                    $record.CanonicalId = $seen[$dedupeKey]
                 }
                 else {
                     if ($item.Depth -ge 16) { throw 'Archive nesting limit reached (16).' }
@@ -375,10 +403,10 @@ try {
                         $relative = $child.FullName.Substring($childRoot.Length + 1)
                         $queue.Enqueue([pscustomobject]@{
                             Path = $child.FullName; Source = $item.Source + ' > ' + $relative
-                            Parent = $id; Depth = $item.Depth + 1; Group = $id
+                            Parent = $id; Depth = $item.Depth + 1; Group = $(if ($item.Group -like 'area:*') { $item.Group } else { $id })
                         })
                     }
-                    $seen[$record.SHA256] = $id
+                    $seen[$dedupeKey] = $id
                     $record.Status = 'archive-extracted'
                     $record.Detail = "$expected entries"
                     if ($signature -eq 'NARC' -and !$nativeNames) { $record.Detail += '; numbered-fallback: absent or unsafe native names; no filename semantics claimed' }
@@ -408,7 +436,7 @@ try {
                 }
                 $queue.Enqueue([pscustomobject]@{
                     Path = $copy + '.dcmp'; Source = $item.Source + ' > decompressed.gpc1'
-                    Parent = $id; Depth = $item.Depth + 1; Group = $id
+                    Parent = $id; Depth = $item.Depth + 1; Group = $(if ($item.Group -like 'area:*') { $item.Group } else { $id })
                 })
                 $record.Status = 'compressed-expanded'
                 $record.Detail = 'Decompressed GPC1 on a copy; queued for structural extraction.'
@@ -520,6 +548,7 @@ $pngTotal = 0
 foreach ($conversion in $conversions) { $pngTotal += $conversion.PNGs }
 $summary = [ordered]@{
     InputRoot = $inputRoot; OutputRoot = $outputRoot; RootFiles = $rootCount
+    AreaCodes = @($AreaCodes)
     InspectedFiles = $records.Count
     ExtractedArchives = @($records | Where-Object Status -eq 'archive-extracted').Count
     DuplicateArchives = @($records | Where-Object Status -eq 'duplicate-archive').Count

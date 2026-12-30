@@ -449,6 +449,8 @@ public sealed class DqixModelResult
     // single-frame BCA apicula cannot represent). The model still loads; no clip is guessed.
     public int UnavailableAnimations;
     public string AnimationDisposition;
+    // Set only when the native-first shared-core entry point falls back to Apicula for this resource.
+    public string NativeFallbackReason;
     // Phase 2: cross-container (tentative) members attached, if any. Null/empty when none.
     public List<DqixAnimationMember> CrossContainerAnimations;
 }
@@ -528,7 +530,9 @@ public static class DqixExportMaterialAlpha
 public sealed class DqixModelExportTexture : IDisposable
 {
     public int Model = -1, Material = -1;
+    public int BindingCandidateCount;
     public string MaterialName, TextureName, PaletteName, AssetId, Provenance, ContentSHA256, Reason, Disposition;
+    public string ChosenBankIdentity;
     public bool Textured, Alpha, NativeTexture, FlatColor, DoubleSided;
     public int FlatR, FlatG, FlatB, NativeAlpha = 31;
     public int Width, Height;
@@ -541,7 +545,7 @@ public sealed class DqixModelResources
 {
     // Focused regression seam for the optional cache-directory timestamp. Null in every normal run.
     internal static Action<string> CacheTimestampForTest;
-    public const string Version = "dqix-model-cache-12-partial-single-frame-clips";
+    public const string Version = "dqix-model-cache-13-proved-same-container-banks";
     public const string ConverterSHA256 = "b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8";
     public const string Limitations = "STATIC/REST DEFAULT with same-container skeletal clips and same-container material (BTA0) UV SRT / pattern (BTP0) frame animation: bind-neutral rest pose, geometric normals, diffuse lighting, two-sided surfaces. " +
         "Attached clips are same-container evidence only (including compressed character/battle-motion archives within one monster .mon package; apicula --all-animations for skeletal; native decode for material/pattern), sampled at source rate with smooth SRT interpolation by default for skeletal (stepped mode optional), not certified game-time assignment. " +
@@ -598,12 +602,12 @@ public sealed class DqixModelResources
     }
     private sealed class Binding
     {
-        public int Material;
+        public int Material, BindingCandidateCount;
         // Global ordinal of the native model within this resource (0 for single-model files). -1 when only
         // ordinal geometry exists and no native model ordinal could be proven.
         public int Model;
         public string ModelName;
-        public string AssetId, PNGPath, PNGHash, Reason, TextureName, PaletteName;
+        public string AssetId, PNGPath, PNGHash, Reason, TextureName, PaletteName, ChosenBankIdentity;
         // Set when the texels came from another archive in the build, found by unique name. The part
         // stays textured and the report says which bank supplied the pixels.
         public string ExternalBank;
@@ -791,11 +795,10 @@ public sealed class DqixModelResources
             return bytes;
         }
     }
-    private void VerifyCode(CancellationToken token)
+    private void VerifyHelperCode(CancellationToken token)
     {
         // The helper sources are compiled into this process; re-verify them when the bound helper
         // map changes (a different startup or a test mutation), not on every thumbnail of one session.
-        // The converter executable is re-verified on every load because each conversion starts it.
         var signature = new StringBuilder();
         foreach (var entry in options.HelperHashes.OrderBy(e => e.Key, StringComparer.Ordinal))
             signature.Append(entry.Key).Append('=').Append(entry.Value.ToLowerInvariant()).Append('\n');
@@ -805,7 +808,16 @@ public sealed class DqixModelResources
             foreach (var entry in options.HelperHashes) Check(Same(Hash(HelperFile(options, codeDirectory, entry.Key), token), entry.Value), "Model helper changed; restart the viewer: " + entry.Key);
             verifiedHelpers = helpersKey;
         }
+    }
+    private void VerifyConverterCode(CancellationToken token)
+    {
+        Check(File.Exists(tool), "Apicula fallback is unavailable: the verified converter was not found at " + tool + ".");
         Check(Same(Hash(tool, token), ConverterSHA256), "Unsupported/changed Apicula executable; the verified 3d4e91e build is required.");
+    }
+    private void VerifyCode(CancellationToken token)
+    {
+        VerifyHelperCode(token);
+        VerifyConverterCode(token);
     }
     public DqixModelResources(DqixViewerLibrary library, DqixModelOptions options)
     {
@@ -819,7 +831,6 @@ public sealed class DqixModelResources
         tool = !String.IsNullOrEmpty(options.ConverterPath)
             ? Path.GetFullPath(options.ConverterPath)
             : LocalPath(codeDirectory, @"apicula-latest-windows\apicula.exe");
-        Check(File.Exists(tool), "The verified Apicula converter is not beside the application, in the workspace Runtime folder, or in the bundle extraction folder.");
         Check(!tool.StartsWith("\\\\", StringComparison.Ordinal) && tool.IndexOf(':', 2) < 0, "The converter path must be a local file.");
         Check(options.HelperHashes.Count + options.CompiledIdentity.Count >= 4, "Model helpers are not startup-bound.");
         codeIdentity = Key(String.Join("\n", options.HelperHashes.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => e.Key + ":" + e.Value.ToLowerInvariant())
@@ -838,7 +849,7 @@ public sealed class DqixModelResources
     }
     public DqixModelIndex BuildIndex(CancellationToken token, Action<string> progress)
     {
-        VerifyCode(token);
+        VerifyHelperCode(token);
         var index = new DqixModelIndex();
         // The admitted-occurrence count and the source grouping are shared with the on-demand
         // Textures exclusion so "a 3D model source" is defined in exactly one place.
@@ -1805,8 +1816,132 @@ public sealed class DqixModelResources
     // binding evidence. Own TEX0 first (exact raw name and palette), then a sibling NSBTX, then the
     // proved area zone chain, then the gated build-wide identical-copy rule. Ambiguity, a missing
     // palette name and a refused transform give a verdict and leave the material untextured.
+    static SameContainerArchiveSnapshot SameContainerArchive(string workspace, string source, string expectedNativeSHA256, CancellationToken token, out string memberName)
+    {
+        memberName = null;
+        if (String.IsNullOrWhiteSpace(source)) return null;
+        int separator = source.IndexOf('>');
+        if (separator < 0) return null;
+        string archiveRelative = source.Substring(0, separator).Trim().Replace('/', '\\');
+        memberName = source.Substring(separator + 1).Trim();
+        if (archiveRelative.Length == 0 || memberName.Length == 0) return null;
+        string archivePath = LocalPath(workspace, Path.Combine("UNPACKED", "data", archiveRelative));
+        DqixViewerStartup.NoLinks(archivePath);
+        FileInfo info = new FileInfo(archivePath);
+        Check(info.Exists && info.Length > 0 && info.Length <= 128L * 1024L * 1024L, "The model's source GP2 container is unavailable or exceeds the bounded size.");
+        SameContainerArchiveSnapshot archiveSnapshot;
+        lock (sameContainerArchiveGate)
+        {
+            SameContainerArchiveSnapshot snapshot;
+            if (sameContainerArchives.TryGetValue(archivePath, out snapshot) && snapshot.Length == info.Length && snapshot.LastWriteTicks == info.LastWriteTimeUtc.Ticks)
+                archiveSnapshot = snapshot;
+            else
+            {
+                token.ThrowIfCancellationRequested();
+                byte[] bytes = ReadBytes(archivePath, 128 * 1024 * 1024, token);
+                if (sameContainerArchives.Count >= 8) sameContainerArchives.Clear();
+                archiveSnapshot = new SameContainerArchiveSnapshot { Length = info.Length, LastWriteTicks = info.LastWriteTimeUtc.Ticks, Archive = DqixGpcVerifier.Read(bytes) };
+                sameContainerArchives[archivePath] = archiveSnapshot;
+            }
+        }
+        string resolvedMemberName = memberName;
+        DqixGpcVerifier.Member[] modelMembers = archiveSnapshot.Archive.Members.Where(m => String.Equals(m.Name, resolvedMemberName, StringComparison.Ordinal) && Same(m.SHA256, expectedNativeSHA256)).ToArray();
+        if (modelMembers.Length != 1) return null;
+        if (!archiveSnapshot.TextureBanksBuilt)
+        {
+            lock (sameContainerArchiveGate)
+            {
+                if (!archiveSnapshot.TextureBanksBuilt)
+                {
+                    archiveSnapshot.TextureBanks = new Dictionary<string, List<DqixGpcVerifier.Member>>(StringComparer.Ordinal);
+                    foreach (DqixGpcVerifier.Member bank in archiveSnapshot.Archive.Members.Where(m => m.Name.EndsWith(".nsbtx", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        string bankIdentity = source.Substring(0, source.IndexOf('>')).Trim() + "!" + bank.Name + "[index=" + bank.Index.ToString(CultureInfo.InvariantCulture) + ";sha256=" + bank.SHA256 + "]";
+                        DqixNsbtxBankCache.Parsed parsed;
+                        try { parsed = DqixNsbtxBankCache.ParsedFor(bank.Data, bankIdentity, bank.Data.Length); }
+                        catch (Exception error) { if (error is OperationCanceledException) throw; continue; }
+                        foreach (string name in parsed.Textures.Select(t => t.Name).Where(n => !String.IsNullOrEmpty(n)).Distinct(StringComparer.Ordinal))
+                        {
+                            List<DqixGpcVerifier.Member> members;
+                            if (!archiveSnapshot.TextureBanks.TryGetValue(name, out members)) archiveSnapshot.TextureBanks[name] = members = new List<DqixGpcVerifier.Member>();
+                            members.Add(bank);
+                        }
+                    }
+                    archiveSnapshot.TextureBanksBuilt = true;
+                }
+            }
+        }
+        return archiveSnapshot;
+    }
+
+    static bool TrySameContainerTexture(string workspace, string source, string expectedNativeSHA256, Binding binding,
+        DqixTextureEvidence.StaticMaterialBinding pair, DqixNsbmdModel probe, CancellationToken token, out string verdict)
+    {
+        verdict = "";
+        if (pair.PaletteNameBytes == null)
+        { verdict = "same-container rule requires the material's exact texture and palette names"; return false; }
+        string textureName = DqixTextureEvidence.DisplayName(pair.TextureNameBytes);
+        string paletteName = DqixTextureEvidence.DisplayName(pair.PaletteNameBytes);
+        if (String.IsNullOrEmpty(textureName) || textureName.StartsWith("raw16:", StringComparison.Ordinal) ||
+            String.IsNullOrEmpty(paletteName) || paletteName.StartsWith("raw16:", StringComparison.Ordinal))
+        { verdict = "same-container rule requires printable exact texture and palette names"; return false; }
+        string memberName;
+        SameContainerArchiveSnapshot archiveSnapshot;
+        try { archiveSnapshot = SameContainerArchive(workspace, source, expectedNativeSHA256, token, out memberName); }
+        catch (Exception error)
+        {
+            if (error is OperationCanceledException) throw;
+            verdict = "the source GP2 container could not be read for same-container binding: " + error.Message;
+            return false;
+        }
+        if (archiveSnapshot == null) { verdict = "the exact model member/hash was not proved in its source GP2 container"; return false; }
+        int suffix = textureName.LastIndexOf('_');
+        string textureStem = suffix > 0 && suffix < textureName.Length - 1 ? textureName.Substring(0, suffix) : textureName;
+        var exactBanks = new List<KeyValuePair<DqixGpcVerifier.Member, DqixNsbtxBankCache.Parsed>>();
+        List<DqixGpcVerifier.Member> banksForTexture;
+        if (!archiveSnapshot.TextureBanks.TryGetValue(textureName, out banksForTexture)) banksForTexture = new List<DqixGpcVerifier.Member>();
+        foreach (DqixGpcVerifier.Member bank in banksForTexture)
+        {
+            token.ThrowIfCancellationRequested();
+            string bankIdentity = source.Substring(0, source.IndexOf('>')).Trim() + "!" + bank.Name + "[index=" + bank.Index.ToString(CultureInfo.InvariantCulture) + ";sha256=" + bank.SHA256 + "]";
+            DqixNsbtxBankCache.Parsed parsed;
+            try { parsed = DqixNsbtxBankCache.ParsedFor(bank.Data, bankIdentity, bank.Data.Length); }
+            catch (Exception error) { if (error is OperationCanceledException) throw; continue; }
+            int textureMatches = parsed.Textures.Count(t => String.Equals(t.Name, textureName, StringComparison.Ordinal));
+            int paletteMatches = parsed.PaletteNames.Count(p => String.Equals(p, paletteName, StringComparison.Ordinal));
+            if (textureMatches == 1 && paletteMatches == 1) exactBanks.Add(new KeyValuePair<DqixGpcVerifier.Member, DqixNsbtxBankCache.Parsed>(bank, parsed));
+        }
+        binding.BindingCandidateCount = exactBanks.Count;
+        var stemBanks = exactBanks.Where(candidate => String.Equals(Path.GetFileNameWithoutExtension(candidate.Key.Name), textureStem, StringComparison.Ordinal)).ToArray();
+        if (stemBanks.Length != 1)
+        { verdict = "same-container exact texture/palette candidates=" + exactBanks.Count.ToString(CultureInfo.InvariantCulture) + "; matching bank stems=" + stemBanks.Length.ToString(CultureInfo.InvariantCulture) + "; exactly one stem match is required"; return false; }
+        DqixGpcVerifier.Member chosenBank = stemBanks[0].Key;
+        DqixNsbtxBankCache.Parsed chosenParsed = stemBanks[0].Value;
+        string chosenIdentity = source.Substring(0, source.IndexOf('>')).Trim() + "!" + chosenBank.Name + "[index=" + chosenBank.Index.ToString(CultureInfo.InvariantCulture) + ";sha256=" + chosenBank.SHA256 + "]";
+        binding.ChosenBankIdentity = chosenIdentity;
+        DqixNsbmdTexture texture = chosenParsed.Find(textureName);
+        int paletteIndex = -1;
+        for (int i = 0; i < chosenParsed.PaletteNames.Count; i++)
+            if (String.Equals(chosenParsed.PaletteNames[i], paletteName, StringComparison.Ordinal)) { paletteIndex = i; break; }
+        if (texture == null || paletteIndex < 0) { verdict = "the unique stem-matching bank lost its exact texture/palette during decode"; return false; }
+        byte[] rgba = DqixNsbtxBankCache.Decode(chosenParsed, texture, paletteIndex);
+        if (rgba == null) { verdict = "the unique stem-matching bank did not decode pixels"; return false; }
+        string provenance = "rule-chosen same-container GP2 bank; candidates=" + exactBanks.Count.ToString(CultureInfo.InvariantCulture) + "; chosen=" + chosenIdentity;
+        DqixNsbmdTexture chosenTexture = DqixNsbtxBankCache.Copy(texture, rgba, paletteIndex, chosenParsed.Palettes.Count, chosenIdentity, provenance);
+        chosenTexture.BindingCandidateCount = exactBanks.Count;
+        chosenTexture.ChosenBankIdentity = chosenIdentity;
+        probe.Textures.Add(chosenTexture);
+        probe.Palettes.AddRange(chosenParsed.Palettes);
+        probe.PaletteNames.AddRange(chosenParsed.PaletteNames);
+        if (!AcceptGameRuleTexture(binding, pair, probe, chosenTexture, provenance, token, out verdict)) return false;
+        binding.BindingCandidateCount = exactBanks.Count;
+        binding.ChosenBankIdentity = chosenIdentity;
+        return true;
+    }
+
     static bool TryGameRuleTexture(string workspace, Binding binding, DqixTextureEvidence.StaticMaterialBinding pair,
-        byte[] native, string nativePath, DqixTextureEvidence.Resource ownResource,
+        byte[] native, string nativePath, string source, string expectedNativeSHA256, DqixTextureEvidence.Resource ownResource,
         GameRuleCache cache, CancellationToken token, out string verdict)
     {
         verdict = "";
@@ -1816,6 +1951,11 @@ public sealed class DqixModelResources
         string texName = DqixTextureEvidence.DisplayName(pair.TextureNameBytes);
         string palName = pair.PaletteNameBytes == null ? null : DqixTextureEvidence.DisplayName(pair.PaletteNameBytes);
         bool directColour = pair.PaletteNameBytes == null;
+        DqixNsbmdModel probe = new DqixNsbmdModel();
+        probe.ModelName = Path.GetFileNameWithoutExtension(nativePath);
+        DqixNsbmdMaterial synthetic = new DqixNsbmdMaterial();
+        synthetic.Name = "fallback"; synthetic.TextureName = texName; synthetic.PaletteName = palName;
+        probe.Materials.Add(synthetic);
         token.ThrowIfCancellationRequested();
 
         // 1. Own TEX0 from the verified decoded native copy. Own texels are primary: when the
@@ -1866,18 +2006,6 @@ public sealed class DqixModelResources
             }
         }
 
-        // Bank name lookup uses the parsed printable names; the model's own TEX0 above already
-        // matched the exact raw 16 bytes, so a non-printable name that the model itself carries is
-        // already bound.
-        if (texName.StartsWith("raw16:", StringComparison.Ordinal))
-        { verdict = "the texture name is not printable ASCII"; return false; }
-        if (palName != null && palName.StartsWith("raw16:", StringComparison.Ordinal))
-        { verdict = "the palette name is not printable ASCII"; return false; }
-        if (texName.Trim().Length == 0) { verdict = "the material names an empty texture"; return false; }
-
-        // 2. Game banks, in the same order as the export reader: sibling NSBTX file, proved area
-        // zone chain, then the gated build-wide identical-copy rule. The one-material probe model
-        // keeps this binding's exact texture and palette names.
         DqixNsbmdModel resolved = cache.Resolved;
         if (!cache.Attempted)
         {
@@ -1890,12 +2018,31 @@ public sealed class DqixModelResources
             }
         }
         if (resolved == null) { verdict = cache.Error ?? "the native model did not read for texture lookup"; return false; }
-        DqixNsbmdModel probe = new DqixNsbmdModel();
         probe.ModelName = resolved.ModelName;
-        DqixNsbmdMaterial synthetic = new DqixNsbmdMaterial();
-        synthetic.Name = "fallback"; synthetic.TextureName = texName; synthetic.PaletteName = palName;
-        probe.Materials.Add(synthetic);
 
+        // A model with no own TEX0 can use a rule-chosen bank only when its exact source GP2 member,
+        // exact texture/palette pair, and one unique texture-stem bank member all agree.
+        int sourceSeparator = source == null ? -1 : source.IndexOf('>');
+        string sourceContainerExtension = sourceSeparator > 0 ? Path.GetExtension(source.Substring(0, sourceSeparator).Trim()) : "";
+        if (ownResource != null && ownResource.Textures.Count == 0 && String.Equals(sourceContainerExtension, ".gp2", StringComparison.OrdinalIgnoreCase))
+        {
+            string sameContainerVerdict;
+            if (TrySameContainerTexture(workspace, source, expectedNativeSHA256, binding, pair, probe, token, out sameContainerVerdict)) return true;
+            if (!String.IsNullOrEmpty(sameContainerVerdict)) verdict = sameContainerVerdict;
+        }
+
+        // Bank name lookup uses the parsed printable names; the model's own TEX0 above already
+        // matched the exact raw 16 bytes, so a non-printable name that the model itself carries is
+        // already bound.
+        if (texName.StartsWith("raw16:", StringComparison.Ordinal))
+        { verdict = "the texture name is not printable ASCII"; return false; }
+        if (palName != null && palName.StartsWith("raw16:", StringComparison.Ordinal))
+        { verdict = "the palette name is not printable ASCII"; return false; }
+        if (texName.Trim().Length == 0) { verdict = "the material names an empty texture"; return false; }
+
+        // 2. Game banks, in the same order as the export reader: sibling NSBTX file, proved area
+        // zone chain, then the gated build-wide identical-copy rule. The one-material probe model
+        // keeps this binding's exact texture and palette names.
         string directory = Path.GetDirectoryName(nativePath);
         if (!String.IsNullOrEmpty(directory) && Directory.Exists(directory))
         {
@@ -2209,7 +2356,10 @@ public sealed class DqixModelResources
                 Binding binding = new Binding { Model = exported.Model, Material = exported.Material, ModelName = address.ModelName, Address = address,
                     NativeAlpha = exported.NativeAlpha, DoubleSided = exported.DoubleSided };
                 string verdict;
-                if (TryGameRuleTexture(workspace, binding, pair, native, nativePath, resource, gameRuleCache, token, out verdict))
+                bool gameRuleBound = TryGameRuleTexture(workspace, binding, pair, native, nativePath, null, null, resource, gameRuleCache, token, out verdict);
+                exported.BindingCandidateCount = binding.BindingCandidateCount;
+                exported.ChosenBankIdentity = binding.ChosenBankIdentity;
+                if (gameRuleBound)
                 {
                     exported.Pixels = binding.Pixels; binding.Pixels = null;
                     exported.Textured = exported.Pixels != null;
@@ -2273,6 +2423,7 @@ public sealed class DqixModelResources
                     Address = binding.Address, NativeAlpha = binding.NativeAlpha, DoubleSided = binding.DoubleSided,
                     FlatColor = binding.FlatColor, FlatR = binding.FlatR, FlatG = binding.FlatG, FlatB = binding.FlatB,
                     AssetId = binding.AssetId, Alpha = binding.Alpha, NativeTexture = binding.NativeTexture,
+                    BindingCandidateCount = binding.BindingCandidateCount, ChosenBankIdentity = binding.ChosenBankIdentity,
                     Reason = binding.Reason, Disposition = binding.FlatColor ? "native flat material colour (no texture)" : null
                 };
                 if (binding.Pixels != null)
@@ -2302,6 +2453,8 @@ public sealed class DqixModelResources
     {
         public int Material, Model, FlatR, FlatG, FlatB, NativeAlpha = 31;
         public string ModelName, AssetId, PNGPath, PNGHash, Reason, TextureName, PaletteName, ExternalBank;
+        public string ChosenBankIdentity;
+        public int BindingCandidateCount;
         public string TextureOrigin, TextureContentHash, PixelKey;
         public bool Alpha, FlatColor, DoubleSided, NativeTexture;
         public Addressing Address;
@@ -2314,6 +2467,15 @@ public sealed class DqixModelResources
     const int BindingListCacheLimit = 64;
     const int DecodedPixelsCacheLimit = 256;
     const long DecodedPixelsMaxBytes = 64L * 1024L * 1024L;
+    sealed class SameContainerArchiveSnapshot
+    {
+        public long Length, LastWriteTicks;
+        public DqixGpcVerifier.Archive Archive;
+        public bool TextureBanksBuilt;
+        public Dictionary<string, List<DqixGpcVerifier.Member>> TextureBanks;
+    }
+    static readonly Dictionary<string, SameContainerArchiveSnapshot> sameContainerArchives = new Dictionary<string, SameContainerArchiveSnapshot>(StringComparer.OrdinalIgnoreCase);
+    static readonly object sameContainerArchiveGate = new object();
     // Cached bindings must behave like fresh resolutions: callers own their Addressing and the
     // material animation (DqixModelSkin.ApplyMaterialAnimation) mutates it in place. Copy it both
     // into and out of the shared cache so one caller's animated UV transform cannot leak into the
@@ -2395,6 +2557,7 @@ public sealed class DqixModelResources
                         Material = snapshot.Material, Model = snapshot.Model, ModelName = snapshot.ModelName,
                         AssetId = snapshot.AssetId, PNGPath = snapshot.PNGPath, PNGHash = snapshot.PNGHash, Reason = snapshot.Reason,
                         TextureName = snapshot.TextureName, PaletteName = snapshot.PaletteName, ExternalBank = snapshot.ExternalBank,
+                        BindingCandidateCount = snapshot.BindingCandidateCount, ChosenBankIdentity = snapshot.ChosenBankIdentity,
                         Alpha = snapshot.Alpha, FlatColor = snapshot.FlatColor, DoubleSided = snapshot.DoubleSided, NativeTexture = snapshot.NativeTexture,
                         TextureOrigin = snapshot.TextureOrigin, TextureContentHash = snapshot.TextureContentHash,
                         FlatR = snapshot.FlatR, FlatG = snapshot.FlatG, FlatB = snapshot.FlatB, NativeAlpha = snapshot.NativeAlpha,
@@ -2449,6 +2612,7 @@ public sealed class DqixModelResources
                     Material = binding.Material, Model = binding.Model, ModelName = binding.ModelName, AssetId = binding.AssetId,
                     PNGPath = binding.PNGPath, PNGHash = binding.PNGHash, Reason = binding.Reason, TextureName = binding.TextureName,
                     PaletteName = binding.PaletteName, ExternalBank = binding.ExternalBank, Alpha = binding.Alpha,
+                    BindingCandidateCount = binding.BindingCandidateCount, ChosenBankIdentity = binding.ChosenBankIdentity,
                     FlatColor = binding.FlatColor, DoubleSided = binding.DoubleSided, NativeTexture = binding.NativeTexture,
                     TextureOrigin = binding.TextureOrigin, TextureContentHash = binding.TextureContentHash,
                     FlatR = binding.FlatR, FlatG = binding.FlatG, FlatB = binding.FlatB, NativeAlpha = binding.NativeAlpha,
@@ -2653,7 +2817,7 @@ public sealed class DqixModelResources
                     if (binding.Reason.StartsWith("Missing same-source admitted native binding", StringComparison.Ordinal))
                     {
                         string verdict;
-                        if (TryGameRuleTexture(workspace, binding, pair, native, context.NativePath, resource, gameRuleCache, token, out verdict))
+                        if (TryGameRuleTexture(workspace, binding, pair, native, context.NativePath, context.Source, context.NativeSHA256, resource, gameRuleCache, token, out verdict))
                             binding.Reason = null;
                         else
                         {
@@ -3248,6 +3412,464 @@ public sealed class DqixModelResources
     public DqixModelResult LoadThumbnail(DqixModelContext context, CancellationToken token, Action<string> progress)
     {
         return LoadCore(context, false, token, progress, false, null);
+    }
+
+    // Shared-core native-first entry point. A successful native result has the same DqixModelResult.Mesh
+    // contract as Load(); unsupported geometry, binding or animation data falls back per resource to
+    // the existing verified Apicula path. Native-only callers can use LoadNative() to inspect refusals.
+    public DqixModelResult LoadNativeOrFallback(DqixModelContext context, bool rebuild, CancellationToken token, Action<string> progress)
+    {
+        try { return LoadNative(context, token, progress); }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception nativeError)
+        {
+            if (progress != null) progress("Native resource path declined this model; using Apicula fallback: " + nativeError.Message);
+            DqixModelResult result = LoadCore(context, rebuild, token, progress, true, null);
+            result.NativeFallbackReason = nativeError.GetType().Name + ": " + nativeError.Message;
+            return result;
+        }
+    }
+
+    // Read one verified NSBMD and its verified same-container animation members without starting Apicula.
+    // The returned mesh is directly consumable by DqixModelPreview/DqixModelRasterizer.
+    public DqixModelResult LoadNative(DqixModelContext context, CancellationToken token, Action<string> progress)
+    {
+        return LoadNative(context, cache, token, progress);
+    }
+
+    public DqixModelResult LoadNative(DqixModelContext context, string outputCacheDirectory, CancellationToken token, Action<string> progress)
+    {
+        if (context == null) throw new ArgumentNullException("context");
+        if (String.IsNullOrWhiteSpace(outputCacheDirectory)) throw new ArgumentException("A native output cache directory is required.", "outputCacheDirectory");
+        VerifyHelperCode(token);
+        token.ThrowIfCancellationRequested();
+        if (progress != null) progress("Verifying native model and material identity...");
+        byte[] native = VerifyNative(context, token);
+        DqixNsbmdModel model = DqixNsbmd.ReadGeometry(native, context.NativePath);
+        if (model == null || model.RenderDraws == null || model.RenderDraws.Count == 0)
+            throw new InvalidDataException("Native NSBMD has no render-script draws.");
+        List<DqixModelExportTexture> bindings = null;
+        try
+        {
+            bindings = ResolveExportBindings(context, token);
+            if (bindings == null || bindings.Count == 0) throw new InvalidDataException("Native resource has no verified material bindings.");
+            int modelIndex = bindings.Any(b => b.Model == 0) ? 0 : bindings.Where(b => b.Model >= 0).Select(b => b.Model).DefaultIfEmpty(-1).First();
+            if (modelIndex < 0) throw new InvalidDataException("Native resource has no proven model ordinal.");
+
+            var decodedAnimations = new List<DqixNsbcaAnimation>();
+            foreach (DqixAnimationMember member in context.Animations)
+            {
+                token.ThrowIfCancellationRequested();
+                byte[] bytes = VerifiedAnimationMemberBytes(member, token);
+                decodedAnimations.AddRange(DqixNsbca.Read(bytes, member.Name));
+            }
+            var materialTracks = new List<DqixModelMaterialTrack>();
+            foreach (DqixAnimationMember member in context.MaterialAnimations)
+            {
+                token.ThrowIfCancellationRequested();
+                foreach (var track in DqixAreaScenes.ReadMaterialTracks(VerifiedAnimationMemberBytes(member, token), true))
+                    materialTracks.Add(new DqixModelMaterialTrack { Material = track.Material, Frames = track.Frames, Channels = track.Channels, UV = track.UV });
+            }
+            foreach (DqixAnimationMember member in context.ColourAnimations)
+            {
+                token.ThrowIfCancellationRequested();
+                foreach (var track in DqixAreaScenes.ReadMaterialTracks(VerifiedAnimationMemberBytes(member, token), false))
+                    materialTracks.Add(new DqixModelMaterialTrack { Material = track.Material, Frames = track.Frames, Channels = track.Channels, UV = track.UV });
+            }
+            var patternClips = new List<DqixModelPatternClip>();
+            foreach (DqixAnimationMember member in context.PatternAnimations)
+            {
+                token.ThrowIfCancellationRequested();
+                foreach (var pattern in DqixAreaScenes.ReadPatterns(VerifiedAnimationMemberBytes(member, token)))
+                {
+                    var clip = new DqixModelPatternClip { Name = pattern.Name, Frames = pattern.Frames };
+                    foreach (var sourceTrack in pattern.Tracks)
+                    {
+                        var track = new DqixModelPatternTrack { Material = sourceTrack.Material };
+                        foreach (var sourceKey in sourceTrack.Keys)
+                            track.Keys.Add(new DqixModelPatternKey { Frame = sourceKey.Frame, Texture = sourceKey.Texture, Palette = sourceKey.Palette });
+                        clip.Tracks.Add(track);
+                    }
+                    patternClips.Add(clip);
+                }
+            }
+
+            string key = Key(context.NativeSHA256 + "\n" + String.Join("\n", bindings.OrderBy(b => b.Model).ThenBy(b => b.Material)
+                .Select(b => b.Model + ":" + b.Material + ":" + b.ContentSHA256 + ":" + (b.Address == null ? "" : b.Address.Parameters.ToString("X8", CultureInfo.InvariantCulture)))) +
+                "\n" + String.Join("\n", context.Animations.Select(a => a.SHA256)) + "\n" + String.Join("\n", context.MaterialAnimations.Select(a => a.SHA256)) +
+                "\n" + String.Join("\n", context.ColourAnimations.Select(a => a.SHA256)) + "\n" + String.Join("\n", context.PatternAnimations.Select(a => a.SHA256)));
+            string outputRoot = Path.GetFullPath(outputCacheDirectory).TrimEnd('\\');
+            Check(!outputRoot.StartsWith("\\\\", StringComparison.Ordinal) && outputRoot.IndexOf(':', 2) < 0,
+                "Native output cache must be on a local drive.");
+            DqixViewerStartup.PrivateDirectory(outputRoot);
+            DqixViewerStartup.NoLinks(outputRoot);
+            string destination = Path.Combine(outputRoot, "native-" + key);
+            if (!Directory.Exists(destination)) Directory.CreateDirectory(destination);
+            DqixViewerStartup.NoLinks(destination);
+            var mesh = BuildNativeSharedMesh(model, modelIndex, bindings, decodedAnimations, materialTracks, patternClips, destination, token);
+            token.ThrowIfCancellationRequested();
+            TouchCacheDirectory(destination);
+            int textured = mesh.Parts.Count(p => !p.HasFlatColor && !String.IsNullOrEmpty(p.TexturePath));
+            int flat = mesh.Parts.Count(p => p.HasFlatColor);
+            string disposition = "Native NSBMD geometry and verified native materials";
+            return new DqixModelResult { Mesh = mesh, ContextId = context.Id, CacheKey = key, CacheDirectory = destination,
+                CacheHit = false, AttachedAnimations = mesh.Clips.Count, UnavailableAnimations = 0,
+                AnimationDisposition = "native NSBCA/BTA0/BMA0/BTP0 decode", TexturedMaterials = textured, FlatColorMaterials = flat,
+                Provenance = "Verified native NSBMD " + context.NativeSHA256 + "; exact material relationships resolved from the model source context; Apicula was not invoked.",
+                Disposition = disposition };
+        }
+        finally { if (bindings != null) foreach (DqixModelExportTexture binding in bindings) binding.Dispose(); }
+    }
+
+    DqixModelMesh BuildNativeSharedMesh(DqixNsbmdModel model, int modelIndex, List<DqixModelExportTexture> bindings,
+        List<DqixNsbcaAnimation> animations, List<DqixModelMaterialTrack> materialTracks,
+        List<DqixModelPatternClip> patternClips, string destination, CancellationToken token)
+    {
+        var bindingByMaterial = new Dictionary<int, DqixModelExportTexture>();
+        foreach (DqixModelExportTexture binding in bindings)
+            if (binding.Model == modelIndex && binding.Material >= 0)
+            {
+                if (bindingByMaterial.ContainsKey(binding.Material)) throw new InvalidDataException("Duplicate verified native binding for material " + binding.Material + ".");
+                bindingByMaterial.Add(binding.Material, binding);
+            }
+        var materialByIndex = model.Materials.ToDictionary(m => m.Index);
+        var shapeByIndex = model.Shapes.ToDictionary(s => s.Index);
+        var referenced = new SortedSet<int>();
+        foreach (DqixNsbmdDraw draw in model.RenderDraws)
+        {
+            token.ThrowIfCancellationRequested();
+            DqixNsbmdShape shape; DqixNsbmdMaterial material; DqixModelExportTexture binding;
+            if (!shapeByIndex.TryGetValue(draw.ShapeIndex, out shape) || !materialByIndex.TryGetValue(draw.MaterialIndex, out material))
+                throw new InvalidDataException("Native render script references an unknown shape or material.");
+            if (!bindingByMaterial.TryGetValue(draw.MaterialIndex, out binding) || binding == null || binding.Address == null)
+                throw new InvalidDataException("Native material " + draw.MaterialIndex + " has no verified source binding.");
+            if (!binding.FlatColor && (!binding.Textured || binding.Pixels == null || binding.Width <= 0 || binding.Height <= 0))
+                throw new InvalidDataException("Native material " + draw.MaterialIndex + " has no decoded pixels.");
+            if (!binding.FlatColor && shape.Texcoords.Count != shape.Positions.Count)
+                throw new InvalidDataException("Native textured shape " + shape.Index + " has no UV set.");
+            if (shape.Positions.Count == 0 || shape.Triangles.Count == 0 || shape.Triangles.Count % 3 != 0)
+                throw new InvalidDataException("Native shape " + shape.Index + " has no valid triangles.");
+            referenced.Add(shape.Index);
+        }
+        if (referenced.Count == 0) throw new InvalidDataException("Native model references no shape geometry.");
+        DqixModelPose rest = null;
+        if (model.Nodes.Count > 0) rest = DqixModelPoseBuilder.Build(model, new DqixNsbcaAnimation { Name = "rest", Frames = 1 }, 0);
+        var restByShape = rest == null ? new Dictionary<int, DqixModelPoseShape>() : rest.Shapes.ToDictionary(s => s.ShapeIndex);
+        var positionByShape = new Dictionary<int, List<float[]>>();
+        var baseByShape = new Dictionary<int, int>();
+        var allPositions = new List<Point3D>();
+        foreach (int shapeIndex in referenced)
+        {
+            token.ThrowIfCancellationRequested();
+            DqixNsbmdShape shape = shapeByIndex[shapeIndex];
+            DqixModelPoseShape posed; List<float[]> positions;
+            if (restByShape.TryGetValue(shapeIndex, out posed) && posed.Positions.Count == shape.Positions.Count) positions = posed.Positions;
+            else positions = shape.Positions;
+            baseByShape.Add(shapeIndex, allPositions.Count); positionByShape.Add(shapeIndex, positions);
+            foreach (float[] p in positions) allPositions.Add(new Point3D(p[0], p[1], p[2]));
+        }
+        var mesh = new DqixModelMesh { ModelName = model.ModelName, Vertices = allPositions.Count, Joints = model.Nodes.Count };
+        mesh.MaterialNames.AddRange(model.Materials.OrderBy(m => m.Index).Select(m => m.Name ?? ("material" + m.Index.ToString(CultureInfo.InvariantCulture))));
+        mesh.Bounds = Rect3D.Empty;
+        foreach (Point3D p in allPositions) mesh.Bounds.Union(p);
+        foreach (DqixNsbmdNode node in model.Nodes.OrderBy(n => n.Index))
+        {
+            mesh.JointNames.Add(node.Name ?? ("node" + node.Index.ToString(CultureInfo.InvariantCulture)));
+            mesh.JointParent = mesh.JointParent ?? new int[model.Nodes.Count]; mesh.JointParent[node.Index] = node.Parent;
+        }
+        var groups = new List<Tuple<int, bool, List<DqixNsbmdDraw>>>();
+        var groupMap = new Dictionary<string, Tuple<int, bool, List<DqixNsbmdDraw>>>(StringComparer.Ordinal);
+        foreach (DqixNsbmdDraw draw in model.RenderDraws)
+        {
+            string key = draw.MaterialIndex.ToString(CultureInfo.InvariantCulture) + "|" + (draw.Visible ? "1" : "0");
+            Tuple<int, bool, List<DqixNsbmdDraw>> group;
+            if (!groupMap.TryGetValue(key, out group)) { group = Tuple.Create(draw.MaterialIndex, !draw.Visible, new List<DqixNsbmdDraw>()); groupMap.Add(key, group); groups.Add(group); }
+            group.Item3.Add(draw);
+        }
+        foreach (Tuple<int, bool, List<DqixNsbmdDraw>> group in groups)
+        {
+            token.ThrowIfCancellationRequested();
+            DqixNsbmdMaterial material = materialByIndex[group.Item1]; DqixModelExportTexture binding = bindingByMaterial[group.Item1];
+            var part = new DqixModelPart { MaterialIndex = group.Item1, ModelIndex = modelIndex, ModelName = model.ModelName,
+                MaterialName = material.Name, MaterialTextureName = binding.TextureName, Address = binding.Address,
+                HiddenByNodeVisibility = group.Item2, AssetId = binding.AssetId, HasAlpha = binding.Alpha,
+                NativeAlpha = binding.NativeAlpha, BaseNativeAlpha = binding.NativeAlpha, DoubleSided = binding.DoubleSided };
+            foreach (Point3D p in allPositions) part.Positions.Add(p);
+            foreach (DqixNsbmdDraw draw in group.Item3)
+            {
+                DqixNsbmdShape shape = shapeByIndex[draw.ShapeIndex]; int baseIndex = baseByShape[shape.Index];
+                foreach (int index in shape.Triangles)
+                {
+                    if (index < 0 || index >= shape.Positions.Count) throw new InvalidDataException("Native triangle index leaves its shape.");
+                    part.Indices.Add(baseIndex + index);
+                }
+            }
+            if (binding.FlatColor)
+            {
+                part.HasFlatColor = true; part.FlatR = binding.FlatR; part.FlatG = binding.FlatG; part.FlatB = binding.FlatB;
+                part.Disposition = "native flat material colour (no texture)"; part.Reason = binding.Reason ?? "";
+            }
+            else
+            {
+                part.Disposition = "native verified material texture"; part.Reason = "";
+                foreach (int shapeIndex in referenced)
+                {
+                    DqixNsbmdShape shape = shapeByIndex[shapeIndex];
+                    for (int v = 0; v < shape.Positions.Count; v++)
+                    {
+                        float[] uv = v < shape.Texcoords.Count ? shape.Texcoords[v] : null;
+                        part.UV.Add(uv == null || uv.Length < 2 ? new System.Windows.Point() : new System.Windows.Point(uv[0] / (double)binding.Width, uv[1] / (double)binding.Height));
+                    }
+                }
+                int width, height; bool nativeSampling;
+                using (Bitmap atlas = PreviewTextureSampling(part, binding.Pixels, binding.Address, token, true, out width, out height, out nativeSampling))
+                {
+                    string texturePath = WriteNativeTexture(nativeSampling ? binding.Pixels : atlas, destination, modelIndex, group.Item1, token);
+                    part.TexturePath = texturePath; part.BaseTexturePath = texturePath;
+                    part.TextureSHA256 = Hash(texturePath, token); part.BaseTextureSHA256 = part.TextureSHA256;
+                    part.TextureRepeatS = nativeSampling && binding.Address != null && binding.Address.RepeatS;
+                    part.TextureRepeatT = nativeSampling && binding.Address != null && binding.Address.RepeatT;
+                    part.TextureMirrorS = nativeSampling && binding.Address != null && binding.Address.MirrorS;
+                    part.TextureMirrorT = nativeSampling && binding.Address != null && binding.Address.MirrorT;
+                }
+            }
+            mesh.Polygons += part.Indices.Count / 3; mesh.Parts.Add(part);
+        }
+        foreach (DqixNsbcaAnimation animation in animations)
+        {
+            token.ThrowIfCancellationRequested();
+            if (animation == null || animation.Frames < 1 || animation.Frames > 3600) throw new InvalidDataException("Native skeletal clip frame count is outside [1, 3600].");
+            var clip = new DqixModelClip { Name = animation.Name ?? "", Duration = Math.Max(0, animation.Frames - 1) / 30.0 };
+            foreach (DqixNsbcaTrack sourceTrack in animation.Tracks)
+            {
+                if (sourceTrack.Target < 0 || sourceTrack.Target >= model.Nodes.Count) continue;
+                DqixNsbmdNode node = model.Nodes[sourceTrack.Target];
+                var times = new double[animation.Frames]; var frames = new Matrix3D[animation.Frames];
+                for (int f = 0; f < animation.Frames; f++)
+                {
+                    times[f] = f / 30.0;
+                    double[] rotation = node.Rotation.Select(v => (double)v).ToArray();
+                    if (sourceTrack.HasRotation) { float[] animated = animation.RotationAt(f, sourceTrack.Index); if (animated != null) rotation = animated.Select(v => (double)v).ToArray(); }
+                    double sx = sourceTrack.HasScale ? sourceTrack.ScaleX[f] : node.Scale[0];
+                    double sy = sourceTrack.HasScale ? sourceTrack.ScaleY[f] : node.Scale[1];
+                    double sz = sourceTrack.HasScale ? sourceTrack.ScaleZ[f] : node.Scale[2];
+                    double tx = sourceTrack.HasTranslation ? sourceTrack.TranslationX[f] : node.Translation[0];
+                    double ty = sourceTrack.HasTranslation ? sourceTrack.TranslationY[f] : node.Translation[1];
+                    double tz = sourceTrack.HasTranslation ? sourceTrack.TranslationZ[f] : node.Translation[2];
+                    frames[f] = new Matrix3D(sx * rotation[0], sx * rotation[1], sx * rotation[2], 0,
+                        sy * rotation[3], sy * rotation[4], sy * rotation[5], 0, sz * rotation[6], sz * rotation[7], sz * rotation[8], 0,
+                        tx, ty, tz, 1);
+                }
+                clip.Tracks.Add(new DqixModelJointTrack { Joint = sourceTrack.Target, Times = times, Frames = frames });
+            }
+            if (clip.Tracks.Count > 0) mesh.Clips.Add(clip);
+        }
+        mesh.MaterialTracks.AddRange(materialTracks); mesh.PatternClips.AddRange(patternClips);
+        BuildNativeSkinArrays(mesh, model, referenced, baseByShape);
+        if (mesh.Parts.Count == 0 || mesh.Triangles == 0) throw new InvalidDataException("Native conversion produced no drawable parts.");
+        return mesh;
+    }
+
+    // Translate the NSBMD render-script skin expressions into the renderer's existing five-slot
+    // influence contract. Unsupported expression shapes are rejected so LoadNativeOrFallback can
+    // use the per-resource Apicula path instead of silently dropping a joint or matrix slot.
+    static void BuildNativeSkinArrays(DqixModelMesh mesh, DqixNsbmdModel model, SortedSet<int> referenced,
+        Dictionary<int, int> baseByShape)
+    {
+        if (model.Nodes.Count == 0 || model.Skins.Count == 0) return;
+        if (model.Nodes.Any(n => n.Index < 0 || n.Index >= model.Nodes.Count) ||
+            model.Nodes.Select(n => n.Index).Distinct().Count() != model.Nodes.Count)
+            throw new InvalidDataException("Native skin node ordinals are not a dense renderer joint array.");
+
+        int joints = model.Nodes.Count;
+        mesh.JointParent = new int[joints]; mesh.JointRestLocal = new Matrix3D[joints];
+        mesh.JointStaticAbove = new Matrix3D[joints]; mesh.JointInverseBind = Enumerable.Repeat(Matrix3D.Identity, joints).ToArray();
+        var nodeByIndex = model.Nodes.ToDictionary(n => n.Index);
+        for (int j = 0; j < joints; j++)
+        {
+            DqixNsbmdNode node = nodeByIndex[j];
+            if (node.Parent < -1 || node.Parent >= joints)
+                throw new InvalidDataException("Native skin joint " + j + " has invalid parent " + node.Parent + ".");
+            // Retail stores the root as a self-parent (0 -> 0); the native pose reader treats any
+            // non-earlier parent as a root. Mirror that established interpretation in the shared rig.
+            mesh.JointParent[j] = node.Parent >= 0 && node.Parent < j ? node.Parent : -1;
+            mesh.JointRestLocal[j] = NativeNodeRestMatrix(node);
+            mesh.JointStaticAbove[j] = Matrix3D.Identity;
+        }
+
+        int vertices = mesh.Vertices;
+        mesh.BindPositions = new Point3D[vertices]; mesh.InfluenceCount = new int[vertices];
+        mesh.InfluenceJoint = new int[vertices * 5]; mesh.InfluenceWeight = new double[vertices * 5];
+        var inverseVariants = new List<Tuple<int, float[], int>>();
+        var cloneSources = new List<Tuple<int, int>>();
+        var expressionByShape = new Dictionary<int, DqixSkinExpression>();
+        foreach (DqixNsbmdSkin skin in model.Skins)
+            if (!expressionByShape.ContainsKey(skin.MeshIndex)) expressionByShape.Add(skin.MeshIndex, skin.Expression);
+
+        foreach (int shapeIndex in referenced)
+        {
+            DqixNsbmdShape shape = model.Shapes[shapeIndex];
+            DqixSkinExpression shapeExpression;
+            if (!expressionByShape.TryGetValue(shapeIndex, out shapeExpression) || shapeExpression == null)
+                throw new InvalidDataException("Native skin has no render-script expression for shape " + shapeIndex + ".");
+            int baseVertex = baseByShape[shapeIndex];
+            for (int v = 0; v < shape.Positions.Count; v++)
+            {
+                DqixSkinExpression expression = shapeExpression;
+                int slot = v < shape.VertexSlots.Count ? shape.VertexSlots[v] : -1;
+                DqixSkinExpression restored;
+                if (slot >= 0 && shape.Restored.TryGetValue(slot, out restored) && restored != null) expression = restored;
+                float scale = ExtractNativeSkinScale(ref expression);
+                if (expression == null || scale <= 0 || float.IsNaN(scale) || float.IsInfinity(scale))
+                    throw new InvalidDataException("Native skin expression for shape " + shapeIndex + " vertex " + v + " has an unsupported scale.");
+                float[] vertexScale = v < shape.VertexScales.Count ? shape.VertexScales[v] : null;
+                float sx = scale * (vertexScale != null && vertexScale.Length > 0 ? vertexScale[0] : 1);
+                float sy = scale * (vertexScale != null && vertexScale.Length > 1 ? vertexScale[1] : 1);
+                float sz = scale * (vertexScale != null && vertexScale.Length > 2 ? vertexScale[2] : 1);
+                float[] p = shape.Positions[v];
+                mesh.BindPositions[baseVertex + v] = new Point3D(p[0] * sx, p[1] * sy, p[2] * sz);
+
+                var terms = new List<Tuple<int, int, double>>();
+                var bone = expression as DqixSkinBone;
+                var blend = expression as DqixSkinBlend;
+                if (bone != null) terms.Add(Tuple.Create(bone.Bone, -1, 1.0));
+                else if (blend != null && blend.Terms != null && blend.Binds != null && blend.Weights != null &&
+                    blend.Terms.Length == blend.Binds.Length && blend.Terms.Length == blend.Weights.Length && blend.Terms.Length > 0 && blend.Terms.Length <= 5)
+                {
+                    for (int k = 0; k < blend.Terms.Length; k++)
+                    {
+                        DqixSkinBone termBone = blend.Terms[k] as DqixSkinBone;
+                        if (termBone == null) throw new InvalidDataException("Native nested skin blend is not representable by renderer influences.");
+                        terms.Add(Tuple.Create(termBone.Bone, blend.Binds[k], (double)blend.Weights[k]));
+                    }
+                }
+                else throw new InvalidDataException("Native skin expression for shape " + shapeIndex + " is not a direct bone or a flat five-term blend.");
+
+                double total = terms.Sum(t => t.Item3);
+                if (total <= 0 || double.IsNaN(total) || double.IsInfinity(total)) throw new InvalidDataException("Native skin weights are not positive and finite.");
+                mesh.InfluenceCount[baseVertex + v] = terms.Count;
+                for (int k = 0; k < terms.Count; k++)
+                {
+                    int sourceJoint = terms[k].Item1, bind = terms[k].Item2;
+                    int joint = sourceJoint;
+                    if (sourceJoint < 0 || sourceJoint >= joints) throw new InvalidDataException("Native skin references joint " + sourceJoint + " outside the model.");
+                    if (bind >= 0)
+                    {
+                        if (bind >= model.InverseBinds.Count || model.InverseBinds[bind] == null)
+                            throw new InvalidDataException("Native skin references missing inverse bind " + bind + ".");
+                        joint = NativeSkinJointForBind(mesh, model, sourceJoint, bind, inverseVariants, cloneSources);
+                    }
+                    mesh.InfluenceJoint[(baseVertex + v) * 5 + k] = joint;
+                    mesh.InfluenceWeight[(baseVertex + v) * 5 + k] = terms[k].Item3 / total;
+                }
+            }
+        }
+        mesh.JointHasMesh = new bool[mesh.Joints]; mesh.JointShapeCount = new int[mesh.Joints];
+        foreach (DqixNsbmdDraw draw in model.RenderDraws)
+            if (draw.NodeIndex >= 0 && draw.NodeIndex < joints) { mesh.JointHasMesh[draw.NodeIndex] = true; mesh.JointShapeCount[draw.NodeIndex]++; }
+        foreach (Tuple<int, int> clone in cloneSources)
+        {
+            mesh.JointHasMesh[clone.Item2] = mesh.JointHasMesh[clone.Item1];
+            mesh.JointShapeCount[clone.Item2] = mesh.JointShapeCount[clone.Item1];
+        }
+        // A matrix-variant slot has the same joint motion as its source bone. Duplicate the
+        // source track so the unchanged renderer contract animates every proven bind variant.
+        foreach (DqixModelClip clip in mesh.Clips)
+            foreach (Tuple<int, int> clone in cloneSources)
+            {
+                DqixModelJointTrack sourceTrack = clip.Tracks.FirstOrDefault(t => t.Joint == clone.Item1);
+                if (sourceTrack != null) clip.Tracks.Add(new DqixModelJointTrack { Joint = clone.Item2, Times = sourceTrack.Times, Frames = sourceTrack.Frames });
+            }
+        mesh.Joints = mesh.JointParent.Length;
+    }
+
+    static int NativeSkinJointForBind(DqixModelMesh mesh, DqixNsbmdModel model, int sourceJoint, int bind,
+        List<Tuple<int, float[], int>> variants, List<Tuple<int, int>> cloneSources)
+    {
+        float[] values = model.InverseBinds[bind];
+        if (IsNativeIdentityInverse(values)) return sourceJoint;
+        foreach (Tuple<int, float[], int> variant in variants)
+            if (variant.Item1 == sourceJoint && SameNativeInverse(variant.Item2, values)) return variant.Item3;
+
+        int clone = mesh.JointParent.Length;
+        Array.Resize(ref mesh.JointParent, clone + 1);
+        Array.Resize(ref mesh.JointRestLocal, clone + 1);
+        Array.Resize(ref mesh.JointStaticAbove, clone + 1);
+        Array.Resize(ref mesh.JointInverseBind, clone + 1);
+        mesh.JointParent[clone] = mesh.JointParent[sourceJoint];
+        mesh.JointRestLocal[clone] = mesh.JointRestLocal[sourceJoint];
+        mesh.JointStaticAbove[clone] = mesh.JointStaticAbove[sourceJoint];
+        mesh.JointInverseBind[clone] = NativeInverseBindMatrix(values);
+        string sourceName = sourceJoint < mesh.JointNames.Count ? mesh.JointNames[sourceJoint] : ("node" + sourceJoint.ToString(CultureInfo.InvariantCulture));
+        mesh.JointNames.Add(sourceName + "#bind" + bind.ToString(CultureInfo.InvariantCulture));
+        mesh.Joints = clone + 1;
+        variants.Add(Tuple.Create(sourceJoint, values, clone));
+        cloneSources.Add(Tuple.Create(sourceJoint, clone));
+        return clone;
+    }
+
+    static float ExtractNativeSkinScale(ref DqixSkinExpression expression)
+    {
+        float scale = 1;
+        while (expression is DqixSkinScaled)
+        {
+            DqixSkinScaled scaled = (DqixSkinScaled)expression;
+            if (scaled.Inner == null || scaled.Scale <= 0 || float.IsNaN(scaled.Scale) || float.IsInfinity(scaled.Scale)) return -1;
+            scale *= scaled.Scale; expression = scaled.Inner;
+        }
+        return scale;
+    }
+
+    static bool SameNativeInverse(float[] left, float[] right)
+    {
+        if (left == null || right == null) return left == right;
+        if (left.Length != right.Length) return false;
+        for (int i = 0; i < left.Length; i++) if (left[i] != right[i]) return false;
+        return true;
+    }
+
+    static bool IsNativeIdentityInverse(float[] values)
+    {
+        if (values == null || values.Length != 12) return false;
+        for (int i = 0; i < values.Length; i++)
+        {
+            float expected = i == 0 || i == 4 || i == 8 ? 1 : 0;
+            if (values[i] != expected) return false;
+        }
+        return true;
+    }
+
+    static Matrix3D NativeInverseBindMatrix(float[] values)
+    {
+        if (values == null || values.Length != 12) throw new InvalidDataException("Native inverse-bind matrix is not a 3x4 matrix.");
+        // The NSBMD reader stores the 3x4 block column-major. DqixModelSkin uses WPF row-vector
+        // matrices; transpose the linear block and retain the native translation vector.
+        return new Matrix3D(values[0], values[3], values[6], 0, values[1], values[4], values[7], 0,
+            values[2], values[5], values[8], 0, values[9], values[10], values[11], 1);
+    }
+
+    static Matrix3D NativeNodeRestMatrix(DqixNsbmdNode node)
+    {
+        float[] r = node.Rotation;
+        double sx = node.Scale[0], sy = node.Scale[1], sz = node.Scale[2];
+        return new Matrix3D(sx * r[0], sx * r[1], sx * r[2], 0,
+            sy * r[3], sy * r[4], sy * r[5], 0,
+            sz * r[6], sz * r[7], sz * r[8], 0,
+            node.Translation[0], node.Translation[1], node.Translation[2], 1);
+    }
+
+    static string WriteNativeTexture(Bitmap bitmap, string destination, int model, int material, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using (var memory = new MemoryStream())
+        {
+            bitmap.Save(memory, ImageFormat.Png);
+            byte[] png = memory.ToArray(); string hash = HashBytes(png);
+            string path = Path.Combine(destination, "native-m" + model.ToString("D3", CultureInfo.InvariantCulture) + "-mat" + material.ToString("D3", CultureInfo.InvariantCulture) + "-" + hash + ".png");
+            if (File.Exists(path)) { DqixViewerStartup.NoLinks(path); Check(Same(Hash(path, token), hash), "Cached native texture hash mismatch."); }
+            else File.WriteAllBytes(path, png);
+            return path;
+        }
     }
 
     private DqixModelResult LoadCore(DqixModelContext context, bool rebuild, CancellationToken token, Action<string> progress, bool includeAnimations, IList<DqixAnimationMember> crossContainerAnimations)
@@ -5344,6 +5966,7 @@ public sealed class DqixNsbmdNode
 public sealed class DqixNsbmdTexture
 {
     public int Index;
+    public int BindingCandidateCount;
     public string Name;
     public int Format, Width, Height;
     public int DataOffset;
@@ -5358,6 +5981,7 @@ public sealed class DqixNsbmdTexture
     // Provenance of the texels: the container that supplied this image, empty when the model's
     // own TEX0 carried it. Kept on the texture so a report can name the bank per name.
     public string Bank;
+    public string ChosenBankIdentity;
     // The rule that chose those texels: "model TEX0", "sibling bank <file>", "area chain <BANK>"
     // or "unique-name fallback". The last one is a name search, not a proved binding, and the app
     // shows it as such.

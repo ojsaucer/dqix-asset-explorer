@@ -1,0 +1,79 @@
+﻿{
+    "schemaVersion":  1,
+    "kind":  "dqix-candidate-batch-paired-evidence",
+    "measuredAtUtc":  "2026-12-29T20:26:43.3780624Z",
+    "contextListPath":  "candidate-contexts-200.json",
+    "contextCount":  200,
+    "inputWorkspace":  "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f",
+    "sampleScope":  "bounded candidate conversion/decode and PNG-write window; scan/selection and full 2D stage excluded",
+    "apicula":  {
+                    "medianMilliseconds":  29039,
+                    "minMilliseconds":  29031,
+                    "maxMilliseconds":  30562,
+                    "spreadMilliseconds":  1531
+                },
+    "native":  {
+                   "medianMilliseconds":  5048,
+                   "minMilliseconds":  4489,
+                   "maxMilliseconds":  5179,
+                   "spreadMilliseconds":  690
+               },
+    "outputParity":  {
+                         "pngsPerPath":  566,
+                         "matchedNames":  566,
+                         "pixelEqual":  566,
+                         "missing":  0,
+                         "extra":  0,
+                         "pixelDifferent":  0
+                     },
+    "runs":  [
+                 {
+                     "run":  1,
+                     "contextCount":  200,
+                     "patternAnimationContexts":  20,
+                     "apiculaMilliseconds":  29031,
+                     "nativeMilliseconds":  5179,
+                     "apiculaPngs":  566,
+                     "nativePngs":  566,
+                     "matchedNames":  566,
+                     "pixelEqual":  566,
+                     "missing":  0,
+                     "extra":  0,
+                     "pixelDifferent":  0,
+                     "peakTempBytesObserved":  249200,
+                     "resultPath":  "candidate-pair-run-1.json"
+                 },
+                 {
+                     "run":  2,
+                     "contextCount":  200,
+                     "patternAnimationContexts":  20,
+                     "apiculaMilliseconds":  30562,
+                     "nativeMilliseconds":  5048,
+                     "apiculaPngs":  566,
+                     "nativePngs":  566,
+                     "matchedNames":  566,
+                     "pixelEqual":  566,
+                     "missing":  0,
+                     "extra":  0,
+                     "pixelDifferent":  0,
+                     "peakTempBytesObserved":  249200,
+                     "resultPath":  "candidate-pair-run-2.json"
+                 },
+                 {
+                     "run":  3,
+                     "contextCount":  200,
+                     "patternAnimationContexts":  20,
+                     "apiculaMilliseconds":  29039,
+                     "nativeMilliseconds":  4489,
+                     "apiculaPngs":  566,
+                     "nativePngs":  566,
+                     "matchedNames":  566,
+                     "pixelEqual":  566,
+                     "missing":  0,
+                     "extra":  0,
+                     "pixelDifferent":  0,
+                     "peakTempBytesObserved":  249200,
+                     "resultPath":  "candidate-pair-run-3.json"
+                 }
+             ]
+}

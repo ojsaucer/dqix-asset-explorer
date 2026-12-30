@@ -12,7 +12,7 @@ namespace Dqix.Preparation
 {
     /// <summary>
     /// The Nitro half of Get-DqixTextureCandidates.ps1: it groups the exported NSBMD/NSBTX/NSBTP
-    /// records by source context, asks the pinned apicula tool what each context references, pairs
+    /// records by source context, reads native common-material texture/palette bindings, pairs
     /// textures with palettes only where the reference is unambiguous, and renders the pairs.
     /// </summary>
     internal static class CandidateNitro
@@ -120,7 +120,13 @@ namespace Dqix.Preparation
                 PreparedContext item = prepared[c];
                 if (item.DecodeFailure != null || item.Textures.Count == 0) return;
                 string id = "context" + (c + 1).ToString("D5", CultureInfo.InvariantCulture);
-                try { item.InfoText = ReadInfo(data, sourceRoot, output, item.Paths, id, token); }
+                try
+                {
+                    if (ApiculaFallbackEnabled())
+                        item.InfoText = ReadInfo(data, sourceRoot, output, item.Paths, id, token);
+                    else
+                        item.NativeReferences = ReadNativeReferences(item.Group.Records, token);
+                }
                 catch (Exception failure)
                 {
                     if (token.IsCancellationRequested) throw;
@@ -141,8 +147,7 @@ namespace Dqix.Preparation
                     if (item.DecodeFailure != null) throw item.DecodeFailure;
                     if (textures.Count == 0) continue;
                     if (item.InfoFailure != null) throw item.InfoFailure;
-                    string text = item.InfoText;
-                    List<Reference> references = References(text);
+                    List<Reference> references = item.NativeReferences ?? References(item.InfoText);
                     Dictionary<string, List<Entry>> textureIndex = NamedIndex(textures);
                     Dictionary<string, List<Entry>> paletteIndex = NamedIndex(palettes);
                     Dictionary<string, Pair> pairs = new Dictionary<string, Pair>(StringComparer.Ordinal);
@@ -260,7 +265,62 @@ namespace Dqix.Preparation
             public List<Entry> Textures, Palettes;
             public List<string> Paths;
             public string InfoText;
+            public List<Reference> NativeReferences;
             public Exception DecodeFailure, InfoFailure;
+        }
+
+        // The native path is the default. Set this only when investigating a native-parser
+        // discrepancy; it restores the previous Apicula info path for the entire candidate stage.
+        internal static bool ApiculaFallbackEnabled()
+        {
+            return String.Equals(Environment.GetEnvironmentVariable("DQIX_CANDIDATE_APICULA_FALLBACK"),
+                "1", StringComparison.Ordinal);
+        }
+
+        static List<Reference> ReadNativeReferences(List<CandidateStage.TwoFile> records, CancellationToken token)
+        {
+            List<Reference> references = new List<Reference>();
+            foreach (CandidateStage.TwoFile record in records)
+            {
+                token.ThrowIfCancellationRequested();
+                string extension = Path.GetExtension(record.Decoded);
+                if (String.Equals(extension, ".nsbmd", StringComparison.OrdinalIgnoreCase))
+                {
+                    foreach (DqixTextureEvidence.StaticMaterialBinding binding in
+                        DqixTextureEvidence.ReadStaticMaterialBindings(record.Decoded))
+                    {
+                        if (!String.IsNullOrEmpty(binding.Reason)) continue;
+                        string texture = DqixTextureEvidence.ReadTrimmedName(binding.TextureNameBytes);
+                        string palette = DqixTextureEvidence.ReadTrimmedName(binding.PaletteNameBytes);
+                        if (String.IsNullOrEmpty(texture)) continue;
+                        references.Add(new Reference {
+                            SourcePath = record.Decoded,
+                            Texture = texture,
+                            Palette = palette,
+                            Binding = "MDL0:" + CandidateStage.Text(binding.BlockOffset) + ":model:" +
+                                CandidateStage.Text(binding.ModelIndex) + ":material:" + CandidateStage.Text(binding.MaterialIndex),
+                            Kind = "native-static-common-material-index"
+                        });
+                    }
+                }
+                else if (String.Equals(extension, ".nsbtp", StringComparison.OrdinalIgnoreCase))
+                {
+                    foreach (DqixNativeNitroPatternReader.PatternReference pattern in
+                        DqixNativeNitroPatternReader.Read(File.ReadAllBytes(record.Decoded)))
+                    {
+                        if (String.IsNullOrEmpty(pattern.Texture)) continue;
+                        references.Add(new Reference {
+                            SourcePath = record.Decoded,
+                            Texture = pattern.Texture,
+                            Palette = pattern.Palette,
+                            Binding = "BTP0:" + pattern.Pattern + ":material:" + pattern.Material +
+                                ":frame:" + CandidateStage.Text(pattern.Frame),
+                            Kind = "native-pattern-frame"
+                        });
+                    }
+                }
+            }
+            return references;
         }
 
         static string TextureName(Entry entry) { return ((DqixTextureEvidence.Texture)entry.Data).Name; }

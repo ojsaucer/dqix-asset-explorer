@@ -529,3 +529,68 @@ public static class DqixTextureEvidence
     }
 
 }
+
+public sealed class DqixNativeTextureBankRecord
+{
+    public int TextureEntryIndex;
+    public string TextureName;
+    public int PaletteEntryIndex;
+    public string OutputName;
+    public bool Emitted;
+    public string Reason;
+}
+
+/// <summary>
+/// Opt-in standalone NSBTX emission for Apicula's --more-textures use case. The
+/// default is off. A paletted texture is emitted only when its own bank contains
+/// exactly one palette whose embedded name is exactly textureName + "_pl".
+/// </summary>
+public static class DqixNativeTextureBankExporter
+{
+    public static List<DqixNativeTextureBankRecord> Export(string bankPath, string outputDirectory, bool moreTextures)
+    {
+        List<DqixNativeTextureBankRecord> results = new List<DqixNativeTextureBankRecord>();
+        if (!moreTextures) return results;
+        DqixTextureEvidence.Resource resource = DqixTextureEvidence.Read(bankPath);
+        Directory.CreateDirectory(outputDirectory);
+        HashSet<string> outputNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (DqixTextureEvidence.Texture texture in resource.Textures)
+        {
+            string name = DqixTextureEvidence.ReadTrimmedName(texture.NameBytes);
+            DqixNativeTextureBankRecord result = new DqixNativeTextureBankRecord {
+                TextureEntryIndex = texture.EntryIndex, TextureName = name, PaletteEntryIndex = -1,
+                OutputName = "", Emitted = false, Reason = ""
+            };
+            bool safe = !String.IsNullOrEmpty(name) && name != "." && name != ".." &&
+                String.Equals(Path.GetFileName(name), name, StringComparison.Ordinal) &&
+                name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+            if (safe)
+                for (int i = 0; i < name.Length; i++) if (name[i] < 0x20 || name[i] > 0x7e) { safe = false; break; }
+            if (!safe) { result.Reason = "embedded-texture-name-not-safe-printable-ASCII"; results.Add(result); continue; }
+
+            DqixTextureEvidence.Palette palette = null;
+            if (texture.Format != 7)
+            {
+                string expectedName = name + "_pl";
+                List<DqixTextureEvidence.Palette> matches = new List<DqixTextureEvidence.Palette>();
+                foreach (DqixTextureEvidence.Palette candidate in resource.Palettes)
+                    if (String.Equals(DqixTextureEvidence.ReadTrimmedName(candidate.NameBytes), expectedName, StringComparison.Ordinal))
+                        matches.Add(candidate);
+                if (matches.Count != 1)
+                {
+                    result.Reason = "no-unique-same-bank-palette-named:" + expectedName + ":count=" + matches.Count;
+                    results.Add(result); continue;
+                }
+                palette = matches[0]; result.PaletteEntryIndex = palette.EntryIndex;
+            }
+            string outputName = name + ".png";
+            if (!outputNames.Add(outputName)) { result.Reason = "duplicate-output-name"; results.Add(result); continue; }
+            string outputPath = Path.Combine(outputDirectory, outputName);
+            if (File.Exists(outputPath)) throw new IOException("Native texture-bank output already exists: " + outputPath);
+            using (Bitmap bitmap = DqixTextureEvidence.Decode(texture, palette)) bitmap.Save(outputPath, ImageFormat.Png);
+            result.OutputName = outputName; result.Emitted = true; result.Reason = "embedded-texture-name-and-unique-same-bank-name-derived-palette";
+            results.Add(result);
+        }
+        return results;
+    }
+}
