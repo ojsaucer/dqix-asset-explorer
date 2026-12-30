@@ -27,6 +27,9 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
     private readonly object _sceneGate = new();
     private DqixAreaScenes.Scene? _scene;
     private DqixModelCamera? _camera;
+    private readonly DqixModelMesh _renderMesh = new();
+    private DqixGpuViewport? _gpuViewport;
+    private TopLevel? _renderTopLevel;
     private CancellationTokenSource? _loadCancellation;
     private string _area = "";
     private int _generation;
@@ -88,6 +91,8 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
         stage.PointerCaptureLost += OnPointerCaptureLost;
         stage.PointerWheelChanged += OnPointerWheelChanged;
         _viewport.SizeChanged += (_, _) => FitCamera(resetAngle: false);
+        AttachedToVisualTree += OnAttachedToVisualTree;
+        DetachedFromVisualTree += OnDetachedFromVisualTree;
     }
 
     public async Task SelectAreaAsync(string area)
@@ -136,8 +141,7 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
     private void FitCamera(bool resetAngle)
     {
         if (_disposed) return;
-        var width = Math.Max(1, (int)Math.Ceiling(_viewport.Bounds.Width));
-        var height = Math.Max(1, (int)Math.Ceiling(_viewport.Bounds.Height));
+        var (width, height) = ViewportPixelSize();
         if (_viewport.Bounds.Width <= 0 || _viewport.Bounds.Height <= 0) return;
         lock (_sceneGate)
         {
@@ -145,10 +149,55 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
             var parts = _scene.EvaluateAt(Math.Max(0, _scene.FirstVisibleTimeOfDay()), 0);
             var yaw = resetAngle || _camera is null ? DqixModelThumbnailRecipe.CanonicalYaw : _camera.Yaw;
             var pitch = resetAngle || _camera is null ? DqixModelThumbnailRecipe.CanonicalPitch : _camera.Pitch;
-            var mesh = VisibleGeometryForFit(parts);
-            _camera = FrameVisibleMapGeometry(mesh, yaw, pitch, width, height);
-            FlowDiagnostic("map-camera-fit", $"area={_area}; viewport={width}x{height}; sceneParts={parts.Count}; fitParts={mesh.Parts.Count}; fitTriangles={mesh.Triangles}; center={_camera.Center}; radius={_camera.Radius:0.###}; distance={_camera.Distance:0.###}; yaw={_camera.Yaw:0.###}; pitch={_camera.Pitch:0.###}");
+            var fitParts = 0;
+            var fitTriangles = 0;
+            if (resetAngle || _camera is null)
+            {
+                var fullShape = new DqixAreaCamera();
+                fullShape.Fit(_scene.Bounds, width / (double)Math.Max(1, height));
+                _camera = fullShape.Snapshot();
+            }
+            else
+            {
+                var mesh = VisibleGeometryForFit(parts);
+                fitParts = mesh.Parts.Count;
+                fitTriangles = mesh.Triangles;
+                _camera = FrameVisibleMapGeometry(mesh, yaw, pitch, width, height);
+            }
+            FlowDiagnostic("map-camera-fit", $"area={_area}; viewport={width}x{height}; sceneParts={parts.Count}; fitParts={fitParts}; fitTriangles={fitTriangles}; center={_camera.Center}; radius={_camera.Radius:0.###}; distance={_camera.Distance:0.###}; yaw={_camera.Yaw:0.###}; pitch={_camera.Pitch:0.###}");
         }
+        RenderCurrentFrame(width, height);
+    }
+
+    private (int Width, int Height) ViewportPixelSize()
+    {
+        var scaling = _renderTopLevel?.RenderScaling ?? 1.0;
+        return (Math.Max(1, (int)Math.Ceiling(_viewport.Bounds.Width * scaling)),
+            Math.Max(1, (int)Math.Ceiling(_viewport.Bounds.Height * scaling)));
+    }
+
+    private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        if (_renderTopLevel is not null) _renderTopLevel.ScalingChanged -= OnRenderScalingChanged;
+        _renderTopLevel = TopLevel.GetTopLevel(_viewport);
+        if (_renderTopLevel is not null) _renderTopLevel.ScalingChanged += OnRenderScalingChanged;
+        if (_camera is null) FitCamera(resetAngle: true);
+        else
+        {
+            var (width, height) = ViewportPixelSize();
+            RenderCurrentFrame(width, height);
+        }
+    }
+
+    private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        if (_renderTopLevel is not null) _renderTopLevel.ScalingChanged -= OnRenderScalingChanged;
+        _renderTopLevel = null;
+    }
+
+    private void OnRenderScalingChanged(object? sender, EventArgs e)
+    {
+        var (width, height) = ViewportPixelSize();
         RenderCurrentFrame(width, height);
     }
 
@@ -334,6 +383,8 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
                 DqixModelFrame frame;
                 int parts;
                 int triangles;
+                var backend = "software";
+                var reason = "DQIX_RENDER_BACKEND=software override";
                 lock (_sceneGate)
                 {
                     if (!ReferenceEquals(scene, _scene)) return;
@@ -341,16 +392,42 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
                     parts = sceneParts.Count;
                     triangles = sceneParts.Sum(part => part.Indices?.Count ?? 0) / 3;
                     frame = new DqixModelFrame(width, height, 28, 32, 42);
-                    DqixModelRasterizer.Render(frame, camera, sceneParts, scene.Texture,
-                        DqixAreaScenes.SceneRasterOptions(false), CancellationToken.None);
+                    _renderMesh.Parts.Clear();
+                    _renderMesh.Parts.AddRange(sceneParts);
+                    var states = scene.States.Where(state => state.Part is not null).ToDictionary(state => state.Part);
+                    DqixModelTexture ResolveTexture(DqixModelPart part)
+                    {
+                        if (!states.TryGetValue(part, out var state)) return null!;
+                        if (state.Rest != null && state.Rest.Path == part.TexturePath) return state.Rest.Texture;
+                        return state.Frames.Values.Where(sample => sample != null && sample.Path == part.TexturePath)
+                            .Select(sample => sample.Texture).FirstOrDefault()!;
+                    }
+                    var raster = DqixAreaScenes.SceneRasterOptions(false);
+                    var requestedKind = Dqix.Rendering.RenderBackendSelector.Resolve(null, out var backendSource);
+                    var requested = requestedKind != Dqix.Rendering.RenderBackendKind.Software;
+                    reason = requestedKind == Dqix.Rendering.RenderBackendKind.Auto
+                        ? "automatic static map-scene preview" : backendSource + " override";
+                    var gpuDrawn = false;
+                    if (requested)
+                    {
+                        _gpuViewport ??= new DqixGpuViewport();
+                        gpuDrawn = _gpuViewport.TryRenderStaticParts(_renderMesh, camera, raster,
+                            ResolveTexture, frame, out _);
+                        backend = gpuDrawn ? "GPU" : "software";
+                        if (!gpuDrawn) reason = "GPU init/draw failed; software fallback: " +
+                            (!string.IsNullOrEmpty(_gpuViewport.FailureReason) ? _gpuViewport.FailureReason : _gpuViewport.FallbackReason);
+                    }
+                    if (!gpuDrawn)
+                        DqixModelRasterizer.Render(frame, camera, sceneParts, scene.Texture,
+                            raster, CancellationToken.None);
                 }
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (_disposed || generation != Volatile.Read(ref _generation)) return;
-                    _viewport.PresentFrame(frame.Width, frame.Height, frame.Pixels, "software",
-                        "assembled verified map scene · Y-up · " + area);
-                    SetStatus(area + " · " + parts.ToString("N0") + " parts · " + triangles.ToString("N0") + " triangles · drag to orbit, wheel to zoom");
-                    FlowDiagnostic("map-frame-presented", $"area={area}; frame={frame.Width}x{frame.Height}; parts={parts}; triangles={triangles}; cameraRadius={camera.Radius:0.###}; cameraDistance={camera.Distance:0.###}");
+                    _viewport.PresentFrame(frame.Width, frame.Height, frame.Pixels, backend,
+                        reason + " · assembled verified map scene · Y-up · " + area);
+                    SetStatus(area + " · " + parts.ToString("N0") + " parts · " + triangles.ToString("N0") + " triangles · " + backend + " renderer · drag to orbit, wheel to zoom");
+                    FlowDiagnostic("map-frame-presented", $"area={area}; frame={frame.Width}x{frame.Height}; backend={backend}; reason={reason}; parts={parts}; triangles={triangles}; cameraRadius={camera.Radius:0.###}; cameraDistance={camera.Distance:0.###}");
                 });
             }
             catch (Exception error)
@@ -404,7 +481,8 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
             }
             else _camera.Orbit(dx * 0.01, dy * 0.01);
         }
-        RenderCurrentFrame(Math.Max(1, (int)Math.Ceiling(_viewport.Bounds.Width)), Math.Max(1, (int)Math.Ceiling(_viewport.Bounds.Height)));
+        var (width, height) = ViewportPixelSize();
+        RenderCurrentFrame(width, height);
     }
 
     private void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -423,7 +501,8 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
     private void OnPointerWheelChanged(object? sender, PointerWheelEventArgs e)
     {
         lock (_sceneGate) _camera?.Zoom(e.Delta.Y > 0 ? 0.88 : 1.14);
-        RenderCurrentFrame(Math.Max(1, (int)Math.Ceiling(_viewport.Bounds.Width)), Math.Max(1, (int)Math.Ceiling(_viewport.Bounds.Height)));
+        var (width, height) = ViewportPixelSize();
+        RenderCurrentFrame(width, height);
     }
 
     public void Dispose()
@@ -438,6 +517,8 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
             _loadCancellation = null;
             _scene?.Dispose();
             _scene = null;
+            _gpuViewport?.Dispose();
+            _gpuViewport = null;
         }
     }
 

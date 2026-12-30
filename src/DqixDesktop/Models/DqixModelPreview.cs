@@ -984,6 +984,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     double turnedFallbackYaw = double.NaN;      // the yaw the camera had to turn to; Reset returns here
 
     bool legacyWpf, dsScreen = DefaultDsScreen;
+    int externalRenderWidth, externalRenderHeight;
 
     Forms.PictureBox surface;
 
@@ -1179,6 +1180,19 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         }
 
+    }
+
+    /// <summary>Uses an externally owned viewport's device-pixel dimensions for the next frame.</summary>
+    public void SetExternalRenderSize(int width, int height)
+    {
+        if (width < 0 || height < 0) throw new ArgumentOutOfRangeException("Viewport dimensions cannot be negative.");
+        if (width == 0 || height == 0) return;
+        width = Math.Min(8192, width);
+        height = Math.Min(8192, height);
+        if (externalRenderWidth == width && externalRenderHeight == height) return;
+        externalRenderWidth = width;
+        externalRenderHeight = height;
+        if (!legacyWpf && CurrentResult != null) RenderSoftwareFrame(CurrentResult);
     }
 
     // Display-only state forwarded to area windows opened from this browser. The browser's own
@@ -3881,6 +3895,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (legacyWpf) return host == null ? 1 : Math.Max(0.1, host.Width / (double)Math.Max(1, host.Height));
 
+        if (externalRenderWidth > 0 && externalRenderHeight > 0) return Math.Max(0.1, externalRenderWidth / (double)externalRenderHeight);
+
         if (dsScreen || surface == null || surface.ClientSize.Width <= 0 || surface.ClientSize.Height <= 0) return ScreenWidth / (double)ScreenHeight;
 
         return Math.Max(0.1, surface.ClientSize.Width / (double)Math.Max(1, surface.ClientSize.Height));
@@ -4110,7 +4126,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
         bool legacySurfaceRequested = surface.IsHandleCreated && surface.Visible;
         if (rendered == null && !legacySurfaceRequested) return;
         int width, height;
-        if (dsScreen)
+        if (externalRenderWidth > 0 && externalRenderHeight > 0)
+        {
+            width = externalRenderWidth; height = externalRenderHeight;
+        }
+        else if (dsScreen)
         {
             // Render at the DS native resolution, then upscale only for display.
             if (frame == null) frame = new DqixModelFrame(ScreenWidth, ScreenHeight, raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);

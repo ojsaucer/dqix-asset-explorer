@@ -52,6 +52,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private string _oneShotContextId = "";
     private bool _oneShotCompletionExpected;
     private long _playbackGeneration;
+    private TopLevel? _renderTopLevel;
 
     public string SelectedModelCode => _selectedEntity?.FindResourceByRole("model") is { } model
         ? Path.GetFileNameWithoutExtension(DqixSemanticEntity.FileNameOf(model.RelativePath))
@@ -75,7 +76,13 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch
         };
-        _viewport.SizeChanged += (_, _) => FitCameraToThumbnailRecipe(resetAngle: false);
+        _viewport.SizeChanged += (_, _) =>
+        {
+            FitCameraToThumbnailRecipe(resetAngle: false);
+            UpdateViewportRenderSize();
+        };
+        AttachedToVisualTree += OnAttachedToVisualTree;
+        DetachedFromVisualTree += OnDetachedFromVisualTree;
         _heading = NewText("Loading verified monster data...", 16, FontWeight.SemiBold);
         _rendererStatus = NewText("Renderer: unavailable", 10, FontWeight.Normal);
         _rendererStatus.Foreground = Brush("#8FA2B3");
@@ -181,6 +188,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _modelBrowser.IndexReadyChanged += OnIndexReady;
         _modelBrowser.UseSelectedTextureOnly(false);
         _modelBrowser.ShowAnimationsPanel = false;
+        UpdateViewportRenderSize();
         _playButton.Click += (_, _) => PlaySelectedClip();
         _pauseButton.Click += (_, _) =>
         {
@@ -237,6 +245,30 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
         if (_modelBrowser.IndexReady) OnIndexReady();
         else _modelBrowser.StartIndex();
+    }
+
+    private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        if (_renderTopLevel is not null) _renderTopLevel.ScalingChanged -= OnRenderScalingChanged;
+        _renderTopLevel = TopLevel.GetTopLevel(_viewport);
+        if (_renderTopLevel is not null) _renderTopLevel.ScalingChanged += OnRenderScalingChanged;
+        UpdateViewportRenderSize();
+    }
+
+    private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        if (_renderTopLevel is not null) _renderTopLevel.ScalingChanged -= OnRenderScalingChanged;
+        _renderTopLevel = null;
+    }
+
+    private void OnRenderScalingChanged(object? sender, EventArgs e) => UpdateViewportRenderSize();
+
+    private void UpdateViewportRenderSize()
+    {
+        var scaling = _renderTopLevel?.RenderScaling ?? 1.0;
+        var width = (int)Math.Ceiling(_viewport.Bounds.Width * scaling);
+        var height = (int)Math.Ceiling(_viewport.Bounds.Height * scaling);
+        if (width > 0 && height > 0) _modelBrowser.SetExternalRenderSize(width, height);
     }
 
     public void SelectMonsterEntity(string? entityId)
