@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using DqixAvalonia.Models;
 using DqixAvalonia.ViewModels;
@@ -719,19 +720,33 @@ public partial class MainWindow : Window
         flyout.ShowAt(target);
     }
 
-    private void ExportSelectedModelGlb()
+    private async void ExportSelectedModelGlb()
     {
         if (_modelBrowser is null || !_modelBrowser.CanExportGltf) return;
-        using var dialog = new System.Windows.Forms.FolderBrowserDialog
+        var storageProvider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (storageProvider is null)
         {
-            Description = "Choose where to write the selected model's textured GLB.",
-            UseDescriptionForTitle = true,
-            ShowNewFolderButton = true
-        };
-        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+            _monsterWorkflowHost?.ShowStatusMessage("Folder selection is not available on this window.");
+            return;
+        }
+
+        var folders = await storageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Choose where to write the selected model's textured GLB.",
+            AllowMultiple = false
+        });
+        if (folders.Count == 0) return;
+
+        var destination = folders[0].TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(destination))
+        {
+            _monsterWorkflowHost?.ShowStatusMessage("Choose a local folder to export the textured GLB.");
+            return;
+        }
+
         try
         {
-            var result = _modelBrowser.ExportGlb(dialog.SelectedPath);
+            var result = _modelBrowser.ExportGlb(destination);
             _monsterWorkflowHost?.ShowStatusMessage($"Exported textured GLB: {Path.GetFileName(result.GlbPath)} · {result.GlbBytes:N0} bytes · {result.TexturedMaterials:N0} textured materials");
         }
         catch (Exception error)
