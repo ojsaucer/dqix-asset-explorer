@@ -288,7 +288,16 @@ public static class DqixViewerStartup
             new DirectoryInfo(path).SetAccessControl(PrivateRules(user, system, false));
             return CurrentUserOnly(ReadPrivateAcl(path), user, system);
         }
-        catch (Exception) { return false; }
+        catch (Exception error)
+        {
+            string trace = Environment.GetEnvironmentVariable("DQIX_MODEL_CACHE_TRACE");
+            if (!String.IsNullOrEmpty(trace))
+            {
+                try { File.AppendAllText(trace, DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) + " step=private-workspace-folder.failed path=" + path + " type=" + error.GetType().FullName + " hresult=0x" + error.HResult.ToString("X8", CultureInfo.InvariantCulture) + " exception=" + error.ToString().Replace("\r", "\\r").Replace("\n", "\\n") + Environment.NewLine, Encoding.UTF8); }
+                catch (Exception) { }
+            }
+            return false;
+        }
     }
 
     /// <summary>True when a person chose to keep a cache folder the volume cannot make private.</summary>

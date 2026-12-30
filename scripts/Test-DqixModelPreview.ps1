@@ -13,7 +13,7 @@ same-container evidence only, not certified game-time assignment. Nonunit
 skinning remains an explicit production rejection.
 #>
 [CmdletBinding()]
-param([string]$CheckpointPath,[string]$TestRoot)
+param([string]$CheckpointPath,[string]$TestRoot,[switch]$TraceModelCacheStaging)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run with powershell.exe -STA.'}
@@ -22,6 +22,8 @@ if(!$CheckpointPath){$CheckpointPath=Join-Path (Split-Path -Parent $PSScriptRoot
 if(!$TestRoot){$TestRoot=Join-Path (Split-Path -Parent $PSScriptRoot) 'TEXTURE_LIBRARY_V2.work\static-model-20261013\validation'}
 $run=Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run_'+[guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($run)|Out-Null
+$previousStagingTrace=[Environment]::GetEnvironmentVariable('DQIX_MODEL_CACHE_TRACE','Process')
+if($TraceModelCacheStaging){[Environment]::SetEnvironmentVariable('DQIX_MODEL_CACHE_TRACE',(Join-Path $run 'model-cache-staging-trace.log'),'Process')}
 $checks=[Collections.Generic.List[object]]::new()
 $models=[Collections.Generic.List[object]]::new()
 $rejections=[Collections.Generic.List[object]]::new()
@@ -830,12 +832,23 @@ finally{
     if($viewer){$viewer.Dispose()}
     if($library -and $library.Catalog){$library.Catalog.Dispose()}
     if(Test-Path "$run\startup-cache"){Remove-Item -LiteralPath "$run\startup-cache" -Recurse -Force}
-    if($scratchRoot -and $checkpoint.DataWorkspace -and (Test-Path -LiteralPath $scratchRoot)){Remove-Item -LiteralPath $scratchRoot -Recurse -Force}
+    if($scratchRoot -and $checkpoint.DataWorkspace -and (Test-Path -LiteralPath $scratchRoot)){
+        if($TraceModelCacheStaging){
+            [DqixModelCacheTrace]::Log('test-delete-model-cache-root.begin',(Join-Path $scratchRoot 'model-cache'),'caller=Test-DqixModelPreview.finally')
+            [DqixModelCacheTrace]::Log('test-delete-viewer-data-subtree.begin',$scratchRoot,'caller=Test-DqixModelPreview.finally')
+        }
+        Remove-Item -LiteralPath $scratchRoot -Recurse -Force
+        if($TraceModelCacheStaging){
+            [DqixModelCacheTrace]::Log('test-delete-model-cache-root.ok',(Join-Path $scratchRoot 'model-cache'),'caller=Test-DqixModelPreview.finally')
+            [DqixModelCacheTrace]::Log('test-delete-viewer-data-subtree.ok',$scratchRoot,'caller=Test-DqixModelPreview.finally')
+        }
+    }
     $checks|Export-Csv "$run\assertions.csv" -NoTypeInformation -Encoding UTF8
     $models|ConvertTo-Json -Depth 6|Set-Content "$run\models.json" -Encoding UTF8
     $rejections|ConvertTo-Json -Depth 6|Set-Content "$run\rejections.json" -Encoding UTF8
     [ordered]@{Passed=(!$failure);Failure=$failure;Assertions=$checks.Count;Models=$models.ToArray();ContextCount=$(if($index){$index.Contexts.Count}else{0});AdmittedOccurrenceRows=$(if($index){$index.AdmittedOccurrenceRows}else{0});MetadataGroupsResolved=$(if($index){$index.MetadataRowsResolved}else{0});InventoryRows=$(if($index){$index.InventoryRows}else{0});Limitations='First animation clip is selected by default when the model has one; rest pose is used only when no clip exists. Same-container skeletal clips are sampled at source rate with smooth SRT interpolation by default (stepped mode optional) and approximate timing, and are not certified game-time assignment. Nonunit skinning unavailable. No DS fidelity, equipped-player assembly, native export or replacement claim.';PerformanceGate='Not run; parent-owned gate remains pending.';Artifacts=$run}|ConvertTo-Json -Depth 8|Set-Content "$run\report.json" -Encoding UTF8
 }
+[Environment]::SetEnvironmentVariable('DQIX_MODEL_CACHE_TRACE',$previousStagingTrace,'Process')
 Write-Host "Model validation artifacts: $run"
 if($failure){throw "Production model validation failed: $failure"}
 Write-Host "$($checks.Count) production model assertions passed."
