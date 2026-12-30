@@ -313,7 +313,8 @@
                            "tests/Test-DqixSlimeProfile.ps1",
                            "tests/Test-DqixMonsterRecords.ps1",
                            "Test-DqixModelAnimationMultiplier.ps1",
-                           "Test-DqixRoutedGpuParity.ps1"
+                           "Test-DqixRoutedGpuParity.ps1",
+                           "tests/agent4/Test-DqixUiPerformanceSchema.ps1"
                        ],
     "AllowRemovedOrRenamed":  {
 
