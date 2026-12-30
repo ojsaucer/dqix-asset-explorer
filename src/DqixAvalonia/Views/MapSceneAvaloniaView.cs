@@ -241,6 +241,7 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
                     _viewport.PresentFrame(frame.Width, frame.Height, frame.Pixels, "software",
                         "assembled verified map scene · Y-up · " + area);
                     SetStatus(area + " · " + parts.ToString("N0") + " parts · " + triangles.ToString("N0") + " triangles · drag to orbit, wheel to zoom");
+                    FlowDiagnostic("map-frame-presented", $"area={area}; frame={frame.Width}x{frame.Height}; parts={parts}; triangles={triangles}; cameraRadius={camera.Radius:0.###}; cameraDistance={camera.Distance:0.###}");
                 });
             }
             catch (Exception error)
