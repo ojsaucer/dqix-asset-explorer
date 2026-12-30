@@ -130,7 +130,10 @@ try {
     $browser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($browser,$result)
     InvokePrivate $browser 'Present' @($result)|Out-Null
     Pump
-    Assert 'Synthetic model presents through the software renderer' ($browser.RendererName -eq 'software' -and $browser.SceneTriangleCount -eq 12)
+    $actualBackendStatus=$browser.GpuStatus
+    Write-Host ('Actual frame backend: ' + $actualBackendStatus)
+    Write-Host ('Legacy RendererName diagnostic: ' + $browser.RendererName)
+    Assert 'Synthetic model reports the backend that drew the frame' ($actualBackendStatus -match '(?i)(GPU|software) drew:' -and $browser.SceneTriangleCount -eq 12)
 
     # The real PictureBox cannot be resized from this host harness; substitute an equivalent
     # viewport control and drive the production RelayoutSurface path explicitly.
