@@ -51,9 +51,10 @@ Assert ($tracked.Code -eq 0) 'git ls-files lists the tracked files'
 $trackedOutput=@($tracked.Lines | Where-Object { $_ -match '(^|/)(TEST_[A-Z0-9_]+|COVERAGE_TEST_[^/]*|SYMBOL_BUILD_WORK|VIEWER_USER_DATA|exports)(/|$)|\.work/' })
 Assert ($trackedOutput.Count -eq 0) ('no tracked file sits in a generated output folder: ' + ($trackedOutput | Select-Object -First 3 | Out-String).Trim())
 
-# 3. Static check of the ROM-free gate suites.
-$readiness=Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'Test-DqixPublicReadiness.ps1')
-$gateSuites=@([regex]::Matches($readiness,"@\{File='([^']+\.ps1)';Args=") | ForEach-Object { $_.Groups[1].Value })
+# 3. Static check of the ROM-free gate suites through the registry-derived gate plan.
+. (Join-Path $repoRoot 'ci\Get-DqixGateSuites.ps1')
+$gatePlan=Get-DqixGateSuitePlan -RepoRoot $repoRoot
+$gateSuites=@($gatePlan.Suites | ForEach-Object { [string]$_.File })
 Assert ($gateSuites.Count -ge 100) ('gate suite list parsed (' + $gateSuites.Count + ' suites)')
 $trackedSet=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
 foreach($line in $tracked.Lines){ [void]$trackedSet.Add(($line -replace '\\','/')) }
