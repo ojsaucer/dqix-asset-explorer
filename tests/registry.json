@@ -2074,6 +2074,22 @@
                       "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
                   },
                   {
+                      "Name":  "Test-DqixNativeModelCore.ps1",
+                      "Area":  "model",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Uses a temporary checkpoint without optional resource packages; verifies native Slime geometry, materials, textures, and clips with Apicula absent. OutputDirectory is on a caller-selected local drive."
+                  },
+                  {
                       "Name":  "Test-DqixNativeThumbnailGenerator.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",
