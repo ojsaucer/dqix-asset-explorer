@@ -60,6 +60,14 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private string _pendingFramePageId = "monsters";
     private string _pendingFrameContextId = "";
     private bool _pendingFrameCold;
+    private string _animationCacheNotice = "";
+    private string _autoplayNotice = "";
+    private string _modelBaseNote = "";
+    private Stopwatch? _pendingClipSwitchClock;
+    private string _pendingClipSwitchName = "";
+    private string _pendingClipSwitchContextId = "";
+    private bool _pendingClipSwitchCold;
+    private readonly HashSet<string> _pickedClips = new(StringComparer.Ordinal);
 
     public string SelectedModelCode => _selectedEntity?.FindResourceByRole("model") is { } model
         ? Path.GetFileNameWithoutExtension(DqixSemanticEntity.FileNameOf(model.RelativePath))
@@ -210,17 +218,31 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         };
         _rendererStatus.TextTrimming = TextTrimming.CharacterEllipsis;
         _rendererStatus.MaxWidth = 340;
-        _loopToggle.IsChecked = _modelBrowser.Loop;
+        // This toggle is the user's loop preference. Stand loops by policy even while
+        // the preference is off, so it must not make every picked action loop by default.
+        _loopToggle.IsChecked = false;
         _loopToggle.IsCheckedChanged += (_, _) =>
         {
+            if (_updatingControls) return;
             var active = CurrentClipChoice;
             var isStand = active is not null && StringComparer.Ordinal.Equals(active.Name, _standClip?.Name);
-            if (isStand && _loopToggle.IsChecked != true)
+            var wasLooping = _modelBrowser.Loop;
+            var nowLooping = _loopToggle.IsChecked == true;
+            if (isStand)
             {
-                _loopToggle.IsChecked = true;
+                _modelBrowser.Loop = true;
                 return;
             }
-            _modelBrowser.Loop = _loopToggle.IsChecked == true;
+            _modelBrowser.Loop = nowLooping;
+            if (nowLooping)
+            {
+                _oneShotCompletionExpected = false;
+                _oneShotClipName = null;
+            }
+            else if (wasLooping && active is not null && !isStand)
+            {
+                BeginOneShot(active, restart: false);
+            }
         };
         _lightingToggle.IsChecked = _modelBrowser.Lighting;
         _lightingToggle.IsCheckedChanged += (_, _) => _modelBrowser.Lighting = _lightingToggle.IsChecked == true;
@@ -240,12 +262,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         {
             if (!_updatingControls && _animationList.SelectedItem is ClipChoice clip)
             {
-                _oneShotCompletionExpected = false;
-                _modelBrowser.SelectClip(clip.Name);
-                _modelBrowser.Loop = IsStand(clip.Name);
-                _activeClipName = clip.Name;
-                HighlightActiveClip();
-                UpdateFrameControls();
+                PlayClipOnce(clip, restart: true);
             }
         };
         _pageGrid.Children[1].IsVisible = false;
@@ -462,7 +479,13 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private void OnModelLoaded() => Dispatch(() =>
     {
         var cacheOk = _modelBrowser.PreloadCurrentModelAnimations(out var preparedClipCount, out var cachedBytes, out var cacheReason);
-        FlowDiagnostic("monster-animation-cache", $"ok={cacheOk}; clips={preparedClipCount}; bytes={cachedBytes}; reason={cacheReason}");
+        var totalClipCount = _modelBrowser.Clips.Count;
+        var cacheComplete = cacheOk && preparedClipCount == totalClipCount;
+        FlowDiagnostic("monster-animation-cache", $"ok={cacheOk}; preparedClipCount={preparedClipCount}; totalClipCount={totalClipCount}; cachedBytes={cachedBytes}; reason={cacheReason}");
+        _animationCacheNotice = cacheComplete
+            ? ""
+            : $"Animation preload incomplete: {preparedClipCount}/{totalClipCount} clips prepared, {cachedBytes:N0} bytes cached · {cacheReason}";
+        _autoplayNotice = "";
         RefreshModelState();
         AlignCameraToThumbnailRecipe();
         var result = _modelBrowser.CurrentResult;
@@ -531,9 +554,10 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             var current = _modelBrowser.CurrentContext;
             var modelMesh = _modelBrowser.CurrentResult?.Mesh;
             _heading.Text = "Model " + _pendingModelCode;
-            _selectionNote.Text = modelMesh is null
+            _modelBaseNote = modelMesh is null
                 ? "Model " + _pendingModelCode + " · no renderable geometry: " + (current?.LastDisposition ?? _modelBrowser.LastError ?? "renderer has no geometry result")
                 : modelMesh.Parts.Count.ToString("N0", CultureInfo.InvariantCulture) + " parts · " + RenderedTextureCount.ToString("N0", CultureInfo.InvariantCulture) + " textures";
+            UpdateModelNotice();
             RefreshClips();
             return;
         }
@@ -543,10 +567,19 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         var model = resource is null ? "unknown" : Path.GetFileNameWithoutExtension(DqixSemanticEntity.FileNameOf(resource.RelativePath));
         var level = entity?.Level is { } monsterLevel ? " · Lv " + monsterLevel.ToString(CultureInfo.InvariantCulture) : "";
         _heading.Text = "Model " + model + level;
-        _selectionNote.Text = mesh is null
+        _modelBaseNote = mesh is null
             ? "No renderable geometry: " + (_modelBrowser.CurrentContext?.LastDisposition ?? _modelBrowser.LastError ?? "renderer has no geometry result")
             : mesh.Parts.Count.ToString("N0", CultureInfo.InvariantCulture) + " parts · " + RenderedTextureCount.ToString("N0", CultureInfo.InvariantCulture) + " textures";
+        UpdateModelNotice();
         RefreshClips();
+    }
+
+    private void UpdateModelNotice()
+    {
+        var baseText = _modelBaseNote;
+        if (!string.IsNullOrWhiteSpace(_animationCacheNotice)) baseText += " · " + _animationCacheNotice;
+        if (!string.IsNullOrWhiteSpace(_autoplayNotice)) baseText += " · " + _autoplayNotice;
+        _selectionNote.Text = baseText;
     }
 
     private void RefreshClips()
@@ -567,10 +600,13 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             .Select(pair => pair.choice)
             .ToArray();
         _standClip = ChooseStandClip(choices);
+        var appear = ChooseAppearClip(choices);
         FlowDiagnostic("stand-clip-choice", _standClip is null
             ? $"context={_selectedContextId}; choice=rest pose; reason=no stand/idle-named clip"
             : $"context={_selectedContextId}; choice={_standClip.Name}; reason={StandChoiceReason(_standClip.Name)}; frames={_standClip.Frames}");
-        var active = choices.FirstOrDefault(choice => StringComparer.Ordinal.Equals(choice.Name, oldName)) ?? _standClip;
+        var startMonsterAutoplay = !sameContext || oldName is null;
+        if (!sameContext) _pickedClips.Clear();
+        var active = choices.FirstOrDefault(choice => StringComparer.Ordinal.Equals(choice.Name, oldName)) ?? _standClip ?? appear;
         _updatingControls = true;
         try
         {
@@ -588,24 +624,19 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         finally { _updatingControls = false; }
         if (active is not null)
         {
-            _modelBrowser.SelectClip(active.Name);
+            if (!StringComparer.Ordinal.Equals(_activeClipName, active.Name))
+                _modelBrowser.SelectClip(active.Name);
             _activeClipName = active.Name;
-            if (!sameContext || oldName is null)
-            {
-                if (_standClip is not null) PlayStand(restart: true);
-                else
-                {
-                    _modelBrowser.ClearClip();
-                    _activeClipName = null;
-                }
-            }
+            if (startMonsterAutoplay) StartMonsterAutoplay(appear);
         }
         else
         {
             _modelBrowser.ClearClip();
             _modelBrowser.Loop = false;
             _activeClipName = null;
+            if (startMonsterAutoplay) StartMonsterAutoplay(appear);
         }
+        UpdateModelNotice();
         HighlightActiveClip();
         UpdateFrameControls();
     }
@@ -640,7 +671,35 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             PlayStand();
             return;
         }
-        BeginOneShot(clip, restart: false);
+        if (_loopToggle.IsChecked == true) BeginLoop(clip, restart: false);
+        else BeginOneShot(clip, restart: false);
+    }
+
+    // Monster Autoplay: Appear plays once, then Stand (or idle) loops. Picked actions play
+    // once and return to that loop unless the user has enabled Loop.
+    private void StartMonsterAutoplay(ClipChoice? appear)
+    {
+        if (appear is not null)
+        {
+            _autoplayNotice = _standClip is null
+                ? "Monster Autoplay: Appear once, then native rest pose (no Stand or idle clip)."
+                : $"Monster Autoplay: {appear.DisplayName} once, then {_standClip.DisplayName} loop.";
+            BeginOneShot(appear, restart: true);
+        }
+        else if (_standClip is not null)
+        {
+            _autoplayNotice = "Monster Autoplay: no Appear clip; " + _standClip.DisplayName + " loop.";
+            PlayStand(restart: true);
+        }
+        else
+        {
+            _autoplayNotice = "Monster Autoplay: no Appear, Stand, or idle clip; native rest pose selected.";
+            _modelBrowser.ClearClip();
+            _modelBrowser.Loop = false;
+            _activeClipName = null;
+            FlowDiagnostic("monster-autoplay-choice", $"context={_selectedContextId}; choice=native rest pose; reason=no appear, stand, or idle clip");
+        }
+        UpdateModelNotice();
     }
 
     private void PlayStand(bool restart = false)
@@ -652,8 +711,9 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         if (restart && StringComparer.Ordinal.Equals(_activeClipName, _standClip.Name))
             _modelBrowser.StopAnimation();
         _modelBrowser.Loop = true;
-        _modelBrowser.PlayAnimation(_standClip.Name);
         _activeClipName = _standClip.Name;
+        BeginClipSwitchTiming(_standClip);
+        _modelBrowser.PlayAnimation(_standClip.Name);
         SelectClipInViews(_standClip);
         HighlightActiveClip();
     }
@@ -661,7 +721,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private void PlayClipOnce(ClipChoice clip, bool restart)
     {
         if (IsStand(clip.Name)) { PlayStand(restart: true); return; }
-        BeginOneShot(clip, restart);
+        if (_loopToggle.IsChecked == true) BeginLoop(clip, restart);
+        else BeginOneShot(clip, restart);
     }
 
     private void BeginOneShot(ClipChoice clip, bool restart)
@@ -673,10 +734,34 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         if (restart && StringComparer.Ordinal.Equals(_activeClipName, clip.Name))
             _modelBrowser.StopAnimation();
         _modelBrowser.Loop = false;
-        _modelBrowser.PlayAnimation(clip.Name);
         _activeClipName = clip.Name;
+        BeginClipSwitchTiming(clip);
+        _modelBrowser.PlayAnimation(clip.Name);
         SelectClipInViews(clip);
         HighlightActiveClip();
+    }
+
+    private void BeginLoop(ClipChoice clip, bool restart)
+    {
+        _playbackGeneration++;
+        _oneShotClipName = null;
+        _oneShotCompletionExpected = false;
+        if (restart && StringComparer.Ordinal.Equals(_activeClipName, clip.Name))
+            _modelBrowser.StopAnimation();
+        _modelBrowser.Loop = true;
+        _activeClipName = clip.Name;
+        BeginClipSwitchTiming(clip);
+        _modelBrowser.PlayAnimation(clip.Name);
+        SelectClipInViews(clip);
+        HighlightActiveClip();
+    }
+
+    private void BeginClipSwitchTiming(ClipChoice clip)
+    {
+        _pendingClipSwitchName = clip.Name;
+        _pendingClipSwitchContextId = _selectedContextId;
+        _pendingClipSwitchCold = _pickedClips.Add(_selectedContextId + "\0" + clip.Name);
+        _pendingClipSwitchClock = Stopwatch.StartNew();
     }
 
     private void SelectClipInViews(ClipChoice clip)
@@ -743,8 +828,23 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         var firstFrameCold = _pendingFrameCold;
         var firstFrameContextId = _pendingFrameContextId;
         _pendingFrameClock = null;
-        FlowDiagnostic("monster-frame-result", $"width={frame.Width}; height={frame.Height}; backend={backend}; reason={reason}; context={_modelBrowser.CurrentContext?.Id}; native={_modelBrowser.CurrentContext?.NativePath}");
+        var clipSwitchClock = StringComparer.Ordinal.Equals(_pendingClipSwitchContextId, _selectedContextId)
+            && StringComparer.Ordinal.Equals(_pendingClipSwitchName, _activeClipName) ? _pendingClipSwitchClock : null;
+        var clipSwitchName = _pendingClipSwitchName;
+        var clipSwitchContextId = _pendingClipSwitchContextId;
+        var clipSwitchCold = _pendingClipSwitchCold;
+        _pendingClipSwitchClock = null;
+        FlowDiagnostic("monster-frame-result", $"width={frame.Width}; height={frame.Height}; visible={frame.HasVisibleGeometry}; clip={_activeClipName}; backend={backend}; reason={reason}; context={_modelBrowser.CurrentContext?.Id}; native={_modelBrowser.CurrentContext?.NativePath}");
         FlowDiagnostic("monster-frame-presenter", $"hostVisible={IsVisible}; hostBounds={Bounds}; viewportVisible={_viewport.IsVisible}; viewportBounds={_viewport.Bounds}; viewportParent={_viewport.Parent?.GetType().Name}");
+        if (clipSwitchClock is not null)
+        {
+            var elapsed = clipSwitchClock.Elapsed.TotalMilliseconds;
+            var temperature = clipSwitchCold ? "cold-first-pick" : "warm-repeat-pick";
+            FlowDiagnostic("monster-clip-switch", $"context={clipSwitchContextId}; clip={clipSwitchName}; temperature={temperature}; ms={elapsed:0.###}; visible={frame.HasVisibleGeometry}; cacheExpected=true; reason={reason}");
+            UiPerformance.Record("Monsters", "monsters", "viewport", "model", ".nsbmd", "clip switch first frame",
+                elapsed, clipSwitchCold, 1, frame.HasVisibleGeometry ? "visible" : "blank",
+                $"context={clipSwitchContextId}; clip={clipSwitchName}; cacheExpected=true; reason={reason}");
+        }
         var pixels = frame.Pixels.ToArray();
         Dispatch(() =>
         {
@@ -764,6 +864,12 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private void QueueOneShotCompletionCheck()
     {
         if (!_oneShotCompletionExpected || _oneShotClipName is null) return;
+        if (_modelBrowser.Loop)
+        {
+            _oneShotCompletionExpected = false;
+            _oneShotClipName = null;
+            return;
+        }
         var generation = _playbackGeneration;
         Dispatcher.UIThread.Post(() =>
         {
@@ -989,6 +1095,13 @@ public sealed class MonsterWorkflowNativeHost : UserControl
                 || NormalizeClipName(choice.Name).StartsWith("idle ", StringComparison.Ordinal));
     }
 
+    private static ClipChoice? ChooseAppearClip(IReadOnlyList<ClipChoice> choices)
+    {
+        return choices.FirstOrDefault(choice => StringComparer.OrdinalIgnoreCase.Equals(NormalizeClipName(choice.Name), "appear"))
+            ?? choices.FirstOrDefault(choice => NormalizeClipName(choice.Name).StartsWith("appear_", StringComparison.Ordinal)
+                || NormalizeClipName(choice.Name).StartsWith("appear ", StringComparison.Ordinal));
+    }
+
     private static string StandChoiceReason(string name)
     {
         var normalized = NormalizeClipName(name);
@@ -1019,6 +1132,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         var name = NormalizeClipName(value);
         if (name == "stand" || name.StartsWith("stand_", StringComparison.Ordinal) || name.StartsWith("stand ", StringComparison.Ordinal)
             || name == "idle" || name.StartsWith("idle_", StringComparison.Ordinal) || name.StartsWith("idle ", StringComparison.Ordinal)) return "Stand";
+        if (name == "appear" || name.StartsWith("appear_", StringComparison.Ordinal) || name.StartsWith("appear ", StringComparison.Ordinal)) return "Appear";
+        if (name == "run" || name.StartsWith("run_", StringComparison.Ordinal) || name.StartsWith("run ", StringComparison.Ordinal)) return "Run";
         if (name.Contains("walk")) return "Walk";
         if (name.Contains("attack") || name.Contains("atk")) return "Attack";
         if (name.Contains("cast") || name.Contains("spell") || name.Contains("magic")) return "Cast";
@@ -1035,6 +1150,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         var tokens = kind switch
         {
             "Stand" => new[] { "stand", "idle" },
+            "Appear" => new[] { "appear" },
+            "Run" => new[] { "run" },
             "Walk" => new[] { "walk" },
             "Attack" => new[] { "attack", "atk" },
             "Cast" => new[] { "cast", "spell", "magic" },
@@ -1055,12 +1172,14 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private static int ClipOrder(string name) => ActionKind(name) switch
     {
         "Stand" => 0,
-        "Walk" => 1,
-        "Attack" => 2,
-        "Cast" => 3,
-        "Damage" => 4,
-        "Defeat" => 5,
-        _ => 6
+        "Attack" => 1,
+        "Appear" => 2,
+        "Run" => 3,
+        "Walk" => 4,
+        "Cast" => 5,
+        "Damage" => 6,
+        "Defeat" => 7,
+        _ => 8
     };
 
     private static int ClipVariantOrder(string displayName)
