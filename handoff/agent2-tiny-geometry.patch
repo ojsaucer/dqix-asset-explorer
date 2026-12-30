@@ -1,0 +1,18 @@
+diff --git a/src/DqixDesktop/Models/DqixModelRaster.cs b/src/DqixDesktop/Models/DqixModelRaster.cs
+index 61f3cf4..5c4eeab 100644
+--- a/src/DqixDesktop/Models/DqixModelRaster.cs
++++ b/src/DqixDesktop/Models/DqixModelRaster.cs
+@@ -174 +174 @@ public static class DqixModelCameraBounds
+-    const double MinRadius = 1e-6;
++    const double MinRadius = 0.0;
+@@ -221,0 +222,7 @@ public static class DqixModelCameraBounds
++    static void FitMeshVertices(DqixModelMesh mesh, out Point3D center, out double radius)
++    {
++        var points = new List<Point3D>();
++        if (mesh != null && mesh.Parts != null) foreach (DqixModelPart part in mesh.Parts)
++            if (part != null && part.Positions != null) foreach (Point3D p in part.Positions) points.Add(p);
++        FitPoints(points, out center, out radius);
++    }
+@@ -247 +254 @@ public static class DqixModelCameraBounds
+-        FitPoints(points, out center, out radius);
++        FitMeshVertices(mesh, out center, out radius);

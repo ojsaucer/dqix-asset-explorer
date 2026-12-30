@@ -32,7 +32,7 @@ foreach($entry in $entries){
     Assert ($names.Add([string]$entry.Name)) "Duplicate registry entry: $($entry.Name)"
     # Flat names resolve in scripts\ or at the repository root; suites in tests\<folder>\ carry the
     # folder in the name so the path in the registry is the path that is checked.
-    Assert ((($entry.Name -replace '\\','/') -match '^(tests/[A-Za-z0-9_.-]+/)?Test-Dqix[A-Za-z0-9]+\.ps1$')) "Registry entry is not a test script name: $($entry.Name)"
+    Assert ((($entry.Name -replace '\\','/') -match '^(tests/(?:[A-Za-z0-9_.-]+/)?)?Test-Dqix[A-Za-z0-9]+\.ps1$')) "Registry entry is not a test script name: $($entry.Name)"
     $entryPath=Resolve-TestPath $entry.Name
     Assert (Test-Path -LiteralPath $entryPath -PathType Leaf) "Registered test does not exist: $($entry.Name)"
     Assert ($allowedClassification -ccontains $entry.Classification) "Unknown classification for $($entry.Name): $($entry.Classification)"

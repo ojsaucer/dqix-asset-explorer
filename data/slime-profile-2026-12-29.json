@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "profileId": "monster:0001",
+  "displayName": "slime",
+  "claims": {
+    "identity": [
+      { "field": "internalMonsterId", "value": 1, "state": "Verified", "source": "UNPACKED/data/data/prm/mon_data.gp2!mon_data_en.nat +0x08; mon_btldata.nat low15(+0x00); mon_moddata.nat +0x00", "join": "table row 0 in all three tables; record offset 0x4" },
+      { "field": "bestiaryNumber", "value": 1, "state": "Verified", "source": "UNPACKED/data/data/prm/mon_data.gp2!mon_data_en.nat +0x10", "join": "mon_data row 0; record offset 0x4" },
+      { "field": "localizedNames", "value": { "en": "slime", "de": "Schleim", "es": "limo", "fr": "gluant", "it": "Slime" }, "state": "Verified", "source": "mon_data.gp2 and mon_list.gp2 language members", "join": "record row 0 / offset 0x4, internal id 1, code z000a" },
+      { "field": "modelCode", "value": "z000a", "state": "Verified", "source": "UNPACKED/data/data/prm/mon_data.gp2!mon_data_en.nat +0x04 string-pool offset", "join": "mon_data row 0, internal id 1" },
+      { "field": "battleRecord", "value": { "table": "mon_btldata.nat", "row": 0, "offset": "0x4", "recordBytes": 132 }, "state": "Verified", "source": "mon_btldata.nat", "join": "low 15 bits of +0x00 = internal id 1 = mon_data +0x08 = mon_moddata +0x00" },
+      { "field": "modRecord", "value": { "table": "mon_moddata.nat", "row": 0, "offset": "0x4", "recordBytes": 64 }, "state": "Verified", "source": "mon_moddata.nat", "join": "+0x00 = internal id 1" }
+    ],
+    "gameplay": [
+      { "field": "maxHp", "value": 8, "type": "u16", "unit": "HP", "state": "Verified", "source": "mon_btldata.nat +0x5C; copied at mon_moddata.nat +0x02" },
+      { "field": "maxMp", "value": 2, "type": "u16", "unit": "MP", "state": "Verified", "source": "mon_btldata.nat +0x5E; copied at mon_moddata.nat +0x04" },
+      { "field": "attack", "value": 10, "type": "u16", "unit": "attack-points", "state": "Verified", "source": "mon_btldata.nat +0x60; copied at mon_moddata.nat +0x08" },
+      { "field": "defence", "value": 7, "type": "u16", "unit": "defence-points", "state": "Verified", "source": "mon_btldata.nat +0x62; copied at mon_moddata.nat +0x0A" },
+      { "field": "agility", "value": 7, "type": "u16", "unit": "agility-points", "state": "Verified", "source": "mon_btldata.nat +0x64; copied at mon_moddata.nat +0x06" },
+      { "field": "experience", "value": 2, "type": "u32", "unit": "experience-points", "state": "Verified", "source": "mon_btldata.nat +0x08; copied at mon_moddata.nat +0x28" },
+      { "field": "gold", "value": 4, "type": "u16", "unit": "gold", "state": "Verified", "source": "mon_btldata.nat +0x0C; copied at mon_moddata.nat +0x2C" },
+      { "field": "elementResistances", "value": [125, 125, 125, 125, 125, 125, 125], "type": "u8[7]", "unit": "hundredths; display as percent", "state": "Corroborated", "source": "mon_moddata.nat +0x10..+0x16; exact copy from mon_btldata.nat +0x6C..+0x72 and Companion elements" },
+      { "field": "plainAttackResistance", "value": 100, "type": "u8", "unit": "hundredths; display as percent", "state": "Corroborated", "source": "mon_moddata.nat +0x17 / mon_btldata.nat +0x73; DQIX wiki element slot 8 is plain Attack" },
+      { "field": "ailmentResistances", "value": [100, 100, 100, 100, 100, 0, 100, 100, 100, 100, 100, 100, 100, 100], "type": "u8[14]", "unit": "hundredths; display as percent", "state": "Corroborated", "source": "mon_moddata.nat +0x18..+0x25; exact copy from mon_btldata.nat +0x74..+0x81 and Companion ailments" },
+      { "field": "commonDrop", "value": { "itemId": 22000, "chanceStep": 1, "chanceText": "1/8" }, "state": "Verified", "source": "mon_btldata.nat +0x04 item / +0x02 step; mon_moddata.nat +0x30 step" },
+      { "field": "rareDrop", "value": { "itemId": 22087, "chanceStep": 2, "chanceText": "1/16" }, "state": "Verified", "source": "mon_btldata.nat +0x06 item / +0x03 step; mon_moddata.nat +0x31 step" },
+      { "field": "extraActions", "value": 0, "type": "u3", "unit": "additional actions per turn", "state": "Corroborated", "source": "mon_btldata.nat +0x10 bits 8..10; mon_moddata.nat +0x0C bits 9..11" },
+      { "field": "actionNumbers", "value": [1, 225, 1, 1, 225, 1], "type": "u16[6]", "unit": "numeric action ids", "state": "Corroborated", "source": "mon_btldata.nat +0x18..+0x23; exact copy at mon_moddata.nat +0x32..+0x3D", "note": "Numeric IDs only; action-name/slot semantics are not asserted." }
+    ],
+    "modelAndAnimations": {
+      "battleModel": { "code": "z000a", "package": "enemy.gp2!z000a.mon", "resourceId": "fat:6451!165", "modelMember": "z000a.cchr!z000a.nsbmd", "modelResourceId": "fat:6451!165!1!5", "state": "Verified", "source": "USA pack_lv5/enemy.gp2 exact package and BMD0 model member" },
+      "fieldModel": { "code": "z000a_f", "package": "enemy.gp2!z000a_f.mon", "modelMember": "z000a_f.cchr!z000a_f.nsbmd", "state": "Corroborated", "source": "USA resource exists; _f field-motion role described by EU-derived DQIX wiki Encounters; USA encounter script contains Slime rows" },
+      "animations": [
+        { "member": "cchr/appear.nsbca", "resourceId": "fat:6451!165!1!0", "membershipState": "Verified", "modelLinkState": "Verified" },
+        { "member": "cchr/attack0a.nsbca", "resourceId": "fat:6451!165!1!1", "membershipState": "Verified", "modelLinkState": "Verified" },
+        { "member": "cchr/run.nsbca", "resourceId": "fat:6451!165!1!2", "membershipState": "Verified", "modelLinkState": "Verified" },
+        { "member": "cchr/stand.nsbca", "resourceId": "fat:6451!165!1!3", "membershipState": "Verified", "modelLinkState": "Verified" },
+        { "member": "cchr/z000a.bcfg", "resourceId": "fat:6451!165!1!4", "membershipState": "Verified", "modelLinkState": "Inferred", "kind": "BCFG" },
+        { "member": "cmot/attack1a.nsbca", "resourceId": "fat:6451!165!2!0", "membershipState": "Verified", "modelLinkState": "Verified" },
+        { "member": "cmot/call.nsbca", "resourceId": "fat:6451!165!2!1", "membershipState": "Verified", "modelLinkState": "Verified" },
+        { "member": "cmot/damage.nsbca", "resourceId": "fat:6451!165!2!2", "membershipState": "Verified", "modelLinkState": "Verified" },
+        { "member": "cmot/death.nsbca", "resourceId": "fat:6451!165!2!3", "membershipState": "Verified", "modelLinkState": "Verified" },
+        { "member": "cmot/escape.nsbca", "resourceId": "fat:6451!165!2!4", "membershipState": "Verified", "modelLinkState": "Verified" },
+        { "member": "cmot/sake.nsbca", "resourceId": "fat:6451!165!2!5", "membershipState": "Verified", "modelLinkState": "Inferred" },
+        { "member": "cmot/z000a.bcfg", "resourceId": "fat:6451!165!2!6", "membershipState": "Verified", "modelLinkState": "Inferred", "kind": "BCFG" }
+      ],
+      "state": "Verified for 9 exact clip-name links; Inferred for sake.nsbca and the two BCFG members",
+      "source": "USA mons_info2.nat row 0 names stand, run, attack0a, appear, damage, death, attack1a, escape, call; Overlay 14 loads the CCHR/CMOT archives and calls MaybeSetRegularAnimation(info->animations_[0], 0)"
+    },
+    "monsterInfo": { "table": "mons_info2.nat", "row": 0, "offset": "0x8", "internalMonsterId": 1, "animations": ["stand", "run", "attack0a", "appear", "damage", "death", "attack1a", "escape", "call"], "state": "Verified", "source": "USA mons_info2 node joined by internal id at +0x04; count at +0x0C; string-reference index at +0x2C" },
+    "maps": {
+      "state": "Verified bytes; Corroborated opcode interpretation",
+      "areaCodes": ["F01", "F43"],
+      "areaCount": 2,
+      "encounterRows": [
+        { "mapId": 20001, "zone": 12, "monsterId": 1, "encfldInstruction": 5, "encfldOffset": "0x4C" },
+        { "mapId": 20001, "zone": 14, "monsterId": 1, "encfldInstruction": 11, "encfldOffset": "0x8C" },
+        { "mapId": 20043, "zone": 280, "monsterId": 1, "encfldInstruction": 1731, "encfldOffset": "0x5504" }
+      ],
+      "areaJoins": [
+        { "mapId": 20001, "areaCode": "F01", "maplistInstruction": 14, "maplistOffset": "0x360" },
+        { "mapId": 20043, "areaCode": "F43", "maplistInstruction": 15, "maplistOffset": "0x3C4" }
+      ],
+      "interpretationNote": "The USA bytes establish these rows and values. Opcode meanings are corroborated by the EU-derived DQIX wiki and the in-repo map script reader; no additional companion area keys are promoted to verified USA appearances."
+    },
+    "relationships": {
+      "drops": [
+        { "itemId": 22000, "entityId": "item:22000", "englishName": "medicinal herb", "nameState": "Verified", "nameSource": "itemname.gp2!itemname_en.nat record 944, offset 0x3B04" },
+        { "itemId": 22087, "entityId": "item:22087", "englishName": "slimedrop", "nameState": "Verified", "nameSource": "itemname.gp2!itemname_en.nat record 1014, offset 0x3F64" }
+      ],
+      "variants": ["monster:0266", "monster:0267", "monster:0290", "monster:0291"],
+      "variantState": "Verified same-bestiary semantic relationships; gameplay role is not inferred from grouping alone",
+      "semanticEntityId": "monster:0001",
+      "semanticIndexGenerator": "DqixSemanticIndexGenerator/1.4"
+    }
+  },
+  "unknowns": [
+    { "field": "runtime animation clip assignment", "state": "Unknown", "evidenceNeeded": "Trace the runtime selector from battle/field state to each clip in the game code." },
+    { "field": "complete USA map-appearance universe beyond parsed encounter rows", "state": "Unknown", "evidenceNeeded": "Trace all placement and script spawn paths that can instantiate internal monster id 1." }
+  ]
+}

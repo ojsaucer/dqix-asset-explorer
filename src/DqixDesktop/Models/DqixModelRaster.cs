@@ -171,6 +171,7 @@ public sealed class DqixModelCamera
 public static class DqixModelCameraBounds
 {
     public const double OutlierMads = 64.0;
+    const double MinRadius = 0.0;
     static double Axis(Point3D p, int axis) { return axis == 0 ? p.X : axis == 1 ? p.Y : p.Z; }
     public static List<Point3D> WithoutOutliers(List<Point3D> points)
     {
@@ -218,6 +219,13 @@ public static class DqixModelCameraBounds
         radius = Math.Sqrt(dx * dx + dy * dy + dz * dz) * 0.5;
         if (Double.IsNaN(radius) || Double.IsInfinity(radius)) radius = 0;
     }
+    static void FitMeshVertices(DqixModelMesh mesh, out Point3D center, out double radius)
+    {
+        var points = new List<Point3D>();
+        if (mesh != null && mesh.Parts != null) foreach (DqixModelPart part in mesh.Parts)
+            if (part != null && part.Positions != null) foreach (Point3D p in part.Positions) points.Add(p);
+        FitPoints(points, out center, out radius);
+    }
     public static void Fit(IList<DqixModelPart> parts, out Point3D center, out double radius)
     {
         var points = new List<Point3D>();
@@ -239,7 +247,7 @@ public static class DqixModelCameraBounds
             if (Double.IsNaN(radius) || Double.IsInfinity(radius)) radius = 0;
             return;
         }
-        FitPoints(points, out center, out radius);
+        FitMeshVertices(mesh, out center, out radius);
     }
 }
 
@@ -1324,9 +1332,15 @@ public static class DqixModelSkin
     public static void ApplyMaterialAnimation(DqixModelMesh mesh, int frame, Dictionary<string, string> patternTextures)
     {
         if (mesh == null || (mesh.MaterialTracks.Count == 0 && mesh.PatternClips.Count == 0)) return;
-        foreach (var part in mesh.Parts)
+        // Hot path (playback runs this every displayed frame): no LINQ closures, no per-frame list
+        // allocations, and pattern texture hashes are cached per resolved path because extracted
+        // pattern frames are immutable cache files.
+        DqixModelPatternClip pclip = mesh.PatternClips.Count > 0 ? mesh.PatternClips[0] : null;
+        for (int partIndex = 0; partIndex < mesh.Parts.Count; partIndex++)
         {
-            if (part.SourceUV.Count != part.UV.Count) { part.SourceUV.Clear(); foreach (var p in part.UV) part.SourceUV.Add(p); }
+            DqixModelPart part = mesh.Parts[partIndex];
+            if (part == null) continue;
+            if (part.SourceUV.Count != part.UV.Count) { part.SourceUV.Clear(); for (int i = 0; i < part.UV.Count; i++) part.SourceUV.Add(part.UV[i]); }
             // Restore base (rest) texture/UV identity before applying this frame, so a frame without a
             // resolved pattern key (or with material animation disabled between calls) does not stay
             // stuck on a previous frame's swapped texture.
@@ -1341,7 +1355,7 @@ public static class DqixModelSkin
                     part.TextureSHA256 = part.BaseTextureSHA256;
                 }
             }
-            if (part.SourceUV.Count == part.UV.Count && part.SourceUV.Count > 0) { part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p); }
+            if (part.SourceUV.Count == part.UV.Count && part.SourceUV.Count > 0) { part.UV.Clear(); for (int i = 0; i < part.SourceUV.Count; i++) part.UV.Add(part.SourceUV[i]); }
             part.PatternTexture = null;
             part.PatternPalette = null;
             // Restore the loaded colour and alpha state before this frame is applied, so a colour
@@ -1349,126 +1363,26 @@ public static class DqixModelSkin
             ResetMaterialFields(part);
             // BTA0 (UV) and BMA0 (colour/alpha) have separate tracks per material. Select the first
             // matching track of each kind instead of letting one FirstOrDefault shadow the other.
-            var tracks = new List<DqixModelMaterialTrack>();
-            var uvTrack = mesh.MaterialTracks.FirstOrDefault(t => String.Equals(t.Material, part.MaterialName, StringComparison.Ordinal) && t.UV);
-            var colourTrack = mesh.MaterialTracks.FirstOrDefault(t => String.Equals(t.Material, part.MaterialName, StringComparison.Ordinal) && !t.UV);
-            if (uvTrack != null) tracks.Add(uvTrack);
-            if (colourTrack != null) tracks.Add(colourTrack);
-            foreach (var track in tracks)
+            DqixModelMaterialTrack uvTrack = null, colourTrack = null;
+            string materialName = part.MaterialName;
+            for (int t = 0; t < mesh.MaterialTracks.Count; t++)
             {
-            int f = track.Frames > 0 ? (int)(frame % track.Frames) : 0;
-            if (track.UV)
-            {
-                var addr = part.Address as DqixModelResources.Addressing;
-                if (addr != null && addr.TransformResolved == false)
-                {
-                    // Resolve lazily using the part's native dimensions as the texture dimensions (approximation).
-                    var tex = new DqixTextureEvidence.Texture { Width = addr.Width, Height = addr.Height, OriginalWidth = addr.Width, OriginalHeight = addr.Height, Params = 0 };
-                    try { DqixModelResources.ResolveTextureTransform(addr, tex); } catch { /* leave unresolved; skip transform */ }
-                }
-                int rot = track.Channels[2][f];
-                if (addr != null && addr.TransformResolved)
-                {
-                    addr.ScaleX = track.Channels[0][f]; addr.ScaleY = track.Channels[1][f];
-                    addr.TranslateX = track.Channels[3][f]; addr.TranslateY = track.Channels[4][f];
-                    var baseUv = new System.Collections.Generic.List<System.Windows.Point>();
-                    bool resolved = addr.TransformResolved;
-                    if ((addr.Flags & 1) != 0)
-                    {
-                        bool baked = (addr.Flags & 14) == 12;
-                        try { DqixModelResources.ResolveTextureTransform(addr, new DqixTextureEvidence.Texture { Width = addr.Width, Height = addr.Height, OriginalWidth = addr.Width, OriginalHeight = addr.Height, Params = 0 }); resolved = addr.TransformResolved; }
-                        catch { resolved = false; }
-                        if (resolved)
-                        {
-                            // Base transform (scale/translate), ignoring rotation.
-                            foreach (var p in part.SourceUV)
-                                baseUv.Add(new System.Windows.Point(
-                                    p.X / (baked && addr.ScaleX != 0 ? addr.ScaleX / 4096.0 : 1.0) * addr.UMultiplier + addr.UOffset,
-                                    p.Y / (baked && addr.ScaleY != 0 ? addr.ScaleY / 4096.0 : 1.0) * addr.VMultiplier + addr.VOffset));
-                        }
-                    }
-                    else
-                    {
-                        // Native Nitro rule: material flag bit 0 (NNS_G3D_MATFLAG_TEXMTX_USE) clear
-                        // skips only the static texture matrix. A BTA0 animation on that material
-                        // still writes its per-frame scale/translation and sets TEXMTX_SET
-                        // (sbc.c/nsbta.c, recorded in effect-visibility-material-animation-2026-12-24.md).
-                        // Same transform signs as ResolveTextureTransform, with the BTA channels as
-                        // fx16 values (4096 = 1.0) and no static material matrix.
-                        double scaleU = track.Channels[0][f] / 4096.0;
-                        double scaleV = track.Channels[1][f] / 4096.0;
-                        double translateU = track.Channels[3][f] / 4096.0;
-                        double translateV = track.Channels[4][f] / 4096.0;
-                        bool finite = !double.IsNaN(scaleU) && !double.IsInfinity(scaleU) &&
-                            !double.IsNaN(scaleV) && !double.IsInfinity(scaleV) &&
-                            !double.IsNaN(translateU) && !double.IsInfinity(translateU) &&
-                            !double.IsNaN(translateV) && !double.IsInfinity(translateV);
-                        if (finite)
-                        {
-                            addr.UMultiplier = scaleU; addr.VMultiplier = scaleV;
-                            addr.UOffset = -translateU * scaleU;
-                            addr.VOffset = 1.0 - scaleV + translateV * scaleV;
-                            foreach (var p in part.SourceUV)
-                            {
-                                double u = p.X * addr.UMultiplier + addr.UOffset;
-                                double v = p.Y * addr.VMultiplier + addr.VOffset;
-                                if (double.IsNaN(u) || double.IsInfinity(u) || double.IsNaN(v) || double.IsInfinity(v)) { finite = false; break; }
-                                baseUv.Add(new System.Windows.Point(u, v));
-                            }
-                        }
-                        if (!finite) baseUv.Clear();
-                    }
-                    if (resolved && baseUv.Count == part.SourceUV.Count)
-                    {
-                        if (rot != 0x10000000)
-                        {
-                            // Apply approximate 2D rotation around the texture centre.
-                            int sinRaw = rot & 0xFFFF; if (sinRaw >= 0x8000) sinRaw -= 0x10000;
-                            int cosRaw = (rot >> 16) & 0xFFFF; if (cosRaw >= 0x8000) cosRaw -= 0x10000;
-                            double sinV = sinRaw / 4096.0; double cosV = cosRaw / 4096.0;
-                            if ((!double.IsNaN(sinV) && !double.IsInfinity(sinV)) && (!double.IsNaN(cosV) && !double.IsInfinity(cosV)))
-                            {
-                                var rotUv = new System.Collections.Generic.List<System.Windows.Point>();
-                                bool bad = false;
-                                foreach (var pt in baseUv)
-                                {
-                                    double x = pt.X - 0.5; double y = pt.Y - 0.5;
-                                    double rx = x * cosV - y * sinV;
-                                    double ry = x * sinV + y * cosV;
-                                    double ru = rx + 0.5; double rv = ry + 0.5;
-                                    if (!(!double.IsNaN(ru) && !double.IsInfinity(ru)) || !(!double.IsNaN(rv) && !double.IsInfinity(rv))) { bad = true; break; }
-                                    rotUv.Add(new System.Windows.Point(ru, rv));
-                                }
-                                if (!bad && rotUv.Count == baseUv.Count) { part.UV.Clear(); foreach (var pt in rotUv) part.UV.Add(pt); }
-                                else { part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p); }
-                            }
-                            else { part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p); }
-                        }
-                        else
-                        {
-                            part.UV.Clear(); foreach (var pt in baseUv) part.UV.Add(pt);
-                        }
-                    }
-                    else
-                    {
-                        // unresolved: restore rest UV
-                        part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p);
-                    }
-                }
-                else
-                {
-                    // non-constant rotation not supported by this path; restore rest UV
-                    part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p);
-                }
+                DqixModelMaterialTrack candidate = mesh.MaterialTracks[t];
+                if (candidate == null || !String.Equals(candidate.Material, materialName, StringComparison.Ordinal)) continue;
+                if (candidate.UV) { if (uvTrack == null) uvTrack = candidate; }
+                else { if (colourTrack == null) colourTrack = candidate; }
+                if (uvTrack != null && colourTrack != null) break;
             }
-            else
+            if (uvTrack != null) ApplyMaterialUvTrack(part, uvTrack, frame);
+            if (colourTrack != null)
             {
+                int f = colourTrack.Frames > 0 ? (int)(frame % colourTrack.Frames) : 0;
                 // colour track: channels 0 (diffuse RGB555-ish), 3 (emission), 4 (alpha)
-                int diffuse = track.Channels[0][f];
-                int ambient = track.Channels[1][f];
-                int specular = track.Channels[2][f];
-                int emission = track.Channels[3][f];
-                int alpha = track.Channels[4][f];
+                int diffuse = colourTrack.Channels[0][f];
+                int ambient = colourTrack.Channels[1][f];
+                int specular = colourTrack.Channels[2][f];
+                int emission = colourTrack.Channels[3][f];
+                int alpha = colourTrack.Channels[4][f];
                 part.MaterialR = Expand5To8(diffuse & 31); part.MaterialG = Expand5To8((diffuse >> 5) & 31); part.MaterialB = Expand5To8((diffuse >> 10) & 31);
                 part.AmbientR = Expand5To8(ambient & 31); part.AmbientG = Expand5To8((ambient >> 5) & 31); part.AmbientB = Expand5To8((ambient >> 10) & 31);
                 part.SpecularR = Expand5To8(specular & 31); part.SpecularG = Expand5To8((specular >> 5) & 31); part.SpecularB = Expand5To8((specular >> 10) & 31);
@@ -1476,40 +1390,193 @@ public static class DqixModelSkin
                 part.NativeAlpha = Math.Min(31, alpha);
                 part.ApplyMaterial = true;
             }
-            }
-            if (tracks.Count == 0)
+            if (uvTrack == null && colourTrack == null)
             {
-                if (part.SourceUV.Count == part.UV.Count) { part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p); }
+                if (part.SourceUV.Count == part.UV.Count) { part.UV.Clear(); for (int i = 0; i < part.SourceUV.Count; i++) part.UV.Add(part.SourceUV[i]); }
             }
 
             // Pattern (BTP0) frame swap: sample the frame index, record the resolved key, and swap the part's
             // texture path when a resolver supplies a converted PNG for that native texture name.
-            var pclip = mesh.PatternClips.FirstOrDefault();
-            var ptrack = pclip == null ? null : pclip.Tracks.FirstOrDefault(t => String.Equals(t.Material, part.MaterialName, StringComparison.Ordinal));
-            if (ptrack != null && pclip.Frames > 0)
+            if (pclip != null && pclip.Frames > 0)
             {
-                int pf = frame % pclip.Frames; if (pf < 0) pf += pclip.Frames;
-                var key = ptrack.Sample(pf);
-                if (key != null)
+                DqixModelPatternTrack ptrack = null;
+                for (int t = 0; t < pclip.Tracks.Count; t++)
                 {
-                    part.PatternTexture = key.Texture;
-                    part.PatternPalette = key.Palette;
-                    // Phase 3: swap to the resolved frame texture + UV when native extraction produced a PNG.
-                    // Fall back to the optional resolver mapping when no natively extracted PNG is available.
-                    string resolvedPath = null;
-                    if (!String.IsNullOrEmpty(key.Path) && key.Path.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) < 0 && File.Exists(key.Path)) resolvedPath = key.Path;
-                    else if (patternTextures != null && !String.IsNullOrEmpty(key.Texture) && patternTextures.TryGetValue(key.Texture, out resolvedPath)
-                        && !String.IsNullOrEmpty(resolvedPath) && File.Exists(resolvedPath)) { }
-                    else resolvedPath = null;
-                    if (resolvedPath != null)
+                    DqixModelPatternTrack candidate = pclip.Tracks[t];
+                    if (candidate != null && String.Equals(candidate.Material, materialName, StringComparison.Ordinal)) { ptrack = candidate; break; }
+                }
+                if (ptrack != null)
+                {
+                    int pf = frame % pclip.Frames; if (pf < 0) pf += pclip.Frames;
+                    DqixModelPatternKey key = ptrack.Sample(pf);
+                    if (key != null)
                     {
-                        part.TexturePath = resolvedPath;
-                        try { part.TextureSHA256 = DqixModelResources.Hash(resolvedPath, CancellationToken.None); }
-                        catch { part.TextureSHA256 = null; }
-                        if (key.UV != null && key.UV.Count == part.UV.Count) { part.UV.Clear(); foreach (var u in key.UV) part.UV.Add(u); }
+                        part.PatternTexture = key.Texture;
+                        part.PatternPalette = key.Palette;
+                        // Phase 3: swap to the resolved frame texture + UV when native extraction produced a PNG.
+                        // Fall back to the optional resolver mapping when no natively extracted PNG is available.
+                        string resolvedPath = null;
+                        if (!String.IsNullOrEmpty(key.Path) && key.Path.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) < 0 && File.Exists(key.Path)) resolvedPath = key.Path;
+                        else if (patternTextures != null && !String.IsNullOrEmpty(key.Texture) && patternTextures.TryGetValue(key.Texture, out resolvedPath)
+                            && !String.IsNullOrEmpty(resolvedPath) && File.Exists(resolvedPath)) { }
+                        else resolvedPath = null;
+                        if (resolvedPath != null)
+                        {
+                            part.TexturePath = resolvedPath;
+                            part.TextureSHA256 = CachedMaterialTextureHash(resolvedPath);
+                            if (key.UV != null && key.UV.Count == part.UV.Count) { part.UV.Clear(); for (int i = 0; i < key.UV.Count; i++) part.UV.Add(key.UV[i]); }
+                        }
                     }
                 }
             }
+        }
+    }
+
+    [ThreadStatic] static List<System.Windows.Point> materialBaseUvBuffer;
+    [ThreadStatic] static DqixTextureEvidence.Texture materialTransformScratch;
+    static readonly object materialHashLock = new object();
+    static readonly Dictionary<string, string> materialHashCache = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    static string CachedMaterialTextureHash(string path)
+    {
+        lock (materialHashLock)
+        {
+            string cached;
+            if (materialHashCache.TryGetValue(path, out cached)) return cached;
+        }
+        string hash = null;
+        try { hash = DqixModelResources.Hash(path, CancellationToken.None); } catch { hash = null; }
+        if (hash != null)
+        {
+            lock (materialHashLock)
+            {
+                if (materialHashCache.Count > 8192) materialHashCache.Clear();
+                materialHashCache[path] = hash;
+            }
+        }
+        return hash;
+    }
+
+    static void SetTransformScratch(DqixTextureEvidence.Texture scratch, DqixModelResources.Addressing addr)
+    {
+        scratch.Width = addr.Width; scratch.Height = addr.Height;
+        scratch.OriginalWidth = addr.Width; scratch.OriginalHeight = addr.Height;
+        scratch.Params = 0;
+    }
+
+    // BTA0 texture SRT track: computes baseUv from the rest UV with the same fixed-point formulas
+    // as before. The baseUv and texture scratch lists are reused per thread.
+    static void ApplyMaterialUvTrack(DqixModelPart part, DqixModelMaterialTrack track, int frame)
+    {
+        int f = track.Frames > 0 ? (int)(frame % track.Frames) : 0;
+        var addr = part.Address as DqixModelResources.Addressing;
+        DqixTextureEvidence.Texture scratch = materialTransformScratch;
+        if (scratch == null) scratch = materialTransformScratch = new DqixTextureEvidence.Texture();
+        if (addr != null && addr.TransformResolved == false)
+        {
+            // Resolve lazily using the part's native dimensions as the texture dimensions (approximation).
+            SetTransformScratch(scratch, addr);
+            try { DqixModelResources.ResolveTextureTransform(addr, scratch); } catch { /* leave unresolved; skip transform */ }
+        }
+        int rot = track.Channels[2][f];
+        if (addr == null || !addr.TransformResolved)
+        {
+            // unresolved: restore rest UV
+            part.UV.Clear(); for (int i = 0; i < part.SourceUV.Count; i++) part.UV.Add(part.SourceUV[i]);
+            return;
+        }
+        addr.ScaleX = track.Channels[0][f]; addr.ScaleY = track.Channels[1][f];
+        addr.TranslateX = track.Channels[3][f]; addr.TranslateY = track.Channels[4][f];
+        List<System.Windows.Point> baseUv = materialBaseUvBuffer;
+        if (baseUv == null) baseUv = materialBaseUvBuffer = new List<System.Windows.Point>(64);
+        baseUv.Clear();
+        bool resolved = addr.TransformResolved;
+        if ((addr.Flags & 1) != 0)
+        {
+            bool baked = (addr.Flags & 14) == 12;
+            try { SetTransformScratch(scratch, addr); DqixModelResources.ResolveTextureTransform(addr, scratch); resolved = addr.TransformResolved; }
+            catch { resolved = false; }
+            if (resolved)
+            {
+                // Base transform (scale/translate), ignoring rotation.
+                double divisorU = baked && addr.ScaleX != 0 ? addr.ScaleX / 4096.0 : 1.0;
+                double divisorV = baked && addr.ScaleY != 0 ? addr.ScaleY / 4096.0 : 1.0;
+                for (int i = 0; i < part.SourceUV.Count; i++)
+                {
+                    System.Windows.Point p = part.SourceUV[i];
+                    baseUv.Add(new System.Windows.Point(
+                        p.X / divisorU * addr.UMultiplier + addr.UOffset,
+                        p.Y / divisorV * addr.VMultiplier + addr.VOffset));
+                }
+            }
+        }
+        else
+        {
+            // Native Nitro rule: material flag bit 0 (NNS_G3D_MATFLAG_TEXMTX_USE) clear
+            // skips only the static texture matrix. A BTA0 animation on that material
+            // still writes its per-frame scale/translation and sets TEXMTX_SET
+            // (sbc.c/nsbta.c, recorded in effect-visibility-material-animation-2026-12-24.md).
+            // Same transform signs as ResolveTextureTransform, with the BTA channels as
+            // fx16 values (4096 = 1.0) and no static material matrix.
+            double scaleU = track.Channels[0][f] / 4096.0;
+            double scaleV = track.Channels[1][f] / 4096.0;
+            double translateU = track.Channels[3][f] / 4096.0;
+            double translateV = track.Channels[4][f] / 4096.0;
+            bool finite = !double.IsNaN(scaleU) && !double.IsInfinity(scaleU) &&
+                !double.IsNaN(scaleV) && !double.IsInfinity(scaleV) &&
+                !double.IsNaN(translateU) && !double.IsInfinity(translateU) &&
+                !double.IsNaN(translateV) && !double.IsInfinity(translateV);
+            if (finite)
+            {
+                addr.UMultiplier = scaleU; addr.VMultiplier = scaleV;
+                addr.UOffset = -translateU * scaleU;
+                addr.VOffset = 1.0 - scaleV + translateV * scaleV;
+                for (int i = 0; i < part.SourceUV.Count; i++)
+                {
+                    System.Windows.Point p = part.SourceUV[i];
+                    double u = p.X * addr.UMultiplier + addr.UOffset;
+                    double v = p.Y * addr.VMultiplier + addr.VOffset;
+                    if (double.IsNaN(u) || double.IsInfinity(u) || double.IsNaN(v) || double.IsInfinity(v)) { finite = false; break; }
+                    baseUv.Add(new System.Windows.Point(u, v));
+                }
+            }
+            if (!finite) baseUv.Clear();
+        }
+        if (!resolved || baseUv.Count != part.SourceUV.Count)
+        {
+            // unresolved: restore rest UV
+            part.UV.Clear(); for (int i = 0; i < part.SourceUV.Count; i++) part.UV.Add(part.SourceUV[i]);
+            return;
+        }
+        if (rot == 0x10000000)
+        {
+            part.UV.Clear(); for (int i = 0; i < baseUv.Count; i++) part.UV.Add(baseUv[i]);
+            return;
+        }
+        // Apply approximate 2D rotation around the texture centre.
+        int sinRaw = rot & 0xFFFF; if (sinRaw >= 0x8000) sinRaw -= 0x10000;
+        int cosRaw = (rot >> 16) & 0xFFFF; if (cosRaw >= 0x8000) cosRaw -= 0x10000;
+        double sinV = sinRaw / 4096.0; double cosV = cosRaw / 4096.0;
+        if ((double.IsNaN(sinV) || double.IsInfinity(sinV)) || (double.IsNaN(cosV) || double.IsInfinity(cosV)))
+        {
+            part.UV.Clear(); for (int i = 0; i < part.SourceUV.Count; i++) part.UV.Add(part.SourceUV[i]);
+            return;
+        }
+        part.UV.Clear();
+        bool bad = false;
+        for (int i = 0; i < baseUv.Count; i++)
+        {
+            System.Windows.Point pt = baseUv[i];
+            double x = pt.X - 0.5; double y = pt.Y - 0.5;
+            double rx = x * cosV - y * sinV;
+            double ry = x * sinV + y * cosV;
+            double ru = rx + 0.5; double rv = ry + 0.5;
+            if (double.IsNaN(ru) || double.IsInfinity(ru) || double.IsNaN(rv) || double.IsInfinity(rv)) { bad = true; break; }
+            part.UV.Add(new System.Windows.Point(ru, rv));
+        }
+        if (bad || part.UV.Count != part.SourceUV.Count)
+        {
+            part.UV.Clear(); for (int i = 0; i < part.SourceUV.Count; i++) part.UV.Add(part.SourceUV[i]);
         }
     }
 
@@ -1667,53 +1734,8 @@ public static class DqixModelSkin
         Check(Supported(mesh), "Skeletal pose is unavailable for this scene.");
         Check(!double.IsNaN(seconds) && !double.IsInfinity(seconds) && seconds >= 0, "Animation time bound.");
 
-        int joints = mesh.JointParent.Length;
-        var local = PoseBuffer(poseLocalBuffer, joints); poseLocalBuffer = local;
-        // Rest is the base pose; a sampled track overrides its joint. Bodies without a track
-        // stay at rest, which is the only verified value available for them.
-        for (int j = 0; j < joints; j++) local[j] = mesh.JointRestLocal[j];
-        if (clipIndex != -1)
-        {
-            Check(clipIndex >= 0 && clipIndex < mesh.Clips.Count, "Animation clip ordinal bound.");
-            foreach (var track in mesh.Clips[clipIndex].Tracks)
-                local[track.Joint] = smooth ? SampleSmooth(track, seconds) : SampleStep(track, seconds);
-        }
-
-        // World matrices, parent before child, iteratively (no recursion): each joint's parent is a
-        // strict tree ancestor, so ordinal order is not safe.
-        var world = PoseBuffer(poseWorldBuffer, joints); poseWorldBuffer = world;
-        var done = PoseBuffer(poseDoneBuffer, joints); poseDoneBuffer = done;
-        Array.Clear(done, 0, joints);
-        var chain = PoseBuffer(poseChainBuffer, joints); poseChainBuffer = chain;
-        for (int j = 0; j < joints; j++)
-        {
-            if (done[j]) continue;
-            int chainCount = 0;
-            int n = j;
-            while (!done[n])
-            {
-                chain[chainCount++] = n;
-                int parent = mesh.JointParent[n];
-                if (parent < 0) break;
-                n = parent;
-            }
-            for (int c = chainCount - 1; c >= 0; c--)
-            {
-                int index = chain[c];
-                var w = local[index];
-                w.Append(mesh.JointParent[index] >= 0 ? world[mesh.JointParent[index]] : mesh.JointStaticAbove[index]);
-                world[index] = w;
-                done[index] = true;
-            }
-        }
-
-        // Skin matrices S[j] = inverse bind . world.
-        var skin = PoseBuffer(poseSkinBuffer, joints); poseSkinBuffer = skin;
-        for (int j = 0; j < joints; j++)
-        {
-            skin[j] = mesh.JointInverseBind[j];
-            skin[j].Append(world[j]);
-        }
+        Matrix3D[] skin;
+        ComputeSkinMatrices(mesh, clipIndex, seconds, smooth, out skin);
 
         int count = mesh.BindPositions.Length;
         var posed = PoseBuffer(posePointBuffer, count); posePointBuffer = posed;
@@ -1763,6 +1785,87 @@ public static class DqixModelSkin
         }
     }
 
+    // World and skin matrices for a clip time, shared by CPU posing and the GPU pose upload.
+    static void ComputeSkinMatrices(DqixModelMesh mesh, int clipIndex, double seconds, bool smooth, out Matrix3D[] skin)
+    {
+        Check(Supported(mesh), "Skeletal pose is unavailable for this scene.");
+        Check(!double.IsNaN(seconds) && !double.IsInfinity(seconds) && seconds >= 0, "Animation time bound.");
+        int joints = mesh.JointParent.Length;
+        var local = PoseBuffer(poseLocalBuffer, joints); poseLocalBuffer = local;
+        // Rest is the base pose; a sampled track overrides its joint. Bodies without a track
+        // stay at rest, which is the only verified value available for them.
+        for (int j = 0; j < joints; j++) local[j] = mesh.JointRestLocal[j];
+        if (clipIndex != -1)
+        {
+            Check(clipIndex >= 0 && clipIndex < mesh.Clips.Count, "Animation clip ordinal bound.");
+            var tracks = mesh.Clips[clipIndex].Tracks;
+            for (int t = 0; t < tracks.Count; t++)
+            {
+                var track = tracks[t];
+                local[track.Joint] = smooth ? SampleSmooth(track, seconds) : SampleStep(track, seconds);
+            }
+        }
+        // World matrices, parent before child, iteratively (no recursion): each joint's parent is a
+        // strict tree ancestor, so ordinal order is not safe.
+        var world = PoseBuffer(poseWorldBuffer, joints); poseWorldBuffer = world;
+        var done = PoseBuffer(poseDoneBuffer, joints); poseDoneBuffer = done;
+        Array.Clear(done, 0, joints);
+        var chain = PoseBuffer(poseChainBuffer, joints); poseChainBuffer = chain;
+        for (int j = 0; j < joints; j++)
+        {
+            if (done[j]) continue;
+            int chainCount = 0;
+            int n = j;
+            while (!done[n])
+            {
+                chain[chainCount++] = n;
+                int parent = mesh.JointParent[n];
+                if (parent < 0) break;
+                n = parent;
+            }
+            for (int c = chainCount - 1; c >= 0; c--)
+            {
+                int index = chain[c];
+                var w = local[index];
+                w.Append(mesh.JointParent[index] >= 0 ? world[mesh.JointParent[index]] : mesh.JointStaticAbove[index]);
+                world[index] = w;
+                done[index] = true;
+            }
+        }
+        // Skin matrices S[j] = inverse bind . world.
+        skin = PoseBuffer(poseSkinBuffer, joints); poseSkinBuffer = skin;
+        for (int j = 0; j < joints; j++)
+        {
+            skin[j] = mesh.JointInverseBind[j];
+            skin[j].Append(world[j]);
+        }
+    }
+
+    // Writes the per-joint skin matrices as row-major floats (16 per joint, row-vector convention
+    // with the translation in the fourth row). Returns false when the mesh has no usable skin.
+    // Used by the GPU viewport upload and by the benchmark pose export.
+    public static bool SkinMatricesToFloats(DqixModelMesh mesh, int clipIndex, double seconds, bool smooth, float[] destination)
+    {
+        if (!Supported(mesh)) return false;
+        int joints = mesh.JointParent.Length;
+        if (joints <= 0 || destination == null || destination.Length < joints * 16) return false;
+        if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0) seconds = 0;
+        if (clipIndex >= 0 && (mesh.Clips == null || clipIndex >= mesh.Clips.Count)) clipIndex = -1;
+        Matrix3D[] skin;
+        ComputeSkinMatrices(mesh, clipIndex, seconds, smooth, out skin);
+        for (int j = 0; j < joints; j++)
+        {
+            Matrix3D m = skin[j];
+            // Same order as Pose: skin first, then the mesh instance world.
+            if (!mesh.InstanceWorld.IsIdentity) m.Append(mesh.InstanceWorld);
+            int o = j * 16;
+            destination[o] = (float)m.M11; destination[o + 1] = (float)m.M12; destination[o + 2] = (float)m.M13; destination[o + 3] = 0f;
+            destination[o + 4] = (float)m.M21; destination[o + 5] = (float)m.M22; destination[o + 6] = (float)m.M23; destination[o + 7] = 0f;
+            destination[o + 8] = (float)m.M31; destination[o + 9] = (float)m.M32; destination[o + 10] = (float)m.M33; destination[o + 11] = 0f;
+            destination[o + 12] = (float)m.OffsetX; destination[o + 13] = (float)m.OffsetY; destination[o + 14] = (float)m.OffsetZ; destination[o + 15] = 1f;
+        }
+        return true;
+    }
     // True when every frame of this track can be decomposed, i.e. the track is safe to interpolate.
     public static bool Smooth(DqixModelJointTrack track)
     {

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>Dqix.Rendering</AssemblyName>
+    <RootNamespace>Dqix.Rendering</RootNamespace>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="RenderContract.cs" />
+    <Compile Include="RenderSceneBinary.cs" />
+    <Compile Include="PngWriter.cs" />
+  </ItemGroup>
+</Project>

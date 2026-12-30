@@ -40,6 +40,17 @@
 !/tools/nitropaint/
 /tools/nitropaint/*
 !/tools/nitropaint/nitropaint.ini
+# GPU benchmark probe (Agent 2): authored project source only, build output stays ignored.
+!/tools/DqixRenderBench/
+/tools/DqixRenderBench/*
+!/tools/DqixRenderBench/DqixRenderBench.csproj
+!/tools/DqixRenderBench/Program.cs
+!/tools/DqixRenderBench/adapter/
+/tools/DqixRenderBench/adapter/*
+!/tools/DqixRenderBench/adapter/DqixRenderSceneAdapter.cs
+# Project dashboard reporting files (authored JSON only; no derived evidence).
+!/dashboard/
+!/dashboard/*.json
 !/THIRD-PARTY-NOTICES.txt
 !/.github/
 /.github/*

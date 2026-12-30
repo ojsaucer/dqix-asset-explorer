@@ -58,6 +58,14 @@ namespace Dqix.Working
         public string EvidenceNote = "";
     }
 
+    /// <summary>One additive monster gameplay value, with its table/offset/state provenance.</summary>
+    public sealed class DqixSemanticField
+    {
+        public object Value;
+        public string Type = "", Unit = "", State = "", DisplayValue = "";
+        public string SourceTable = "", Offset = "", InternalIdJoin = "", ProvenanceNote = "";
+    }
+
     public sealed class DqixSemanticEntity
     {
         public string EntityId = "";
@@ -65,6 +73,7 @@ namespace Dqix.Working
         public readonly List<DqixSemanticName> Names = new List<DqixSemanticName>();
         public readonly List<DqixSemanticResource> Resources = new List<DqixSemanticResource>();
         public readonly List<DqixSemanticRelationship> Relationships = new List<DqixSemanticRelationship>();
+        public readonly Dictionary<string, DqixSemanticField> MonsterDataFields = new Dictionary<string, DqixSemanticField>(StringComparer.Ordinal);
         public string ModelCode = "";
         public string RenderingSupport;
         public string ExportSupport;
@@ -516,6 +525,28 @@ namespace Dqix.Working
             entity.EquipmentEntryIndex = Int(internalMap, "EquipmentEntryIndex");
 
             Dictionary<string, object> metadata = Obj(map, "Metadata");
+            Dictionary<string, object> monsterData = Obj(map, "MonsterData");
+            Dictionary<string, object> monsterFields = Obj(monsterData, "Fields");
+            if (monsterFields != null)
+            {
+                foreach (KeyValuePair<string, object> pair in monsterFields)
+                {
+                    Dictionary<string, object> rawField = pair.Value as Dictionary<string, object>;
+                    if (rawField == null) continue;
+                    Dictionary<string, object> provenance = Obj(rawField, "Provenance");
+                    DqixSemanticField field = new DqixSemanticField();
+                    rawField.TryGetValue("Value", out field.Value);
+                    field.Type = Text(rawField, "Type");
+                    field.Unit = Text(rawField, "Unit");
+                    field.State = Text(rawField, "State");
+                    field.DisplayValue = Text(rawField, "DisplayValue");
+                    field.SourceTable = Text(provenance, "SourceTable");
+                    field.Offset = Text(provenance, "Offset");
+                    field.InternalIdJoin = Text(provenance, "InternalIdJoin");
+                    field.ProvenanceNote = Text(provenance, "Note");
+                    entity.MonsterDataFields[pair.Key] = field;
+                }
+            }
             entity.Family = Int(metadata, "Family");
             entity.Level = Int(metadata, "Level");
             entity.Hp = Int(metadata, "Hp");

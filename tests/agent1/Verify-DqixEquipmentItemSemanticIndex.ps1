@@ -4,7 +4,7 @@ Agent 1 check of equipment and item coverage in the semantic index.
 
 .DESCRIPTION
 Validates an already generated semantic index directory (default <Workspace>\SEMANTIC_INDEX).
-Checks the equipment and item fields in generator 1.3 (section 6 metadata, closed gaps and the
+Checks the equipment and item fields in generator 1.4 (section 6 metadata, closed gaps and the
 native graphic-word icon/model rule), per-language names, model classes,
 preserved Rusty Sword / Rusty Shield mappings, runtime-traced mappings, many-to-many support and
 explicit unresolved records. Does not run the generator and does not touch the ROM.
@@ -36,7 +36,7 @@ Assert (Test-Path -LiteralPath $indexPath -PathType Leaf) "index exists: $indexP
 Assert (Test-Path -LiteralPath $manifestPath -PathType Leaf) "manifest exists: $manifestPath"
 $index = Read-Json $indexPath
 $manifest = Read-Json $manifestPath
-Assert ($index.Generator -eq 'DqixSemanticIndexGenerator/1.3') 'generator 1.3'
+Assert ($index.Generator -eq 'DqixSemanticIndexGenerator/1.4') 'generator 1.4'
 Assert ($index.SchemaVersion -eq 1) 'SchemaVersion stays 1'
 Assert ($manifest.EquipmentItemCoverage -ne $null) 'manifest has EquipmentItemCoverage'
 
