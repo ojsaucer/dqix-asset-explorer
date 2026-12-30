@@ -30,13 +30,10 @@ public partial class MainWindow : Window
     private bool _hasSavedPreferences;
     private bool _selectionSyncScheduled;
     private bool _modelBrowserInitializationStarted;
-    private bool _mapViewInitializationStarted;
     private string? _pendingModelContextName;
     private StartupResult? _modelStartup;
     private DqixModelBrowser? _modelBrowser;
     private Task<StartupResult>? _workspaceStartupTask;
-    private DqixMapViewPanel? _mapView;
-    private ModelBrowserNativeHost? _modelBrowserHost;
     private MonsterWorkflowNativeHost? _monsterWorkflowHost;
     private readonly ColumnDefinition _navColumn;
     private readonly ColumnDefinition _navSplitterColumn;
@@ -101,10 +98,7 @@ public partial class MainWindow : Window
         {
             _ = InitializeModelBrowserAsync();
         }
-        if (_vm.IsMapsPage)
-        {
-            _ = InitializeMapViewAsync();
-        }
+        if (_vm.IsMapsPage) MarkMapNativeViewUnavailable();
     }
 
     private void FitWindowAndLayout()
@@ -170,8 +164,6 @@ public partial class MainWindow : Window
         _modelStartup = null;
         _monsterWorkflowHost?.DisposeWorkflow();
         _monsterWorkflowHost = null;
-        _mapView?.Dispose();
-        _mapView = null;
         PersistLayout();
         _vm.FlushPreferences();
     }
@@ -261,36 +253,23 @@ public partial class MainWindow : Window
             or nameof(MainWindowViewModel.ShowModelWorkspace))
         {
             if (_vm.IsModelWorkspacePage) _ = InitializeModelBrowserAsync();
-            if (_vm.IsModelsPage && _modelBrowser is not null && _modelBrowserHost is null)
-            {
-                _modelBrowserHost = new ModelBrowserNativeHost(_modelBrowser);
-                ModelWorkflowContainer.Children.Add(_modelBrowserHost);
-            }
-            else if (!_vm.IsModelsPage && _modelBrowserHost is not null)
-            {
-                ModelWorkflowContainer.Children.Remove(_modelBrowserHost);
-                _modelBrowserHost = null;
-            }
             if (_monsterWorkflowHost is not null)
             {
-                _monsterWorkflowHost.IsVisible = _vm.IsMonstersPage;
+                _monsterWorkflowHost.IsVisible = _vm.IsMonstersPage || _vm.IsModelsPage;
                 _monsterWorkflowHost.ShowAnimationList(_vm.ActiveTab?.Kind == TabKind.Animations);
                 if (_vm.IsMonstersPage) _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
+                else if (_vm.IsModelsPage) _monsterWorkflowHost.SelectModelCode(SelectedModelCode());
             }
         }
-        if ((e.PropertyName is nameof(MainWindowViewModel.ShowMapBrowser) or nameof(MainWindowViewModel.IsMapsPage))
-            && _vm.IsMapsPage)
-        {
-            _ = InitializeMapViewAsync();
-        }
-
-        if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset) && _vm.IsMapsPage)
-        {
-            SelectCurrentMap();
-        }
+        if (e.PropertyName is nameof(MainWindowViewModel.ShowMapBrowser) or nameof(MainWindowViewModel.IsMapsPage))
+            MarkMapNativeViewUnavailable();
         if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset) && _vm.IsMonstersPage)
         {
             _monsterWorkflowHost?.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
+        }
+        if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset) && _vm.IsModelsPage)
+        {
+            _monsterWorkflowHost?.SelectModelCode(SelectedModelCode());
         }
 
         if (e.PropertyName is nameof(MainWindowViewModel.SelectedAsset)
@@ -310,37 +289,46 @@ public partial class MainWindow : Window
         }
 
         _modelBrowserInitializationStarted = true;
-        ModelBrowserSummaryText.Text = "Loading the verified model index...";
         try
         {
             var startup = await GetWorkspaceStartupAsync();
             _modelStartup = startup;
             _modelBrowser = new DqixModelBrowser(startup.Library, startup.Library.ModelOptions)
             {
-                Visible = true
+                Visible = false
             };
+            // The WinForms control supplies the existing renderer and its UI dispatcher only.
+            // Create a hidden handle so async model/index callbacks do not require a visible HWND host.
+            _modelBrowser.CreateControl();
             _modelBrowser.ModelLoaded += OnModelBrowserStateChanged;
             _modelBrowser.SelectionChanged += OnModelBrowserStateChanged;
             _modelBrowser.IndexReadyChanged += OnModelBrowserStateChanged;
             _monsterWorkflowHost = new MonsterWorkflowNativeHost(_modelBrowser, _vm.WorkspaceRoot)
             {
-                IsVisible = _vm.IsMonstersPage
+                IsVisible = _vm.IsMonstersPage || _vm.IsModelsPage
             };
             _monsterWorkflowHost.ShowAnimationList(_vm.ActiveTab?.Kind == TabKind.Animations);
-            _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
-            if (_vm.IsModelsPage)
-            {
-                _modelBrowserHost = new ModelBrowserNativeHost(_modelBrowser);
-                ModelWorkflowContainer.Children.Add(_modelBrowserHost);
-            }
+            if (_vm.IsMonstersPage) _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
+            else if (_vm.IsModelsPage) _monsterWorkflowHost.SelectModelCode(SelectedModelCode());
             ModelWorkflowContainer.Children.Add(_monsterWorkflowHost);
             _modelBrowser.Activate(null);
-            UpdateModelBrowserSummary();
         }
         catch (Exception error)
         {
-            ModelBrowserSummaryText.Text = "Model preview unavailable: " + error.Message;
+            ModelWorkflowContainer.Children.Clear();
+            ModelWorkflowContainer.Children.Add(new TextBlock
+            {
+                Text = "Model preview unavailable: " + error.Message,
+                TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#A7B4C2"))
+            });
         }
+    }
+
+    private string SelectedModelCode()
+    {
+        var record = _vm.SelectedAsset?.Record;
+        return record is null ? "" : Path.GetFileNameWithoutExtension(record.SourcePath ?? record.Name);
     }
 
     private async Task<StartupResult> GetWorkspaceStartupAsync()
@@ -361,86 +349,18 @@ public partial class MainWindow : Window
         return _modelStartup;
     }
 
-    private async Task InitializeMapViewAsync()
+    private void MarkMapNativeViewUnavailable()
     {
-        if (_mapViewInitializationStarted || _mapView is not null) return;
-        _mapViewInitializationStarted = true;
-        MapViewSummaryText.Text = "Loading the verified interactive map scene view...";
-        try
-        {
-            var startup = await GetWorkspaceStartupAsync();
-            var options = startup.Library.ModelOptions
-                ?? throw new InvalidDataException("The prepared workspace did not provide bound map scene options.");
-            var mapRoot = DqixAreaScenes.MapFolder(options.Workspace);
-            _mapView = new DqixMapViewPanel(options, mapRoot);
-            MapViewContainer.Children.Add(new MapViewNativeHost(_mapView));
-            SelectCurrentMap();
-        }
-        catch (Exception error)
-        {
-            MapViewSummaryText.Text = "Map scene view unavailable: " + error.Message;
-        }
-    }
-
-    private void SelectCurrentMap()
-    {
-        if (_mapView is null) return;
-        var record = _vm.SelectedAsset?.Record;
-        var requested = record is null ? null : Path.GetFileNameWithoutExtension(record.SourcePath ?? record.Name);
-        if (string.IsNullOrWhiteSpace(requested) || !_mapView.HasMap(requested))
-        {
-            MapViewSummaryText.Text = "Interactive scene view ready. Select a verified .amdj area from the Maps list.";
-            return;
-        }
-
-        try
-        {
-            if (_mapView.SelectMap(requested))
-            {
-                _mapView.Start(requested);
-                MapViewSummaryText.Text = "Loading interactive map scene · " + requested;
-                ScheduleMapViewStatusUpdate(requested, 0);
-            }
-            else
-            {
-                MapViewSummaryText.Text = "No renderable map scene is recorded for " + requested + ".";
-            }
-        }
-        catch (Exception error)
-        {
-            MapViewSummaryText.Text = "Map scene unavailable for " + requested + ": " + error.Message;
-        }
-    }
-
-    private void ScheduleMapViewStatusUpdate(string mapId, int attempt)
-    {
-        DispatcherTimer.RunOnce(() =>
-        {
-            if (_mapView is null || !IsVisible) return;
-            if (_mapView.RenderCount > 0)
-            {
-                MapViewSummaryText.Text = $"Interactive map scene · {mapId} · {_mapView.PartCount:N0} rendered parts · {_mapView.TriangleCount:N0} triangles · {_mapView.RenderCount:N0} frame(s)";
-                return;
-            }
-
-            var status = _mapView.Controls.Find("MapViewStatus", true)
-                .OfType<System.Windows.Forms.Label>()
-                .FirstOrDefault()?.Text;
-            if (!string.IsNullOrWhiteSpace(status)) MapViewSummaryText.Text = status;
-            if (attempt < 120) ScheduleMapViewStatusUpdate(mapId, attempt + 1);
-        }, TimeSpan.FromSeconds(1));
+        if (!_vm.IsMapsPage) return;
+        MapViewContainer.Children.Clear();
+        MapViewSummaryText.Text = "Interactive scene view is unavailable in this Avalonia shell; the legacy native map window is disabled.";
     }
 
     private void OnModelBrowserStateChanged()
     {
         Dispatcher.UIThread.Post(() =>
         {
-            if (TrySelectRequestedModelContext())
-            {
-                return;
-            }
-
-            UpdateModelBrowserSummary();
+            TrySelectRequestedModelContext();
         });
     }
 
@@ -459,63 +379,13 @@ public partial class MainWindow : Window
             }
 
             _pendingModelContextName = null;
-            ModelBrowserSummaryText.Text = "Requested model " + requested + " could not be selected because the model index failed: "
-                + (_modelBrowser.LastError ?? "unknown index error");
+            _monsterWorkflowHost?.SelectModelCode(requested);
             return true;
         }
 
-        var matches = _modelBrowser.Index.Contexts
-            .Where(context => string.Equals(Path.GetFileNameWithoutExtension(context.NativePath), requested, StringComparison.OrdinalIgnoreCase))
-            .ToList();
         _pendingModelContextName = null;
-        if (matches.Count != 1)
-        {
-            ModelBrowserSummaryText.Text = matches.Count == 0
-                ? "Requested model " + requested + " was not found in the verified model index."
-                : "Requested model " + requested + " matched " + matches.Count + " contexts; selection is ambiguous.";
-            return true;
-        }
-
-        _modelBrowser.SelectContext(matches[0].Id);
-        return false;
-    }
-
-    private void UpdateModelBrowserSummary()
-    {
-        if (_modelBrowser is null)
-        {
-            return;
-        }
-
-        var context = _modelBrowser.CurrentContext;
-        var mesh = _modelBrowser.CurrentResult?.Mesh;
-        if (context is null)
-        {
-            ModelBrowserSummaryText.Text = _modelBrowser.IsBusy
-                ? "Indexing verified model contexts..."
-                : _modelBrowser.IndexFailed
-                    ? "Model index unavailable: " + (_modelBrowser.LastError ?? "The model index could not be read.")
-                    : $"{_modelBrowser.IndexCount:N0} verified model contexts. Select one to render.";
-            return;
-        }
-
-        var modelName = Path.GetFileNameWithoutExtension(context.NativePath);
-        if (mesh is null)
-        {
-            ModelBrowserSummaryText.Text = "Model " + modelName + " · Preview unavailable: "
-                + (context.LastDisposition ?? _modelBrowser.LastError ?? "Geometry was not loaded.");
-            return;
-        }
-
-        var textures = mesh.Parts
-            .Select(part => part.TexturePath)
-            .Where(path => !string.IsNullOrWhiteSpace(path))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Count();
-        var clips = _modelBrowser.Clips.Count;
-        var pageName = _vm.IsMonstersPage ? _vm.SelectedAsset?.DisplayName + " · " : "";
-        ModelBrowserSummaryText.Text = $"{pageName}Model {modelName} · {mesh.Parts.Count:N0} parts · {textures:N0} textures · {clips:N0} clips"
-            + (mesh.Parts.Count == 0 ? " · Geometry unavailable: " + context.LastDisposition : "");
+        _monsterWorkflowHost?.SelectModelCode(requested);
+        return true;
     }
 
     private void ScheduleSelectionSync()
@@ -802,11 +672,11 @@ public partial class MainWindow : Window
         try
         {
             var result = _modelBrowser.ExportGlb(dialog.SelectedPath);
-            ModelBrowserSummaryText.Text = $"Exported textured GLB: {Path.GetFileName(result.GlbPath)} · {result.GlbBytes:N0} bytes · {result.TexturedMaterials:N0} textured materials";
+            _monsterWorkflowHost?.ShowStatusMessage($"Exported textured GLB: {Path.GetFileName(result.GlbPath)} · {result.GlbBytes:N0} bytes · {result.TexturedMaterials:N0} textured materials");
         }
         catch (Exception error)
         {
-            ModelBrowserSummaryText.Text = "GLB export failed: " + error.Message;
+            _monsterWorkflowHost?.ShowStatusMessage("GLB export failed: " + error.Message);
         }
     }
 

@@ -34,6 +34,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly Grid _pageGrid;
     private DqixSemanticEntity? _selectedEntity;
     private string _pendingEntityId = "";
+    private string _pendingModelCode = "";
     private string _selectedContextId = "";
     private bool _showAnimationList;
     private bool _updatingControls;
@@ -178,6 +179,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
     public void SelectMonsterEntity(string? entityId)
     {
+        _pendingModelCode = "";
         _pendingEntityId = entityId ?? "";
         _selectedEntity = _semanticIndex.Get(_pendingEntityId);
         _selectedContextId = "";
@@ -204,6 +206,28 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         if (_modelBrowser.IndexReady) SelectVerifiedBodyModel();
     }
 
+    public void SelectModelCode(string? modelCode)
+    {
+        _pendingEntityId = "";
+        _selectedEntity = null;
+        _pendingModelCode = Path.GetFileNameWithoutExtension(modelCode ?? "").Trim();
+        _selectedContextId = "";
+        _modelBrowser.ClearClip();
+        _clipPicker.Items.Clear();
+        _animationList.Items.Clear();
+        if (_pendingModelCode.Length == 0)
+        {
+            _heading.Text = "Select a model";
+            _selectionNote.Text = "Choose a verified model row to preview its scene.";
+            return;
+        }
+        _heading.Text = "Model " + _pendingModelCode;
+        _selectionNote.Text = _modelBrowser.IndexFailed
+            ? "Model index unavailable: " + (_modelBrowser.LastError ?? "the verified renderer index could not be read")
+            : "Resolving the verified model context...";
+        if (_modelBrowser.IndexReady) SelectCatalogModel();
+    }
+
     public void ShowAnimationList(bool visible)
     {
         _showAnimationList = visible;
@@ -224,10 +248,42 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _modelBrowser.IndexReadyChanged -= OnIndexReady;
     }
 
+    public void ShowStatusMessage(string message) => _selectionNote.Text = message ?? "";
+
     private void OnIndexReady()
     {
-        if (Dispatcher.UIThread.CheckAccess()) SelectVerifiedBodyModel();
-        else Dispatcher.UIThread.Post(SelectVerifiedBodyModel);
+        if (Dispatcher.UIThread.CheckAccess()) SelectPendingModel();
+        else Dispatcher.UIThread.Post(SelectPendingModel);
+    }
+
+    private void SelectPendingModel()
+    {
+        if (_pendingModelCode.Length > 0) SelectCatalogModel();
+        else SelectVerifiedBodyModel();
+    }
+
+    private void SelectCatalogModel()
+    {
+        if (_modelBrowser.Index is null || _pendingModelCode.Length == 0) return;
+        var matches = _modelBrowser.Index.Contexts.Where(context =>
+            StringComparer.OrdinalIgnoreCase.Equals(Path.GetFileNameWithoutExtension(context.NativePath), _pendingModelCode)
+            || StringComparer.OrdinalIgnoreCase.Equals(Path.GetFileNameWithoutExtension(context.SourcePath), _pendingModelCode)
+            || StringComparer.OrdinalIgnoreCase.Equals(Path.GetFileNameWithoutExtension(context.Source), _pendingModelCode))
+            .ToArray();
+        if (matches.Length != 1)
+        {
+            _selectionNote.Text = matches.Length == 0
+                ? "Model " + _pendingModelCode + " was not found in the verified renderer index."
+                : "Model " + _pendingModelCode + " has multiple renderer contexts; no context was guessed.";
+            return;
+        }
+        if (StringComparer.Ordinal.Equals(_selectedContextId, matches[0].Id))
+        {
+            RefreshModelState();
+            return;
+        }
+        _selectedContextId = matches[0].Id;
+        _modelBrowser.SelectContext(matches[0].Id);
     }
 
     private void SelectVerifiedBodyModel()
@@ -283,6 +339,17 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private void RefreshModelState()
     {
         if (_disposed) return;
+        if (_pendingModelCode.Length > 0)
+        {
+            var current = _modelBrowser.CurrentContext;
+            var modelMesh = _modelBrowser.CurrentResult?.Mesh;
+            _heading.Text = "Model " + _pendingModelCode;
+            _selectionNote.Text = modelMesh is null
+                ? "Model " + _pendingModelCode + " · no renderable geometry: " + (current?.LastDisposition ?? _modelBrowser.LastError ?? "renderer has no geometry result")
+                : "Model " + _pendingModelCode + " · " + modelMesh.Parts.Count.ToString("N0", CultureInfo.InvariantCulture) + " parts · " + RenderedTextureCount.ToString("N0", CultureInfo.InvariantCulture) + " textures";
+            RefreshClips();
+            return;
+        }
         var entity = _semanticIndex.Get(_pendingEntityId);
         var resource = entity is null ? null : BodyModelResource(entity);
         var mesh = _modelBrowser.CurrentResult?.Mesh;
@@ -298,6 +365,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     {
         var oldName = (_clipPicker.SelectedItem as ClipChoice)?.Name;
         var choices = _modelBrowser.Clips.Select(clip => new ClipChoice(clip.Name, DqixModelSkin.Frames(clip))).ToArray();
+        var active = choices.FirstOrDefault(choice => StringComparer.Ordinal.Equals(choice.Name, oldName))
+            ?? choices.FirstOrDefault();
         _updatingControls = true;
         try
         {
@@ -308,10 +377,14 @@ public sealed class MonsterWorkflowNativeHost : UserControl
                 _clipPicker.Items.Add(choice);
                 _animationList.Items.Add(choice);
             }
-            var active = choices.FirstOrDefault(choice => StringComparer.Ordinal.Equals(choice.Name, oldName));
-            if (active is not null) _clipPicker.SelectedItem = active;
+            if (active is not null)
+            {
+                _clipPicker.SelectedItem = active;
+                _animationList.SelectedItem = active;
+            }
         }
         finally { _updatingControls = false; }
+        if (active is not null) _modelBrowser.SelectClip(active.Name);
         UpdateFrameControls();
     }
 
@@ -346,7 +419,14 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private void UpdateFrameReadout()
     {
         var frames = (_clipPicker.SelectedItem as ClipChoice)?.Frames ?? 0;
-        _frameLabel.Text = frames == 0 ? "0 / 0" : $"{_modelBrowser.AnimationFrame + 1} / {frames}";
+        _updatingControls = true;
+        try
+        {
+            _frameSlider.Maximum = Math.Max(0, frames - 1);
+            _frameSlider.Value = Math.Clamp(_modelBrowser.AnimationFrame, 0, Math.Max(0, frames - 1));
+            _frameLabel.Text = frames == 0 ? "0 / 0" : $"{_modelBrowser.AnimationFrame + 1} / {frames}";
+        }
+        finally { _updatingControls = false; }
     }
 
     private void OnFrameRendered(DqixModelFrame frame, string backend, string reason)
