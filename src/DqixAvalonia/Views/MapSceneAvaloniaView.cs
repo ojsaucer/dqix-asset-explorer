@@ -141,7 +141,7 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
             var yaw = resetAngle || _camera is null ? DqixModelThumbnailRecipe.CanonicalYaw : _camera.Yaw;
             var pitch = resetAngle || _camera is null ? DqixModelThumbnailRecipe.CanonicalPitch : _camera.Pitch;
             var mesh = VisibleGeometryForFit(parts);
-            _camera = DqixModelThumbnailFraming.Frame(mesh, yaw, pitch, width, height);
+            _camera = FrameVisibleMapGeometry(mesh, yaw, pitch, width, height);
             FlowDiagnostic("map-camera-fit", $"area={_area}; viewport={width}x{height}; sceneParts={parts.Count}; fitParts={mesh.Parts.Count}; fitTriangles={mesh.Triangles}; center={_camera.Center}; radius={_camera.Radius:0.###}; distance={_camera.Distance:0.###}; yaw={_camera.Yaw:0.###}; pitch={_camera.Pitch:0.###}");
         }
         RenderCurrentFrame(width, height);
@@ -193,6 +193,104 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
             });
         }
         return mesh;
+    }
+
+    private static DqixModelCamera FrameVisibleMapGeometry(DqixModelMesh mesh, double yaw, double pitch, int width, int height)
+    {
+        var points = new List<System.Windows.Media.Media3D.Point3D>();
+        foreach (var part in mesh.Parts)
+            foreach (var index in part.Indices)
+                points.Add(part.Positions[index]);
+        if (points.Count == 0)
+            return new DqixModelCamera { Yaw = yaw, Pitch = pitch };
+        points = DqixModelCameraBounds.WithoutOutliers(points);
+
+        var minX = points.Min(point => point.X);
+        var maxX = points.Max(point => point.X);
+        var minY = points.Min(point => point.Y);
+        var maxY = points.Max(point => point.Y);
+        var minZ = points.Min(point => point.Z);
+        var maxZ = points.Max(point => point.Z);
+        var center = new System.Windows.Media.Media3D.Point3D((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
+        var forward = new WpfVector3D(-Math.Sin(yaw) * Math.Cos(pitch), -Math.Sin(pitch), -Math.Cos(yaw) * Math.Cos(pitch));
+        forward.Normalize();
+        var right = WpfVector3D.CrossProduct(forward, new WpfVector3D(0, 1, 0));
+        right.Normalize();
+        var up = WpfVector3D.CrossProduct(right, forward);
+        up.Normalize();
+        var aspect = Math.Max(0.1, Math.Max(1, width) / (double)Math.Max(1, height));
+        var tanHalf = Math.Tan(45.0 * Math.PI / 360.0);
+        const double targetExtent = 0.90;
+
+        double distance = 1;
+        for (var iteration = 0; iteration < 8; iteration++)
+        {
+            distance = RequiredMapDistance(points, center, right, up, forward, aspect, tanHalf, targetExtent);
+            GetProjectedMapBounds(points, center, right, up, forward, distance, aspect, tanHalf,
+                out var minScreenX, out var maxScreenX, out var minScreenY, out var maxScreenY);
+            var middleX = (minScreenX + maxScreenX) * 0.5;
+            var middleY = (minScreenY + maxScreenY) * 0.5;
+            if (Math.Abs(middleX) < 0.002 && Math.Abs(middleY) < 0.002) break;
+
+            var averageForward = 0.0;
+            foreach (var point in points)
+                averageForward += WpfVector3D.DotProduct(point - center, forward);
+            var averageDepth = distance + averageForward / points.Count;
+            var shiftRight = middleX * aspect * tanHalf * averageDepth;
+            var shiftUp = middleY * tanHalf * averageDepth;
+            center = new System.Windows.Media.Media3D.Point3D(
+                center.X + right.X * shiftRight + up.X * shiftUp,
+                center.Y + right.Y * shiftRight + up.Y * shiftUp,
+                center.Z + right.Z * shiftRight + up.Z * shiftUp);
+        }
+
+        distance = RequiredMapDistance(points, center, right, up, forward, aspect, tanHalf, targetExtent);
+        DqixModelCameraBounds.Fit(mesh, out _, out var radius);
+        return new DqixModelCamera
+        {
+            Center = center,
+            Radius = Math.Max(1e-6, radius),
+            Distance = distance,
+            Yaw = yaw,
+            Pitch = pitch
+        };
+    }
+
+    private static double RequiredMapDistance(IReadOnlyList<System.Windows.Media.Media3D.Point3D> points,
+        System.Windows.Media.Media3D.Point3D center, WpfVector3D right, WpfVector3D up, WpfVector3D forward,
+        double aspect, double tanHalf, double targetExtent)
+    {
+        var distance = 1e-3;
+        foreach (var point in points)
+        {
+            var relative = point - center;
+            var depthOffset = WpfVector3D.DotProduct(relative, forward);
+            var horizontal = WpfVector3D.DotProduct(relative, right);
+            var vertical = WpfVector3D.DotProduct(relative, up);
+            distance = Math.Max(distance, Math.Abs(horizontal) / (targetExtent * aspect * tanHalf) - depthOffset);
+            distance = Math.Max(distance, Math.Abs(vertical) / (targetExtent * tanHalf) - depthOffset);
+            distance = Math.Max(distance, -depthOffset + 1e-3);
+        }
+        return distance * 1.01;
+    }
+
+    private static void GetProjectedMapBounds(IReadOnlyList<System.Windows.Media.Media3D.Point3D> points,
+        System.Windows.Media.Media3D.Point3D center, WpfVector3D right, WpfVector3D up, WpfVector3D forward,
+        double distance, double aspect, double tanHalf, out double minX, out double maxX, out double minY, out double maxY)
+    {
+        minX = minY = double.MaxValue;
+        maxX = maxY = double.MinValue;
+        foreach (var point in points)
+        {
+            var relative = point - center;
+            var depth = Math.Max(1e-3, distance + WpfVector3D.DotProduct(relative, forward));
+            var screenX = WpfVector3D.DotProduct(relative, right) / (aspect * tanHalf * depth);
+            var screenY = WpfVector3D.DotProduct(relative, up) / (tanHalf * depth);
+            minX = Math.Min(minX, screenX);
+            maxX = Math.Max(maxX, screenX);
+            minY = Math.Min(minY, screenY);
+            maxY = Math.Max(maxY, screenY);
+        }
     }
 
     private void RenderCurrentFrame(int width, int height)
