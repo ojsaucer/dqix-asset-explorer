@@ -6659,7 +6659,7 @@ public static class DqixModelIndexCache
 
 {
 
-    const string Header = "dqix-model-index 1";
+    const string Header = "dqix-model-index 2";
 
     const string Footer = "sha256 ";
 
@@ -7277,7 +7277,7 @@ public static class DqixModelIndexCache
 
         // The rows come from the live catalog, so a context can only appear with the rows a rebuild gives it.
 
-        Dictionary<string, List<DqixCatalogRow>> groups = DqixModelResources.AdmittedGroups(library.OccurrenceRecords, token);
+        Dictionary<string, List<DqixCatalogRow>> groups = DqixModelResources.AdmittedGroups(library.OccurrenceRecords, token, options.Workspace);
 
         for (int i = 0; i < index.Contexts.Count; i++)
 

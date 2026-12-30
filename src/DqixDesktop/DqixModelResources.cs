@@ -702,7 +702,7 @@ public sealed class DqixModelResources
                 Check(HashText(meta.DecodedSHA256) && HashText(first.Field("SourceSHA256")), "Missing model identity hash.");
                 var context = new DqixModelContext {
                     Source = first.Field("Source"), OriginalId = first.Field("OriginalId"),
-                    SourcePath = LocalPath(workspace, first.Field("SourcePath")), SourceSHA256 = first.Field("SourceSHA256"),
+                    SourcePath = InventoryPath(workspace, first.Field("SourcePath")), SourceSHA256 = first.Field("SourceSHA256"),
                     NativePath = LocalPath(workspace, meta.DecodedRelativePath), NativeSHA256 = meta.DecodedSHA256,
                     WrapperChain = meta.WrapperChain ?? ""
                 };
@@ -1069,6 +1069,28 @@ public sealed class DqixModelResources
 
         return OccurrenceGroups(occurrences, token, null);
 
+    }
+
+    public static Dictionary<string, List<DqixCatalogRow>> AdmittedGroups(IEnumerable<DqixCatalogRow> occurrences, CancellationToken token, string workspace)
+    {
+        var sourceGroups = OccurrenceGroups(occurrences, token, null);
+        var result = new Dictionary<string, List<DqixCatalogRow>>(StringComparer.Ordinal);
+        foreach (var sourceGroup in sourceGroups.Values)
+        {
+            token.ThrowIfCancellationRequested();
+            DqixCatalogRow first = sourceGroup[0];
+            string sourcePath = first.Field("SourcePath");
+            if (!String.IsNullOrEmpty(sourcePath) && Path.IsPathRooted(sourcePath))
+            {
+                try { sourcePath = InventoryPath(workspace, sourcePath); }
+                catch (Exception) { sourcePath = Path.GetFullPath(sourcePath); }
+            }
+            string key = first.Field("OriginalId") + "\0" + first.Field("Source") + "\0" + first.Field("SourceSHA256") + "\0" + sourcePath;
+            List<DqixCatalogRow> existing;
+            if (result.TryGetValue(key, out existing)) existing.AddRange(sourceGroup);
+            else result.Add(key, new List<DqixCatalogRow>(sourceGroup));
+        }
+        return result;
     }
 
     // Add-DqixReplacementMetadata records the decoded resource behind every candidate. The Models
@@ -2386,7 +2408,7 @@ public sealed class DqixModelResources
                         if (DqixViewerLibrary.Field(row.Key, "OriginalId") != context.OriginalId ||
                             DqixViewerLibrary.Field(row.Key, "Source") != context.Source ||
                             !Same(DqixViewerLibrary.Field(row.Key, "SourceSHA256"), context.SourceSHA256) ||
-                            !Same(LocalPath(workspace, DqixViewerLibrary.Field(row.Key, "SourcePath")), context.SourcePath) ||
+                            !Same(InventoryPath(workspace, DqixViewerLibrary.Field(row.Key, "SourcePath")), context.SourcePath) ||
                             !Same(m.SourceSHA256, context.SourceSHA256) || !Same(m.DecodedSHA256, context.NativeSHA256)) return false;
                         // The palette must be pinned to a file in the model's own verified identity chain: either the
                         // original source (a byte-identical self-contained resource) or the decoded native member (a TEX0
