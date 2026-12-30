@@ -4011,7 +4011,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
     void RenderSoftwareFrame(DqixModelResult result)
     {
         if (surface == null || result == null) return;
-        Bitmap bitmap;
+        Action<DqixModelFrame, string, string> rendered = FrameRendered;
+        bool legacySurfaceRequested = surface.IsHandleCreated && surface.Visible;
+        if (rendered == null && !legacySurfaceRequested) return;
         int width, height;
         if (dsScreen)
         {
@@ -4061,10 +4063,6 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (gpuRendered)
         {
             RecordRenderBackend("GPU", backendSelectionReason);
-            Stopwatch conversionWatch = Stopwatch.StartNew();
-            bitmap = RenderFrameToSurface(renderFrame);
-            conversionWatch.Stop();
-            LastSurfaceConversionMilliseconds = conversionWatch.Elapsed.TotalMilliseconds;
         }
         else
         {
@@ -4078,33 +4076,26 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 ? "GPU init/draw failed; software fallback: " + (gpuViewport == null ? "no GPU viewport" : (!String.IsNullOrEmpty(gpuViewport.FailureReason) ? gpuViewport.FailureReason : gpuViewport.FallbackReason))
                 : backendSelectionReason;
             RecordRenderBackend("software", softwareReason);
-            Stopwatch conversionWatch = Stopwatch.StartNew();
-            bitmap = RenderFrameToSurface(renderFrame);
-            conversionWatch.Stop();
-            LastSurfaceConversionMilliseconds = conversionWatch.Elapsed.TotalMilliseconds;
         }
-        Stopwatch presentationWatch = Stopwatch.StartNew();
-        Bitmap previous = surfaceBitmap; surfaceBitmap = bitmap;
-
-        if (!ReferenceEquals(surface.Image, bitmap)) surface.Image = bitmap; else surface.Invalidate();
-
-        if (previous != null && !ReferenceEquals(previous, bitmap)) previous.Dispose();
-
-        // Paint the completed frame now so a later tick cannot coalesce two renders into one paint.
-
-        if (surface.IsHandleCreated && surface.Visible) surface.Update();
-        presentationWatch.Stop();
-        LastSurfacePresentationMilliseconds = presentationWatch.Elapsed.TotalMilliseconds;
-
-        Action<DqixModelFrame, string, string> rendered = FrameRendered;
         if (rendered != null)
         {
             try { rendered(renderFrame, lastRenderBackend, lastRenderBackendReason); }
             catch (Exception error) { System.Diagnostics.Trace.WriteLine("DQIX external model frame presentation failed: " + error.Message); }
         }
-
+        if (!legacySurfaceRequested) return;
+        Stopwatch conversionWatch = Stopwatch.StartNew();
+        Bitmap bitmap = RenderFrameToSurface(renderFrame);
+        conversionWatch.Stop();
+        LastSurfaceConversionMilliseconds = conversionWatch.Elapsed.TotalMilliseconds;
+        Stopwatch presentationWatch = Stopwatch.StartNew();
+        Bitmap previous = surfaceBitmap; surfaceBitmap = bitmap;
+        if (!ReferenceEquals(surface.Image, bitmap)) surface.Image = bitmap; else surface.Invalidate();
+        if (previous != null && !ReferenceEquals(previous, bitmap)) previous.Dispose();
+        // Paint the completed frame now so a later tick cannot coalesce two renders into one paint.
+        if (surface.IsHandleCreated && surface.Visible) surface.Update();
+        presentationWatch.Stop();
+        LastSurfacePresentationMilliseconds = presentationWatch.Elapsed.TotalMilliseconds;
     }
-
     void RecordRenderBackend(string backendName, string reason)
     {
         string normalized = reason ?? "";
@@ -7630,6 +7621,7 @@ public sealed class DqixGpuViewport : IDisposable
 
         options.Width = target.Width;
         options.Height = target.Height;
+        options.ReadbackTargetBgra = target.Pixels;
         options.BackgroundR = (byte)raster.BackgroundR;
         options.BackgroundG = (byte)raster.BackgroundG;
         options.BackgroundB = (byte)raster.BackgroundB;
@@ -7651,21 +7643,9 @@ public sealed class DqixGpuViewport : IDisposable
         LastDrawMilliseconds = frame.DrawMilliseconds;
         LastReadbackMilliseconds = frame.ReadbackMilliseconds;
         LastReadbackCopyMilliseconds = frame.ReadbackCopyMilliseconds;
-        byte[] source = frame.PixelsRgba;
-        byte[] destination = target.Pixels;
-        if (source == null || destination == null || source.Length != destination.Length) return false;
-        int bgB = raster.BackgroundB, bgG = raster.BackgroundG, bgR = raster.BackgroundR;
-        bool hasGeometry = false;
-        Stopwatch pixelCopyWatch = Stopwatch.StartNew();
-        for (int i = 0; i < source.Length; i += 4)
-        {
-            byte r = source[i], g = source[i + 1], b = source[i + 2];
-            destination[i] = b; destination[i + 1] = g; destination[i + 2] = r; destination[i + 3] = 255;
-            if (!hasGeometry && (r != bgR || g != bgG || b != bgB)) hasGeometry = true;
-        }
-        pixelCopyWatch.Stop();
-        LastGpuPixelCopyMilliseconds = pixelCopyWatch.Elapsed.TotalMilliseconds;
-        lastFrameBlank = !hasGeometry;
+        if (!ReferenceEquals(frame.PixelsBgra, target.Pixels)) return false;
+        LastGpuPixelCopyMilliseconds = 0.0;
+        lastFrameBlank = !frame.HasVisibleGeometry;
         lastUsedIgnoreAlphaFallback = frame.UsedIgnoreAlphaFallback;
         lastUsedNativeOpacityFallback = frame.UsedNativeOpacityDisabledFallback;
         lastUsedTwoSidedFallback = frame.UsedTwoSidedFallback;
@@ -7674,7 +7654,7 @@ public sealed class DqixGpuViewport : IDisposable
         // A frame that is still blank after the GPU fallback chain is returned as a blank GPU
         // frame (not a software fallback): the preview's blank-rest logic then tries the first
         // clip pose or the turned camera and re-enters the GPU path with that state.
-        target.HasVisibleGeometry = hasGeometry;
+        target.HasVisibleGeometry = frame.HasVisibleGeometry;
         target.UsedTurnedYawFallback = false;
         triangles = frame.Triangles;
         return true;

@@ -36,6 +36,7 @@ namespace Dqix.Rendering.OpenGL
         public const int GL_CLAMP_TO_EDGE = 0x812F;
         public const int GL_MIRRORED_REPEAT = 0x8370;
         public const uint GL_RGBA = 0x1908;
+        public const uint GL_BGRA = 0x80E1;
         public const int GL_RGBA8 = 0x8058;
         public const int GL_RGBA32F = 0x8814;
         public const uint GL_FRAMEBUFFER = 0x8D40;

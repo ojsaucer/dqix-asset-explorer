@@ -206,6 +206,8 @@ namespace Dqix.Rendering
         public bool FallbackTwoSidedWhenBlank;
         public bool FallbackIgnoreAlphaWhenBlank;
         public bool FallbackTurnedYawWhenBlank;
+        // Optional reusable BGRA destination supplied by a UI presenter.
+        public byte[] ReadbackTargetBgra;
         // Fallback camera yaw in radians (same parameterisation as RenderCamera.FromOrbit).
         public double TurnedYaw = 0.0;
     }
@@ -216,6 +218,8 @@ namespace Dqix.Rendering
         public int Height;
         // RGBA8888, top row first, straight alpha. Opaque unless the frame requested transparency.
         public byte[] PixelsRgba = Array.Empty<byte>();
+        // Set when the caller supplied RenderFrameOptions.ReadbackTargetBgra. Valid until the next frame.
+        public byte[] PixelsBgra;
         public int DrawCalls;
         public int Triangles;
         public int Vertices;

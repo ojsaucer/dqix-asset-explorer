@@ -978,7 +978,8 @@ void main() {
             result.UsedNativeOpacityDisabledFallback = attempt.DisabledNativeOpacity;
             result.UsedTwoSidedFallback = attempt.ForcedTwoSided;
             result.UsedTurnedYawFallback = turned;
-            result.PixelsRgba = topDown;
+            if (options.ReadbackTargetBgra == null) { result.PixelsRgba = topDown; result.PixelsBgra = null; }
+            else { result.PixelsRgba = Array.Empty<byte>(); result.PixelsBgra = options.ReadbackTargetBgra; }
             result.CpuMilliseconds = (Stopwatch.GetTimestamp() - startTicks) * 1000.0 / Stopwatch.Frequency;
             return result;
         }
@@ -1103,12 +1104,15 @@ void main() {
         void Readback(int width, int height, RenderFrameOptions options, RenderAttemptResult result)
         {
             int bytes = width * height * 4;
-            if (topDown.Length != bytes)
+            byte[] targetBgra = options.ReadbackTargetBgra;
+            if (targetBgra != null && targetBgra.Length != bytes)
+                throw new ArgumentException("Readback target size does not match the frame.", "options");
+            if (targetBgra == null && topDown.Length != bytes)
             {
                 topDown = new byte[bytes];
                 bottomUp = new byte[bytes];
             }
-            if (readCapacity < bytes)
+            if (targetBgra == null && readCapacity < bytes)
             {
                 if (readBuffer != IntPtr.Zero) Marshal.FreeHGlobal(readBuffer);
                 readBuffer = Marshal.AllocHGlobal(bytes);
@@ -1116,27 +1120,57 @@ void main() {
             }
             Gl.glPixelStorei(Gl.GL_PACK_ALIGNMENT, 1);
             Stopwatch readbackWatch = Stopwatch.StartNew();
-            Gl.glReadPixels(0, 0, width, height, Gl.GL_RGBA, Gl.GL_UNSIGNED_BYTE, readBuffer);
+            if (targetBgra == null)
+            {
+                Gl.glReadPixels(0, 0, width, height, Gl.GL_RGBA, Gl.GL_UNSIGNED_BYTE, readBuffer);
+            }
+            else
+            {
+                GCHandle pinned = GCHandle.Alloc(targetBgra, GCHandleType.Pinned);
+                try { Gl.glReadPixels(0, 0, width, height, Gl.GL_BGRA, Gl.GL_UNSIGNED_BYTE, pinned.AddrOfPinnedObject()); }
+                finally { pinned.Free(); }
+            }
             readbackWatch.Stop();
             result.ReadbackMilliseconds += readbackWatch.Elapsed.TotalMilliseconds;
             Stopwatch copyWatch = Stopwatch.StartNew();
-            Marshal.Copy(readBuffer, bottomUp, 0, bytes);
             glBindFramebuffer(Gl.GL_FRAMEBUFFER, 0);
             int stride = width * 4;
-            for (int y = 0; y < height; y++) Buffer.BlockCopy(bottomUp, (height - 1 - y) * stride, topDown, y * stride, stride);
-            // The contract and software frame output are opaque; blended draws must not lower alpha.
-            for (int i = 3; i < bytes; i += 4) topDown[i] = 255;
+            byte[] pixels;
+            if (targetBgra == null)
+            {
+                Marshal.Copy(readBuffer, bottomUp, 0, bytes);
+                for (int y = 0; y < height; y++) Buffer.BlockCopy(bottomUp, (height - 1 - y) * stride, topDown, y * stride, stride);
+                pixels = topDown;
+            }
+            else
+            {
+                for (int y = 0; y < height / 2; y++)
+                {
+                    int top = y * stride, bottom = (height - 1 - y) * stride;
+                    for (int x = 0; x < stride; x++)
+                    {
+                        byte value = targetBgra[top + x];
+                        targetBgra[top + x] = targetBgra[bottom + x];
+                        targetBgra[bottom + x] = value;
+                    }
+                }
+                pixels = targetBgra;
+            }
+            // The frame output is opaque; blended draws must not lower alpha.
+            for (int i = 3; i < bytes; i += 4) pixels[i] = 255;
             byte bgR = options.BackgroundR, bgG = options.BackgroundG, bgB = options.BackgroundB;
             bool visible = false;
             for (int i = 0; i < bytes; i += 4)
             {
-                if (topDown[i] != bgR || topDown[i + 1] != bgG || topDown[i + 2] != bgB) { visible = true; break; }
+                bool different = targetBgra == null
+                    ? pixels[i] != bgR || pixels[i + 1] != bgG || pixels[i + 2] != bgB
+                    : pixels[i] != bgB || pixels[i + 1] != bgG || pixels[i + 2] != bgR;
+                if (different) { visible = true; break; }
             }
             result.HasVisibleGeometry = visible;
             copyWatch.Stop();
             result.ReadbackCopyMilliseconds += copyWatch.Elapsed.TotalMilliseconds;
         }
-
         // Software-equivalent blank-model checks and turned camera (radians, same orbit as
         // RenderCamera.FromOrbit / DqixModelCamera).
         static bool CameraOrbit(RenderCamera camera, out double yaw, out double pitch, out double distance)
