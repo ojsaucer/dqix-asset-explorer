@@ -322,7 +322,18 @@ public static class DqixModelCacheTrace
         Log(step, path, "EXCEPTION_TYPE=" + (error == null ? "(null)" : error.GetType().FullName) +
             " HRESULT=" + (error == null ? "(null)" : "0x" + error.HResult.ToString("X8", CultureInfo.InvariantCulture)) +
             " MESSAGE=" + (error == null ? "(null)" : error.Message) + " STACK=" + (error == null ? "(null)" : error.ToString().Replace("\r", "\\r").Replace("\n", "\\n")));
-        Snapshot("failure-state", path, cache, workspace);
+        Snapshot("failure-state.staging", path, cache, workspace);
+        string target = ExceptionPath(error == null ? null : error.Message);
+        if (!String.IsNullOrEmpty(target) && !String.Equals(target, path, StringComparison.OrdinalIgnoreCase))
+            Snapshot("failure-state.exception-target", target, cache, workspace);
+    }
+    static string ExceptionPath(string message)
+    {
+        if (String.IsNullOrEmpty(message)) return null;
+        int start = message.IndexOf("file '", StringComparison.OrdinalIgnoreCase);
+        if (start < 0) return null;
+        start += 6; int end = message.IndexOf('\'', start);
+        return end > start ? message.Substring(start, end - start) : null;
     }
     public static void Around(string step, string path, string cache, string workspace, Action action)
     {
@@ -3192,7 +3203,6 @@ public sealed class DqixModelResources
             });
             privateCacheChecked = true;
         }
-        DqixModelCacheTrace.Watch(cache, "cache-root", true);
         if (progress != null) progress("Verifying exact native source/member identity...");
         byte[] native = VerifyNative(context, token);
         string pending = LocalPath(cache, "pending-" + Guid.NewGuid().ToString("N"));
@@ -3202,7 +3212,6 @@ public sealed class DqixModelResources
                 throw new DqixViewerStartup.PrivateRuleUnavailableException(pending, null);
             DqixViewerStartup.NoLinks(pending);
         });
-        DqixModelCacheTrace.Watch(pending, "pending", true);
         List<Binding> bindings = null;
         Task earlyConversion = null;
         CancellationTokenSource earlyCancel = null;
