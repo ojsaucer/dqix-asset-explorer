@@ -1,0 +1,105 @@
+# Focused check for the one shared heavy-operation lock:
+# take, refuse a second caller by holder/name, expire a stale lease, and release.
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+. (Join-Path $repoRoot 'ci\Invoke-DqixExclusive.ps1')
+$checks = 0
+function Assert([bool]$Ok, [string]$Name) {
+    if (!$Ok) { throw ("FAIL: " + $Name) }
+    $script:checks++
+    Write-Host ("PASS: " + $Name)
+}
+function Get-Record([string]$Path) {
+    if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    return (Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json)
+}
+$root = $null
+$lease = $null
+$lease2 = $null
+$lease3 = $null
+$lease4 = $null
+try {
+    $base = if (Test-Path -LiteralPath 'J:\' -PathType Container) { 'J:\dqix-agent4-workspace-2026-12-29' } else { $env:TEMP }
+    $root = Join-Path $base ('focused-exclusive-lock-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
+    $lockDir = Join-Path $root 'locks'
+    [void][IO.Directory]::CreateDirectory($root)
+
+    # 1. Take the shared lock and inspect its record.
+    $lease = Enter-DqixExclusive -Name 'gate' -Operation 'focused holder' -Owner 'focused-owner' -Directory $lockDir -StaleAfterSeconds 3600
+    $lockPath = Get-DqixExclusiveLockPath -Directory $lockDir
+    Assert ($lease.LockPath -ieq $lockPath -and (Split-Path -Leaf $lockPath) -ceq 'operation.lock') 'one shared lock file is used for every heavy operation'
+    Assert (Test-Path -LiteralPath $lockPath -PathType Leaf) 'taking the lock creates the shared lock file'
+    $record = Get-Record $lockPath
+    Assert ($null -ne $record -and [string]$record.name -ceq 'gate' -and [string]$record.operation -ceq 'focused holder' -and [string]$record.owner -ceq 'focused-owner') 'lock record names the operation, owner and holder'
+    Assert ([int]$record.staleAfterSeconds -eq 3600 -and [string]$record.expiresAtUtc.Length -gt 0 -and [string]$record.token.Length -gt 0) 'lock record carries the bounded lease expiry'
+
+    # 2. A second caller using a different operation name is refused and told the holder and name.
+    $rejectText = ''
+    try {
+        $unexpected = Enter-DqixExclusive -Name 'coverage' -Operation 'focused second caller' -Directory $lockDir -TimeoutSeconds 0
+        Exit-DqixExclusive -Lease $unexpected
+    } catch { $rejectText = $_.Exception.Message }
+    Assert ($rejectText -match "DQIX exclusive operation 'coverage' refused" -and $rejectText -match "held by operation 'gate'" -and $rejectText -match 'focused holder' -and $rejectText -match "Holder lock name: 'gate'") 'a second caller is refused and the message names the holder and holder name'
+
+    # Also prove refusal across a real second PowerShell process.
+    $worker = Join-Path $root 'second-caller.ps1'
+    @'
+param([string]$Helper, [string]$Directory)
+$ErrorActionPreference = 'Stop'
+. $Helper
+try {
+    $other = Enter-DqixExclusive -Name 'benchmark' -Operation 'child second caller' -Directory $Directory -TimeoutSeconds 0
+    Exit-DqixExclusive -Lease $other
+    Write-Output 'ACQUIRED'
+} catch {
+    Write-Output $_.Exception.Message
+}
+'@ | Set-Content -LiteralPath $worker -Encoding UTF8
+    $childText = @(& (Join-Path $PSHOME 'powershell.exe') -NoProfile -STA -ExecutionPolicy Bypass -File $worker -Helper (Join-Path $repoRoot 'ci\Invoke-DqixExclusive.ps1') -Directory $lockDir 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
+    Assert ($childText -notmatch 'ACQUIRED' -and $childText -match "DQIX exclusive operation 'benchmark' refused" -and $childText -match "held by operation 'gate'" -and $childText -match "Holder lock name: 'gate'") 'a separate process is refused by the shared lock and reports the holder'
+
+    # 3. Release deletes the lock file and a later operation can take it.
+    Exit-DqixExclusive -Lease $lease
+    $lease = $null
+    Assert (!(Test-Path -LiteralPath $lockPath)) 'release removes the shared lock file'
+    $lease2 = Enter-DqixExclusive -Name 'rom-prep' -Operation 'after release' -Directory $lockDir -StaleAfterSeconds 1
+    Assert (Test-Path -LiteralPath $lockPath -PathType Leaf) 'another operation can take the lock after release'
+
+    # 4. An expired lease is replaced by the next caller; the old holder cannot delete the new lock.
+    Start-Sleep -Milliseconds 1300
+    $lease3 = Enter-DqixExclusive -Name 'benchmark' -Operation 'stale takeover' -Directory $lockDir -StaleAfterSeconds 60
+    $record3 = Get-Record $lockPath
+    Assert ($lease3.StaleReplaced -eq $true -and $null -ne $record3 -and [string]$record3.name -ceq 'benchmark' -and [string]$record3.operation -ceq 'stale takeover') 'a lease older than its bounded age is stale and is replaced'
+    Exit-DqixExclusive -Lease $lease2
+    $lease2 = $null
+    $recordStill = Get-Record $lockPath
+    Assert ($null -ne $recordStill -and [string]$recordStill.name -ceq 'benchmark') 'the old expired holder release does not delete the new lock'
+    Exit-DqixExclusive -Lease $lease3
+    $lease3 = $null
+    Assert (!(Test-Path -LiteralPath $lockPath)) 'releasing the new holder removes the shared lock file'
+
+    # 5. A leftover expired lock file with no live handle is also replaced.
+    $oldStart = [DateTime]::UtcNow.AddHours(-2)
+    $oldMeta = [ordered]@{
+        schemaVersion = 1; kind = 'dqix-exclusive-lock'; name = 'coverage'; owner = 'dead-owner'; processId = 999999;
+        machine = $env:COMPUTERNAME; startTimeUtc = $oldStart.ToString('o'); staleAfterSeconds = 60;
+        expiresAtUtc = $oldStart.AddSeconds(60).ToString('o'); operation = 'crashed coverage'; token = 'stale'
+    }
+    [IO.File]::WriteAllText($lockPath, ($oldMeta | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding($false)))
+    $lease4 = Enter-DqixExclusive -Name 'gate' -Operation 'after stale file' -Directory $lockDir -StaleAfterSeconds 3600
+    $record4 = Get-Record $lockPath
+    Assert ($lease4.StaleReplaced -eq $true -and $null -ne $record4 -and [string]$record4.name -ceq 'gate') 'a leftover expired lock file expires on its own and is replaced'
+    Exit-DqixExclusive -Lease $lease4
+    $lease4 = $null
+    Assert (!(Test-Path -LiteralPath $lockPath)) 'final release leaves no lock file behind'
+
+    Write-Output ("PASS: {0} exclusive-operation lock checks." -f $checks)
+} finally {
+    foreach ($item in @($lease4, $lease3, $lease2, $lease)) {
+        if ($null -ne $item) { try { Exit-DqixExclusive -Lease $item } catch { } }
+    }
+    if ($null -ne $root -and (Test-Path -LiteralPath $root)) { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+}

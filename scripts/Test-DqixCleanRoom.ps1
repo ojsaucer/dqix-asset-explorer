@@ -22,12 +22,9 @@ function Child([string]$Arguments, [string]$LogPath) {
     $result=Invoke-DqixValidationProcess $Arguments $LogPath ($TimeoutMinutes*60000)
     if ($result.ExitCode -ne 0) { throw "Clean-room child failed (exit $($result.ExitCode)); see $LogPath.stderr and $LogPath.stdout" }
 }
-$romPrepLease = Enter-DqixExclusive -Name 'rom-prep' -Operation 'clean-room fresh preparation'
-try {
-    Child ('-NoProfile -STA -ExecutionPolicy Bypass -File "'+$bundle.OutputDirectory+'\Prepare-DqixWorkspace.ps1" -RomPath "'+$RomPath+'" -Workspace "'+$dataRoot+'" -NoGui') $log
-} finally {
-    Exit-DqixExclusive -Lease $romPrepLease
-}
+# The clean-room holds the one shared operation lock (gate) for the whole run. The child
+# preparation is part of that same holder, so it must not take the lock a second time.
+Child ('-NoProfile -STA -ExecutionPolicy Bypass -File "'+$bundle.OutputDirectory+'\Prepare-DqixWorkspace.ps1" -RomPath "'+$RomPath+'" -Workspace "'+$dataRoot+'" -NoGui -SkipExclusiveLock') $log
 $romHash = (Get-FileHash -LiteralPath $RomPath -Algorithm SHA256).Hash.ToLowerInvariant()
 $prepared = Read-DqixPreparedWorkspace (Get-DqixRomScope $dataRoot $romHash) $romHash
 if (!$prepared) { throw 'Clean-room preparation did not produce a verified checkpoint receipt.' }

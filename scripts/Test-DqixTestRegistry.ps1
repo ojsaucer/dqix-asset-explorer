@@ -109,4 +109,8 @@ $registryGate=New-Object 'System.Collections.Generic.HashSet[string]' ([StringCo
 foreach($entry in $entries){ if($entry.Gate){ Assert ($registryGate.Add([string]$entry.Name)) "Registry marks $($entry.Name) as a gate entry twice." } }
 foreach($suite in $gateSet){ Assert ($registryGate.Contains($suite)) "Gate runs an unregistered suite: $suite" }
 foreach($suite in $registryGate){ Assert ($gateSet.Contains($suite)) "Registry claims gate coverage the gate does not run: $suite" }
+. (Join-Path $repoRoot 'ci\DqixTestRegistration.ps1')
+$registrationProtection=Test-DqixRegisteredSuiteProtection -RepoRoot $repoRoot
+Assert ($registrationProtection.Ok) ("Registered suite protection failed: " + ($registrationProtection.Failures -join '; '))
+foreach($registrationMessage in $registrationProtection.Messages){ Write-Output $registrationMessage }
 Write-Output ("PASS: $checks test registry checks ({0} scripts, {1} drivers, {2} gate suites, {3} unverified)." -f $entries.Count,$drivers.Count,$gateSet.Count,@($entries|Where-Object{$_.Classification -ceq 'unverified'}).Count)

@@ -5977,6 +5977,34 @@
                       "UiSwitch": false
                     },
                     "Note": "Read-only prepared workspace completeness checker. Reads every stage-*.json manifest and checks that each listed output path exists on disk. Reports total listed outputs, present, missing, missing paths grouped by folder, the first 50 missing paths and the count of the rest. -Subtree (alias -Folder) checks one folder subtree only. Writes nothing and repairs nothing. Kept out of the ROM-free gate because it needs a prepared workspace. Measured 2026-12-29 on J: build b-0cf8eb52468f: 154358 listed, 137062 present, 17296 missing."
+                  },
+                  {
+                    "Name": "tests/agent4/Test-DqixExclusiveLock.ps1",
+                    "Area": "validation",
+                    "Classification": "rom-free",
+                    "Gate": false,
+                    "Prerequisites": [],
+                    "Params": {
+                      "RomPath": false,
+                      "Checkpoint": false,
+                      "Workspace": false,
+                      "UiSwitch": false
+                    },
+                    "Note": "Focused check for the one shared heavy-operation lock: take, refuse a second caller with the holder and lock name, expire a stale lease, and release. Uses a private temporary lock directory and never takes the machine lock."
+                  },
+                  {
+                    "Name": "tests/agent4/Test-DqixTestRegistrationGuard.ps1",
+                    "Area": "validation",
+                    "Classification": "rom-free",
+                    "Gate": false,
+                    "Prerequisites": [],
+                    "Params": {
+                      "RomPath": false,
+                      "Checkpoint": false,
+                      "Workspace": false,
+                      "UiSwitch": false
+                    },
+                    "Note": "Focused check for automated test-registration protection on a synthetic fixture: a removed suite fails, a renamed suite fails, an explicit removal allowlist entry passes with its reason printed, an allowlisted skip passes and is counted as skipped with its reason printed, and an unallowlisted skip fails without being counted as passed."
                   }
               ],
     "Drivers":  [

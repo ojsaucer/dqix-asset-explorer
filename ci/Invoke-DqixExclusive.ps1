@@ -1,22 +1,29 @@
-# Shared machine-wide lock for expensive DQIX operations.
+# Shared machine-wide exclusive-operation lock for heavy DQIX work.
 #
 # Dot-source this file, then:
 #   . .\ci\Invoke-DqixExclusive.ps1
 #   $lease = Enter-DqixExclusive -Name gate -Operation 'full ROM-free gate'
 #   try { ... } finally { Exit-DqixExclusive -Lease $lease }
 #
-# Locks are files under J:\dqix-locks (or $env:DQIX_LOCK_DIR, or -Directory). The holder
-# keeps an open FileStream (ReadWrite, sharing Read and Delete), so a killed process releases
-# the OS handle at once and the next operation can acquire the same lock file. Normal exit
-# deletes the file. The file records the owner, process, machine, operation and UTC start
-# time while held. Named operations: gate, rom-prep, workspace, coverage, benchmark. Focused tests and
-# source work do not take a lock.
+# Every heavy operation (gate, rom-prep, workspace, coverage, benchmark) uses the same lock
+# file: J:\dqix-locks\operation.lock (or $env:DQIX_LOCK_DIR, or -Directory). One holder at a
+# time. A second caller is refused and told the holder's lock name, operation, owner, process,
+# machine and start time. The holder keeps an open FileStream (ReadWrite, sharing Read and
+# Delete), so a killed process releases the OS handle at once. A lease expires after
+# -StaleAfterSeconds (default 14400 = 4 hours); an expired lease can be replaced by the next
+# caller. Normal exit deletes only this lease's own lock file. Focused tests and source work do
+# not take a lock.
 
 function Get-DqixExclusiveDirectory {
     param([string]$Directory)
     if (![string]::IsNullOrWhiteSpace($Directory)) { return [IO.Path]::GetFullPath($Directory) }
     if (![string]::IsNullOrWhiteSpace($env:DQIX_LOCK_DIR)) { return [IO.Path]::GetFullPath($env:DQIX_LOCK_DIR) }
     return 'J:\dqix-locks'
+}
+
+function Get-DqixExclusiveLockPath {
+    param([string]$Directory = '')
+    return (Join-Path (Get-DqixExclusiveDirectory -Directory $Directory) 'operation.lock')
 }
 
 function Read-DqixExclusiveRecord {
@@ -33,6 +40,40 @@ function Read-DqixExclusiveRecord {
     return $null
 }
 
+function Get-DqixExclusiveRecordField {
+    param($Record, [string]$Field)
+    if ($null -eq $Record) { return '' }
+    $property = $Record.PSObject.Properties[$Field]
+    if ($null -eq $property -or $null -eq $property.Value) { return '' }
+    return [string]$property.Value
+}
+
+function Test-DqixExclusiveRecordExpired {
+    param($Record, [DateTime]$NowUtc, [int]$FallbackStaleAfterSeconds)
+    if ($null -eq $Record) { return $false }
+    $expiresText = Get-DqixExclusiveRecordField -Record $Record -Field 'expiresAtUtc'
+    if (![string]::IsNullOrWhiteSpace($expiresText)) {
+        try {
+            $expires = [DateTimeOffset]::Parse($expiresText, [Globalization.CultureInfo]::InvariantCulture)
+            if ($expires.UtcDateTime -le $NowUtc.ToUniversalTime()) { return $true }
+        } catch { }
+    }
+    $startText = Get-DqixExclusiveRecordField -Record $Record -Field 'startTimeUtc'
+    if (![string]::IsNullOrWhiteSpace($startText)) {
+        try {
+            $started = [DateTimeOffset]::Parse($startText, [Globalization.CultureInfo]::InvariantCulture).UtcDateTime
+            $limit = $FallbackStaleAfterSeconds
+            $recordedLimit = Get-DqixExclusiveRecordField -Record $Record -Field 'staleAfterSeconds'
+            if (![string]::IsNullOrWhiteSpace($recordedLimit)) {
+                $parsedLimit = 0
+                if ([int]::TryParse($recordedLimit, [ref]$parsedLimit) -and $parsedLimit -gt 0) { $limit = $parsedLimit }
+            }
+            if ($limit -gt 0 -and ($NowUtc.ToUniversalTime() - $started).TotalSeconds -ge $limit) { return $true }
+        } catch { }
+    }
+    return $false
+}
+
 function Enter-DqixExclusive {
     [CmdletBinding()]
     param(
@@ -40,7 +81,8 @@ function Enter-DqixExclusive {
         [string]$Operation = '',
         [string]$Owner = '',
         [double]$TimeoutSeconds = 0,
-        [string]$Directory = ''
+        [string]$Directory = '',
+        [ValidateRange(1, 604800)][int]$StaleAfterSeconds = 14400
     )
     $lockDir = Get-DqixExclusiveDirectory -Directory $Directory
     if (!(Test-Path -LiteralPath $lockDir -PathType Container)) {
@@ -49,12 +91,17 @@ function Enter-DqixExclusive {
             throw ("DQIX lock '{0}' cannot use lock directory '{1}': {2}" -f $Name, $lockDir, $_.Exception.Message)
         }
     }
-    $lockPath = Join-Path $lockDir ($Name + '.lock')
+    $lockPath = Get-DqixExclusiveLockPath -Directory $Directory
     if ([string]::IsNullOrWhiteSpace($Owner)) { $Owner = ($env:USERNAME + '@' + $env:COMPUTERNAME) }
     if ([string]::IsNullOrWhiteSpace($Operation)) { $Operation = $Name }
     $started = [DateTime]::UtcNow
+    $expires = $started.AddSeconds($StaleAfterSeconds)
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $waitedNotified = $false
+    $token = [Guid]::NewGuid().ToString('N')
+    $previousRecord = Read-DqixExclusiveRecord -LockPath $lockPath
+    $staleReplaced = $false
+    $takeoverAttempts = 0
     while ($true) {
         $stream = $null
         try {
@@ -69,8 +116,11 @@ function Enter-DqixExclusive {
                     processId        = $PID
                     machine          = $env:COMPUTERNAME
                     startTimeUtc     = $started.ToString('o')
+                    staleAfterSeconds = $StaleAfterSeconds
+                    expiresAtUtc     = $expires.ToString('o')
                     operation        = $Operation
                     workingDirectory = (Get-Location).Path
+                    token            = $token
                 }
                 $json = $meta | ConvertTo-Json -Compress
                 $bytes = (New-Object Text.UTF8Encoding($false)).GetBytes($json)
@@ -82,31 +132,64 @@ function Enter-DqixExclusive {
                 $stream = $null
                 throw
             }
+            if ($null -ne $previousRecord) {
+                if (Test-DqixExclusiveRecordExpired -Record $previousRecord -NowUtc $started -FallbackStaleAfterSeconds $StaleAfterSeconds) {
+                    $staleReplaced = $true
+                }
+            }
             return [pscustomobject]@{
-                Name        = $Name
-                LockPath    = $lockPath
-                Owner       = $Owner
-                Operation   = $Operation
-                StartedUtc  = $started
-                Stream      = $stream
+                Name              = $Name
+                LockPath          = $lockPath
+                Owner             = $Owner
+                Operation         = $Operation
+                StartedUtc        = $started
+                ExpiresUtc        = $expires
+                StaleAfterSeconds = $StaleAfterSeconds
+                Token             = $token
+                StaleReplaced     = $staleReplaced
+                PreviousRecord    = $previousRecord
+                Stream            = $stream
             }
         } catch {
             if ($null -ne $stream) { try { $stream.Dispose() } catch { } }
             $errorMessage = $_.Exception.Message
+            $record = Read-DqixExclusiveRecord -LockPath $lockPath
+            $expired = Test-DqixExclusiveRecordExpired -Record $record -NowUtc ([DateTime]::UtcNow) -FallbackStaleAfterSeconds $StaleAfterSeconds
+            if ($expired -and $takeoverAttempts -lt 3) {
+                $takeoverAttempts++
+                try {
+                    if (Test-Path -LiteralPath $lockPath -PathType Leaf) { [IO.File]::Delete($lockPath) }
+                    $previousRecord = $record
+                    continue
+                } catch { }
+            }
             $elapsed = $watch.Elapsed.TotalSeconds
             if ($TimeoutSeconds -le 0 -or $elapsed -ge $TimeoutSeconds) {
-                $record = Read-DqixExclusiveRecord -LockPath $lockPath
-                $holder = 'another process'
+                $holderName = 'unknown'
+                $holderText = 'another process (lock metadata is missing or unreadable)'
                 if ($null -ne $record) {
-                    $holder = ("owner={0} process={1} machine={2} since={3} operation={4}" -f $record.owner, $record.processId, $record.machine, $record.startTimeUtc, $record.operation)
+                    $holderName = Get-DqixExclusiveRecordField -Record $record -Field 'name'
+                    if ([string]::IsNullOrWhiteSpace($holderName)) { $holderName = 'unknown' }
+                    $holderOwner = Get-DqixExclusiveRecordField -Record $record -Field 'owner'
+                    $holderPid = Get-DqixExclusiveRecordField -Record $record -Field 'processId'
+                    $holderMachine = Get-DqixExclusiveRecordField -Record $record -Field 'machine'
+                    $holderSince = Get-DqixExclusiveRecordField -Record $record -Field 'startTimeUtc'
+                    $holderOperation = Get-DqixExclusiveRecordField -Record $record -Field 'operation'
+                    $holderText = ("operation '{0}' for '{1}' by {2} (process {3} on {4}, since {5})" -f $holderName, $holderOperation, $holderOwner, $holderPid, $holderMachine, $holderSince)
                 }
-                throw ("DQIX exclusive operation '{0}' is busy: lock file '{1}' is held by {2}. Waited {3:N1}s. Wait for the other operation to finish, or rerun with -TimeoutSeconds to wait longer. ({4})" -f $Name, $lockPath, $holder, $elapsed, $errorMessage)
+                throw ("DQIX exclusive operation '{0}' refused: the shared heavy-operation lock is held by {1}. Caller: '{0}' ({2}). Holder lock name: '{3}'. Lock file: '{4}'. Waited {5:N1}s. Wait for the holder to finish, or rerun with -TimeoutSeconds to wait longer. ({6})" -f $Name, $holderText, $Operation, $holderName, $lockPath, $elapsed, $errorMessage)
             }
             if (!$waitedNotified) {
                 $waitedNotified = $true
-                $record = Read-DqixExclusiveRecord -LockPath $lockPath
-                $holder = if ($null -ne $record) { ("{0} pid {1} since {2}" -f $record.owner, $record.processId, $record.startTimeUtc) } else { 'another process' }
-                Write-Host ("DQIX lock '{0}' is busy ({1}); waiting up to {2}s..." -f $Name, $holder, $TimeoutSeconds)
+                if ($null -ne $record) {
+                    $holderName = Get-DqixExclusiveRecordField -Record $record -Field 'name'
+                    $holderOwner = Get-DqixExclusiveRecordField -Record $record -Field 'owner'
+                    $holderPid = Get-DqixExclusiveRecordField -Record $record -Field 'processId'
+                    $holderSince = Get-DqixExclusiveRecordField -Record $record -Field 'startTimeUtc'
+                    Write-Host ("DQIX lock '{0}' is busy (holder '{1}', owner {2}, pid {3}, since {4}); waiting up to {5}s..." -f $Name, $holderName, $holderOwner, $holderPid, $holderSince, $TimeoutSeconds)
+                } else {
+                    Write-Host ("DQIX lock '{0}' is busy (holder metadata unreadable); waiting up to {1}s..." -f $Name, $TimeoutSeconds)
+                }
             }
             Start-Sleep -Milliseconds 200
         }
@@ -120,7 +203,14 @@ function Exit-DqixExclusive {
     $stream = $Lease.Stream
     $Lease.Stream = $null
     if ($null -ne $stream) {
-        try { [IO.File]::Delete($Lease.LockPath) } catch { }
+        try {
+            if ($Lease.PSObject.Properties['LockPath'] -and $Lease.PSObject.Properties['Token']) {
+                $current = Read-DqixExclusiveRecord -LockPath $Lease.LockPath
+                if ($null -ne $current -and (Get-DqixExclusiveRecordField -Record $current -Field 'token') -ceq [string]$Lease.Token) {
+                    [IO.File]::Delete($Lease.LockPath)
+                }
+            }
+        } catch { }
         try { $stream.Dispose() } catch { }
     }
 }
