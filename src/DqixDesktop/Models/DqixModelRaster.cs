@@ -171,6 +171,7 @@ public sealed class DqixModelCamera
 public static class DqixModelCameraBounds
 {
     public const double OutlierMads = 64.0;
+    const double MinRadius = 0.0;
     static double Axis(Point3D p, int axis) { return axis == 0 ? p.X : axis == 1 ? p.Y : p.Z; }
     public static List<Point3D> WithoutOutliers(List<Point3D> points)
     {
@@ -204,7 +205,7 @@ public static class DqixModelCameraBounds
     static void FitPoints(List<Point3D> points, out Point3D center, out double radius)
     {
         List<Point3D> kept = WithoutOutliers(points);
-        if (kept == null || kept.Count == 0) { center = new Point3D(0, 0, 0); radius = 0; return; }
+        if (kept == null || kept.Count == 0) { center = new Point3D(0, 0, 0); radius = MinRadius; return; }
         double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
         double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
         foreach (Point3D p in kept)
@@ -216,14 +217,21 @@ public static class DqixModelCameraBounds
         center = new Point3D((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
         double dx = maxX - minX, dy = maxY - minY, dz = maxZ - minZ;
         radius = Math.Sqrt(dx * dx + dy * dy + dz * dz) * 0.5;
-        if (Double.IsNaN(radius) || Double.IsInfinity(radius)) radius = 0;
+        if (!(radius >= MinRadius) || Double.IsNaN(radius) || Double.IsInfinity(radius)) radius = MinRadius;
+    }
+    static void FitMeshVertices(DqixModelMesh mesh, out Point3D center, out double radius)
+    {
+        var points = new List<Point3D>();
+        if (mesh != null && mesh.Parts != null) foreach (DqixModelPart part in mesh.Parts)
+            if (part != null && part.Positions != null) foreach (Point3D p in part.Positions) points.Add(p);
+        FitPoints(points, out center, out radius);
     }
     public static void Fit(IList<DqixModelPart> parts, out Point3D center, out double radius)
     {
         var points = new List<Point3D>();
         if (parts != null) foreach (DqixModelPart part in parts)
             if (part != null && part.Positions != null) foreach (Point3D p in part.Positions) points.Add(p);
-        if (points.Count == 0) { center = new Point3D(0, 0, 0); radius = 0; return; }
+        if (points.Count == 0) { center = new Point3D(0, 0, 0); radius = MinRadius; return; }
         FitPoints(points, out center, out radius);
     }
     public static void Fit(DqixModelMesh mesh, out Point3D center, out double radius)
@@ -231,15 +239,19 @@ public static class DqixModelCameraBounds
         var points = new List<Point3D>();
         if (mesh != null && mesh.Parts != null) foreach (DqixModelPart part in mesh.Parts)
             if (part != null && part.Positions != null) foreach (Point3D p in part.Positions) points.Add(p);
-        if (points.Count == 0 && mesh != null && !mesh.Bounds.IsEmpty)
+        if (points.Count == 0)
         {
-            Rect3D b = mesh.Bounds;
-            center = new Point3D(b.X + b.SizeX * 0.5, b.Y + b.SizeY * 0.5, b.Z + b.SizeZ * 0.5);
-            radius = Math.Sqrt(b.SizeX * b.SizeX + b.SizeY * b.SizeY + b.SizeZ * b.SizeZ) * 0.5;
-            if (Double.IsNaN(radius) || Double.IsInfinity(radius)) radius = 0;
-            return;
+            if (mesh != null && !mesh.Bounds.IsEmpty)
+            {
+                Rect3D b = mesh.Bounds;
+                center = new Point3D(b.X + b.SizeX * 0.5, b.Y + b.SizeY * 0.5, b.Z + b.SizeZ * 0.5);
+                radius = Math.Sqrt(b.SizeX * b.SizeX + b.SizeY * b.SizeY + b.SizeZ * b.SizeZ) * 0.5;
+                if (!(radius >= MinRadius) || Double.IsNaN(radius) || Double.IsInfinity(radius)) radius = MinRadius;
+                return;
+            }
+            center = new Point3D(0, 0, 0); radius = MinRadius; return;
         }
-        FitPoints(points, out center, out radius);
+        FitMeshVertices(mesh, out center, out radius);
     }
 }
 
