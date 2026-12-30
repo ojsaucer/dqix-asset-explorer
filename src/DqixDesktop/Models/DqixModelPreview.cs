@@ -4078,6 +4078,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         }
         if (gpuRendered)
         {
+            DqixModelRasterizer.DrawOverlays(renderFrame, BuildCamera(), raster);
             RecordRenderBackend("GPU", backendSelectionReason);
         }
         else
