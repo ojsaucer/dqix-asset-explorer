@@ -62,7 +62,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _modelBrowser.ShowAnimationsPanel = true;
         _modelBrowser.ModelLoaded += OnModelLoaded;
         _modelBrowser.IndexReadyChanged += OnIndexReady;
-        _modelBrowser.RenderedFramePresented += OnRenderedFramePresented;
+        _modelBrowser.FrameRendered += OnFrameRendered;
 
         _modelViewport = new ModelViewport { ClipToBounds = true, MinWidth = 160, MinHeight = 160 };
         _monsterPageHost = new WinFormsNativeControlHost(_monsterPage);
@@ -104,7 +104,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _selectionTimer.Dispose();
         _modelBrowser.ModelLoaded -= OnModelLoaded;
         _modelBrowser.IndexReadyChanged -= OnIndexReady;
-        _modelBrowser.RenderedFramePresented -= OnRenderedFramePresented;
+        _modelBrowser.FrameRendered -= OnFrameRendered;
         _monsterPage.Dispose();
         _modelBrowser.Dispose();
     }
@@ -177,16 +177,19 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         ApplyPendingClip();
     }
 
-    private void OnRenderedFramePresented(int width, int height, ReadOnlyMemory<byte> bgraPixels, string backend, string reason)
+    private void OnFrameRendered(DqixModelFrame frame, string backend, string reason)
     {
+        if (frame is null) return;
         if (Dispatcher.UIThread.CheckAccess())
         {
-            _modelViewport.PresentFrame(width, height, bgraPixels, backend, reason);
+            _modelViewport.PresentFrame(frame.Width, frame.Height, frame.Pixels, backend, reason);
             return;
         }
 
         // The browser reuses its frame buffer. Copy before posting to Avalonia if dispatchers differ.
-        var copy = bgraPixels.ToArray();
+        var copy = frame.Pixels.ToArray();
+        var width = frame.Width;
+        var height = frame.Height;
         Dispatcher.UIThread.Post(() => _modelViewport.PresentFrame(width, height, copy, backend, reason));
     }
 

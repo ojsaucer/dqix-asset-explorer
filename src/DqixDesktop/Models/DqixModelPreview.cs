@@ -291,15 +291,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     // so timing measurements can observe real frame cadence without reading pixels.
     readonly Stopwatch frameWorkClock = new Stopwatch();
     public event Action<double> FramePresented;
-
-    // Synchronous UI-thread frame handoff. Subscribers must copy the BGRA buffer during the call;
-    // the model browser reuses it for the next frame. The legacy .NET Framework source harness
-    // does not reference System.Memory, so keep this API on the modern .NET app target.
-#if NET
-#pragma warning disable 8632
-    public event Action<int, int, ReadOnlyMemory<byte>, string, string>? RenderedFramePresented;
-#pragma warning restore 8632
-#endif
+    // The model frame is reused after the callback returns; external presenters must copy its pixels.
+    public event Action<DqixModelFrame, string, string> FrameRendered;
 
     double anchorSourceSeconds, anchorMultiplier = 1.0;
 
@@ -2216,8 +2209,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
             int minimum = stageSplit.Panel1MinSize + stageSplit.SplitterWidth + stageSplit.Panel2MinSize;
             if (stageSplit.Height <= minimum) return;
             int maximum = stageSplit.Height - stageSplit.Panel2MinSize - stageSplit.SplitterWidth;
-            // The stage can use up to 64 percent on large windows while measured control height
-            // limits it on compact windows, where the controls must remain reachable without scrolling.
+            // Give the preview more height on large windows, but reserve the measured controls
+            // layout height at compact sizes so ModelControls does not need a vertical scrollbar.
+            // This keeps the deterministic startup selection independent from splitter sizing.
             int controlsNeeded = Math.Max(1, layout.Height);
             int fitMaximum = Math.Max(stageSplit.Panel1MinSize, stageSplit.Height - stageSplit.SplitterWidth - controlsNeeded);
             int preferred = Math.Max(stageSplit.Panel1MinSize, Math.Min(maximum, (int)(stageSplit.Height * 0.64)));
@@ -4088,17 +4082,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (surface.IsHandleCreated && surface.Visible) surface.Update();
 
-#if NET
-        byte[] pixels = surfacePixels;
-        Action<int, int, ReadOnlyMemory<byte>, string, string> frameHandler = RenderedFramePresented;
-        if (frameHandler != null && surfaceBitmap != null && pixels != null)
+        Action<DqixModelFrame, string, string> rendered = FrameRendered;
+        if (rendered != null)
         {
-            string backend = RendererName;
-            string reason = legacyWpf ? "WPF compatibility preview selected." : "Software rasterizer selected; no GPU backend is active in this build.";
-            try { frameHandler(surfaceBitmap.Width, surfaceBitmap.Height, new ReadOnlyMemory<byte>(pixels), backend, reason); }
-            catch (Exception) { }
+            try { rendered(renderFrame, "software", "software renderer"); }
+            catch (Exception error) { System.Diagnostics.Trace.WriteLine("DQIX external model frame presentation failed: " + error.Message); }
         }
-#endif
 
     }
 
