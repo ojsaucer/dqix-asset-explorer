@@ -292,6 +292,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
     readonly Stopwatch frameWorkClock = new Stopwatch();
     public event Action<double> FramePresented;
 
+    // Synchronous UI-thread frame handoff. Subscribers must copy the BGRA buffer during the call;
+    // the model browser reuses it for the next frame. The legacy .NET Framework source harness
+    // does not reference System.Memory, so keep this API on the modern .NET app target.
+#if NET
+#nullable enable
+    public event Action<int, int, ReadOnlyMemory<byte>, string, string>? RenderedFramePresented;
+#nullable disable
+#endif
+
     double anchorSourceSeconds, anchorMultiplier = 1.0;
 
     int lastQuantizedFrame = -1;
@@ -2194,7 +2203,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         var controls = new Forms.Panel { Dock = Forms.DockStyle.Fill, Name = "ModelControls", AutoScroll = true };
         controls.Controls.Add(layout);
-        var stageSplit = new Forms.SplitContainer { Dock = Forms.DockStyle.Fill, Orientation = Forms.Orientation.Horizontal, Name = "ModelStageSplit", SplitterWidth = 6, Panel1MinSize = 240, Panel2MinSize = 120 };
+        var stageSplit = new Forms.SplitContainer { Dock = Forms.DockStyle.Fill, Orientation = Forms.Orientation.Horizontal, Name = "ModelStageSplit", SplitterWidth = 6, Panel1MinSize = 120, Panel2MinSize = 120 };
         stageSplit.Panel1.AutoScroll = false;
         stageSplit.Panel2.AutoScroll = false;
         stageSplit.Panel1.Controls.Add(stage);
@@ -2207,8 +2216,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
             int minimum = stageSplit.Panel1MinSize + stageSplit.SplitterWidth + stageSplit.Panel2MinSize;
             if (stageSplit.Height <= minimum) return;
             int maximum = stageSplit.Height - stageSplit.Panel2MinSize - stageSplit.SplitterWidth;
-            // Give the preview most of the available height. The controls panel scrolls when needed,
-            // so a long details/provenance section cannot collapse the model stage to its minimum.
+            // The stage can use up to 64 percent on large windows while measured control height
+            // limits it on compact windows, where the controls must remain reachable without scrolling.
+            int controlsNeeded = Math.Max(1, layout.Height);
+            int fitMaximum = Math.Max(stageSplit.Panel1MinSize, stageSplit.Height - stageSplit.SplitterWidth - controlsNeeded);
             int preferred = Math.Max(stageSplit.Panel1MinSize, Math.Min(maximum, (int)(stageSplit.Height * 0.64)));
             try
             {
@@ -2227,7 +2238,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 {
                     distance = preferred;
                 }
-                if (distance > maximum) distance = maximum;
+                if (distance > fitMaximum) distance = fitMaximum;
                 if (stageSplit.SplitterDistance != distance) stageSplit.SplitterDistance = distance;
                 stageSplitLastSet = stageSplit.SplitterDistance;
                 fittedLayoutHeight = layout.Height;
@@ -4076,6 +4087,18 @@ public sealed class DqixModelBrowser : Forms.UserControl
         // Paint the completed frame now so a later tick cannot coalesce two renders into one paint.
 
         if (surface.IsHandleCreated && surface.Visible) surface.Update();
+
+#if NET
+        byte[] pixels = surfacePixels;
+        Action<int, int, ReadOnlyMemory<byte>, string, string> frameHandler = RenderedFramePresented;
+        if (frameHandler != null && surfaceBitmap != null && pixels != null)
+        {
+            string backend = RendererName;
+            string reason = legacyWpf ? "WPF compatibility preview selected." : "Software rasterizer selected; no GPU backend is active in this build.";
+            try { frameHandler(surfaceBitmap.Width, surfaceBitmap.Height, new ReadOnlyMemory<byte>(pixels), backend, reason); }
+            catch (Exception) { }
+        }
+#endif
 
     }
 
