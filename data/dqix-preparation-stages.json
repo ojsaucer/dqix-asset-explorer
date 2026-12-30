@@ -163,6 +163,7 @@
       "Files": [
         "DqixGraphics.cs",
         "DqixTextureEvidence.cs",
+        "DqixNativeNitroPatternReader.cs",
         "dqix-sprite-layout-evidence.json",
         "dqix-preparation-stages.json"
       ],
