@@ -261,7 +261,16 @@ public partial class MainWindow : Window
             or nameof(MainWindowViewModel.ShowModelWorkspace))
         {
             if (_vm.IsModelWorkspacePage) _ = InitializeModelBrowserAsync();
-            if (_modelBrowserHost is not null) _modelBrowserHost.IsVisible = _vm.IsModelsPage;
+            if (_vm.IsModelsPage && _modelBrowser is not null && _modelBrowserHost is null)
+            {
+                _modelBrowserHost = new ModelBrowserNativeHost(_modelBrowser);
+                ModelWorkflowContainer.Children.Add(_modelBrowserHost);
+            }
+            else if (!_vm.IsModelsPage && _modelBrowserHost is not null)
+            {
+                ModelWorkflowContainer.Children.Remove(_modelBrowserHost);
+                _modelBrowserHost = null;
+            }
             if (_monsterWorkflowHost is not null)
             {
                 _monsterWorkflowHost.IsVisible = _vm.IsMonstersPage;
@@ -313,14 +322,17 @@ public partial class MainWindow : Window
             _modelBrowser.ModelLoaded += OnModelBrowserStateChanged;
             _modelBrowser.SelectionChanged += OnModelBrowserStateChanged;
             _modelBrowser.IndexReadyChanged += OnModelBrowserStateChanged;
-            _modelBrowserHost = new ModelBrowserNativeHost(_modelBrowser) { IsVisible = _vm.IsModelsPage };
             _monsterWorkflowHost = new MonsterWorkflowNativeHost(_modelBrowser, _vm.WorkspaceRoot)
             {
                 IsVisible = _vm.IsMonstersPage
             };
             _monsterWorkflowHost.ShowAnimationList(_vm.ActiveTab?.Kind == TabKind.Animations);
             _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
-            ModelWorkflowContainer.Children.Add(_modelBrowserHost);
+            if (_vm.IsModelsPage)
+            {
+                _modelBrowserHost = new ModelBrowserNativeHost(_modelBrowser);
+                ModelWorkflowContainer.Children.Add(_modelBrowserHost);
+            }
             ModelWorkflowContainer.Children.Add(_monsterWorkflowHost);
             _modelBrowser.Activate(null);
             UpdateModelBrowserSummary();
