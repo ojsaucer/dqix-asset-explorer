@@ -291,6 +291,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     // so timing measurements can observe real frame cadence without reading pixels.
     readonly Stopwatch frameWorkClock = new Stopwatch();
     public event Action<double> FramePresented;
+    // The model frame is reused after the callback returns; external presenters must copy its pixels.
+    public event Action<DqixModelFrame, string, string> FrameRendered;
 
     double anchorSourceSeconds, anchorMultiplier = 1.0;
 
@@ -4094,6 +4096,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
         presentationWatch.Stop();
         LastSurfacePresentationMilliseconds = presentationWatch.Elapsed.TotalMilliseconds;
 
+        Action<DqixModelFrame, string, string> rendered = FrameRendered;
+        if (rendered != null)
+        {
+            try { rendered(renderFrame, lastRenderBackend, lastRenderBackendReason); }
+            catch (Exception error) { System.Diagnostics.Trace.WriteLine("DQIX external model frame presentation failed: " + error.Message); }
+        }
+
     }
 
     void RecordRenderBackend(string backendName, string reason)
@@ -6898,9 +6907,21 @@ public static class DqixModelIndexCache
 
             string full = Full(options.Workspace, file);
 
-            text.Append("file\t").Append(Esc(file)).Append('\t').Append(Number(new FileInfo(full).Length))
+            if (!File.Exists(full))
 
-                .Append('\t').Append(Number(File.GetLastWriteTimeUtc(full).Ticks)).Append('\n');
+            {
+
+                text.Append("missing\t").Append(Esc(file)).Append('\n');
+
+                continue;
+
+            }
+
+            var info = new FileInfo(full);
+
+            text.Append("file\t").Append(Esc(file)).Append('\t').Append(Number(info.Length))
+
+                .Append('\t').Append(Number(info.LastWriteTimeUtc.Ticks)).Append('\n');
 
         }
 
@@ -7059,6 +7080,8 @@ public static class DqixModelIndexCache
 
         var files = new List<string[]>();
 
+        var missingFiles = new List<string>();
+
         var libraries = new List<DqixAnimationLibrary>();
 
         DqixAnimationLibrary currentLibrary = null;
@@ -7094,6 +7117,8 @@ public static class DqixModelIndexCache
             else if (cells[0] == "inventory" && cells.Length == 2) index.InventorySHA256 = Unesc(cells[1]);
 
             else if (cells[0] == "file" && cells.Length == 4) files.Add(cells);
+
+            else if (cells[0] == "missing" && cells.Length == 2) missingFiles.Add(Unesc(cells[1]));
 
             else if (cells[0] == "lib" && cells.Length == 3)
 
@@ -7194,6 +7219,18 @@ public static class DqixModelIndexCache
                 info.LastWriteTimeUtc.Ticks != Int64.Parse(entry[3], CultureInfo.InvariantCulture))
 
             { reason = "a model file it was built from changed: " + name; return null; }
+
+        }
+
+        // A moved or partial prepared workspace can have indexed paths whose output file is
+        // currently absent. Reuse is safe while it stays absent; rebuild if it later appears.
+        foreach (string name in missingFiles)
+
+        {
+
+            string full = Full(options.Workspace, name);
+
+            if (File.Exists(full)) { reason = "a model file recorded as missing is now present: " + name; return null; }
 
         }
 
