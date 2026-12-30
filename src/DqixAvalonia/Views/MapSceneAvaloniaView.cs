@@ -140,11 +140,47 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
             var parts = _scene.EvaluateAt(Math.Max(0, _scene.FirstVisibleTimeOfDay()), 0);
             var yaw = resetAngle || _camera is null ? DqixModelThumbnailRecipe.CanonicalYaw : _camera.Yaw;
             var pitch = resetAngle || _camera is null ? DqixModelThumbnailRecipe.CanonicalPitch : _camera.Pitch;
-            var mesh = new DqixModelMesh();
-            mesh.Parts.AddRange(parts);
+            var mesh = VisibleGeometryForFit(parts);
             _camera = DqixModelThumbnailFraming.Frame(mesh, yaw, pitch, width, height);
         }
         RenderCurrentFrame(width, height);
+    }
+
+    private static DqixModelMesh VisibleGeometryForFit(IReadOnlyList<DqixModelPart> parts)
+    {
+        var mesh = new DqixModelMesh();
+        foreach (var part in parts)
+        {
+            if (part is null || part.HiddenByNodeVisibility || part.Positions is null || part.Indices is null)
+                continue;
+
+            var drawableIndices = new List<int>(part.Indices.Count);
+            for (var i = 0; i + 2 < part.Indices.Count; i += 3)
+            {
+                var i0 = part.Indices[i];
+                var i1 = part.Indices[i + 1];
+                var i2 = part.Indices[i + 2];
+                if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= part.Positions.Count || i1 >= part.Positions.Count || i2 >= part.Positions.Count)
+                    continue;
+
+                var edge1 = part.Positions[i1] - part.Positions[i0];
+                var edge2 = part.Positions[i2] - part.Positions[i0];
+                if (System.Windows.Media.Media3D.Vector3D.CrossProduct(edge1, edge2).LengthSquared < 1e-18)
+                    continue;
+
+                drawableIndices.Add(i0);
+                drawableIndices.Add(i1);
+                drawableIndices.Add(i2);
+            }
+
+            if (drawableIndices.Count == 0) continue;
+            mesh.Parts.Add(new DqixModelPart
+            {
+                Positions = part.Positions,
+                Indices = drawableIndices
+            });
+        }
+        return mesh;
     }
 
     private void RenderCurrentFrame(int width, int height)
