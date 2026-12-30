@@ -690,7 +690,30 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         try
         {
             var property = _modelBrowser.GetType().GetProperty("GpuStatus", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public);
-            return property?.GetValue(_modelBrowser) as string ?? "Renderer status unavailable in this renderer build.";
+            var status = property?.GetValue(_modelBrowser) as string;
+            if (string.IsNullOrWhiteSpace(status)) return "Renderer status unavailable in this renderer build.";
+
+            foreach (var backend in new[] { "GPU", "software" })
+            {
+                var marker = " | " + backend + " drew: ";
+                var markerIndex = status.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);
+                if (markerIndex < 0) continue;
+                var reason = status.Substring(markerIndex + marker.Length).Trim();
+                var selectedPrefix = backend + " selected: ";
+                if (reason.StartsWith(selectedPrefix, StringComparison.OrdinalIgnoreCase))
+                    reason = reason.Substring(selectedPrefix.Length);
+                return backend + " · " + reason;
+            }
+
+            var selectedIndex = status.LastIndexOf(" | selected: ", StringComparison.OrdinalIgnoreCase);
+            if (selectedIndex >= 0)
+            {
+                var colonIndex = status.IndexOf(':');
+                var backendLabel = colonIndex > 0 ? status.Substring(0, colonIndex).Trim() : "renderer";
+                return backendLabel + " · selected: " + status.Substring(selectedIndex + " | selected: ".Length).Trim();
+            }
+
+            return status;
         }
         catch (Exception ex)
         {
