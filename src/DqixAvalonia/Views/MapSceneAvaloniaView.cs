@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
+using System.Numerics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -7,14 +8,18 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using DqixAvalonia.Controls;
-using System.Windows.Media.Media3D;
-using WpfVector3D = System.Windows.Media.Media3D.Vector3D;
 
 namespace DqixAvalonia.Views;
 
 /// <summary>Interactive Avalonia surface for a verified assembled map scene.</summary>
 public sealed class MapSceneAvaloniaView : UserControl, IDisposable
 {
+    private readonly record struct CameraPoint(double X, double Y, double Z)
+    {
+        public static CameraPoint operator -(CameraPoint left, CameraPoint right) => new(left.X - right.X, left.Y - right.Y, left.Z - right.Z);
+        public static CameraPoint operator +(CameraPoint left, CameraPoint right) => new(left.X + right.X, left.Y + right.Y, left.Z + right.Z);
+    }
+
     private readonly DqixModelOptions _options;
     private readonly string _mapRoot;
     private readonly ModelViewport _viewport;
@@ -175,9 +180,19 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
                 if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= part.Positions.Count || i1 >= part.Positions.Count || i2 >= part.Positions.Count)
                     continue;
 
-                var edge1 = part.Positions[i1] - part.Positions[i0];
-                var edge2 = part.Positions[i2] - part.Positions[i0];
-                if (System.Windows.Media.Media3D.Vector3D.CrossProduct(edge1, edge2).LengthSquared < 1e-18)
+                var p0 = part.Positions[i0];
+                var p1 = part.Positions[i1];
+                var p2 = part.Positions[i2];
+                var edge1X = p1.X - p0.X;
+                var edge1Y = p1.Y - p0.Y;
+                var edge1Z = p1.Z - p0.Z;
+                var edge2X = p2.X - p0.X;
+                var edge2Y = p2.Y - p0.Y;
+                var edge2Z = p2.Z - p0.Z;
+                var crossX = edge1Y * edge2Z - edge1Z * edge2Y;
+                var crossY = edge1Z * edge2X - edge1X * edge2Z;
+                var crossZ = edge1X * edge2Y - edge1Y * edge2X;
+                if (crossX * crossX + crossY * crossY + crossZ * crossZ < 1e-18)
                     continue;
 
                 drawableIndices.Add(i0);
@@ -197,13 +212,11 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
 
     private static DqixModelCamera FrameVisibleMapGeometry(DqixModelMesh mesh, double yaw, double pitch, int width, int height)
     {
-        var points = new List<System.Windows.Media.Media3D.Point3D>();
-        foreach (var part in mesh.Parts)
-            foreach (var index in part.Indices)
-                points.Add(part.Positions[index]);
-        if (points.Count == 0)
+        var sourcePoints = mesh.Parts.SelectMany(part => part.Indices.Select(index => part.Positions[index])).ToList();
+        if (sourcePoints.Count == 0)
             return new DqixModelCamera { Yaw = yaw, Pitch = pitch };
-        points = DqixModelCameraBounds.WithoutOutliers(points);
+        sourcePoints = DqixModelCameraBounds.WithoutOutliers(sourcePoints);
+        var points = sourcePoints.Select(point => new CameraPoint(point.X, point.Y, point.Z)).ToList();
 
         var minX = points.Min(point => point.X);
         var maxX = points.Max(point => point.X);
@@ -211,13 +224,10 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
         var maxY = points.Max(point => point.Y);
         var minZ = points.Min(point => point.Z);
         var maxZ = points.Max(point => point.Z);
-        var center = new System.Windows.Media.Media3D.Point3D((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
-        var forward = new WpfVector3D(-Math.Sin(yaw) * Math.Cos(pitch), -Math.Sin(pitch), -Math.Cos(yaw) * Math.Cos(pitch));
-        forward.Normalize();
-        var right = WpfVector3D.CrossProduct(forward, new WpfVector3D(0, 1, 0));
-        right.Normalize();
-        var up = WpfVector3D.CrossProduct(right, forward);
-        up.Normalize();
+        var center = new CameraPoint((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
+        var forward = AvaloniaCameraMath.Normalize(AvaloniaCameraMath.Vector(-Math.Sin(yaw) * Math.Cos(pitch), -Math.Sin(pitch), -Math.Cos(yaw) * Math.Cos(pitch)));
+        var right = AvaloniaCameraMath.Normalize(AvaloniaCameraMath.Cross(forward, AvaloniaCameraMath.Vector(0, 1, 0)));
+        var up = AvaloniaCameraMath.Normalize(AvaloniaCameraMath.Cross(right, forward));
         var aspect = Math.Max(0.1, Math.Max(1, width) / (double)Math.Max(1, height));
         var tanHalf = Math.Tan(45.0 * Math.PI / 360.0);
         const double targetExtent = 0.90;
@@ -234,21 +244,19 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
 
             var averageForward = 0.0;
             foreach (var point in points)
-                averageForward += WpfVector3D.DotProduct(point - center, forward);
+                averageForward += Dot(point - center, forward);
             var averageDepth = distance + averageForward / points.Count;
             var shiftRight = middleX * aspect * tanHalf * averageDepth;
             var shiftUp = middleY * tanHalf * averageDepth;
-            center = new System.Windows.Media.Media3D.Point3D(
-                center.X + right.X * shiftRight + up.X * shiftUp,
-                center.Y + right.Y * shiftRight + up.Y * shiftUp,
-                center.Z + right.Z * shiftRight + up.Z * shiftUp);
+            center += new CameraPoint(right.X * shiftRight + up.X * shiftUp,
+                right.Y * shiftRight + up.Y * shiftUp, right.Z * shiftRight + up.Z * shiftUp);
         }
 
         distance = RequiredMapDistance(points, center, right, up, forward, aspect, tanHalf, targetExtent);
         DqixModelCameraBounds.Fit(mesh, out _, out var radius);
         return new DqixModelCamera
         {
-            Center = center,
+            Center = new(center.X, center.Y, center.Z),
             Radius = Math.Max(1e-6, radius),
             Distance = distance,
             Yaw = yaw,
@@ -256,17 +264,17 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
         };
     }
 
-    private static double RequiredMapDistance(IReadOnlyList<System.Windows.Media.Media3D.Point3D> points,
-        System.Windows.Media.Media3D.Point3D center, WpfVector3D right, WpfVector3D up, WpfVector3D forward,
+    private static double RequiredMapDistance(IReadOnlyList<CameraPoint> points,
+        CameraPoint center, Vector3 right, Vector3 up, Vector3 forward,
         double aspect, double tanHalf, double targetExtent)
     {
         var distance = 1e-3;
         foreach (var point in points)
         {
             var relative = point - center;
-            var depthOffset = WpfVector3D.DotProduct(relative, forward);
-            var horizontal = WpfVector3D.DotProduct(relative, right);
-            var vertical = WpfVector3D.DotProduct(relative, up);
+            var depthOffset = Dot(relative, forward);
+            var horizontal = Dot(relative, right);
+            var vertical = Dot(relative, up);
             distance = Math.Max(distance, Math.Abs(horizontal) / (targetExtent * aspect * tanHalf) - depthOffset);
             distance = Math.Max(distance, Math.Abs(vertical) / (targetExtent * tanHalf) - depthOffset);
             distance = Math.Max(distance, -depthOffset + 1e-3);
@@ -274,8 +282,8 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
         return distance * 1.01;
     }
 
-    private static void GetProjectedMapBounds(IReadOnlyList<System.Windows.Media.Media3D.Point3D> points,
-        System.Windows.Media.Media3D.Point3D center, WpfVector3D right, WpfVector3D up, WpfVector3D forward,
+    private static void GetProjectedMapBounds(IReadOnlyList<CameraPoint> points,
+        CameraPoint center, Vector3 right, Vector3 up, Vector3 forward,
         double distance, double aspect, double tanHalf, out double minX, out double maxX, out double minY, out double maxY)
     {
         minX = minY = double.MaxValue;
@@ -283,15 +291,18 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
         foreach (var point in points)
         {
             var relative = point - center;
-            var depth = Math.Max(1e-3, distance + WpfVector3D.DotProduct(relative, forward));
-            var screenX = WpfVector3D.DotProduct(relative, right) / (aspect * tanHalf * depth);
-            var screenY = WpfVector3D.DotProduct(relative, up) / (tanHalf * depth);
+            var depth = Math.Max(1e-3, distance + Dot(relative, forward));
+            var screenX = Dot(relative, right) / (aspect * tanHalf * depth);
+            var screenY = Dot(relative, up) / (tanHalf * depth);
             minX = Math.Min(minX, screenX);
             maxX = Math.Max(maxX, screenX);
             minY = Math.Min(minY, screenY);
             maxY = Math.Max(maxY, screenY);
         }
     }
+
+    private static double Dot(CameraPoint point, Vector3 direction) =>
+        point.X * direction.X + point.Y * direction.Y + point.Z * direction.Z;
 
     private void RenderCurrentFrame(int width, int height)
     {
@@ -380,14 +391,13 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
             if (_camera is null) return;
             if (_panning)
             {
-                var forward = _camera.Center - _camera.Position;
-                if (forward.LengthSquared > 1e-18) forward.Normalize();
-                var right = WpfVector3D.CrossProduct(forward, new WpfVector3D(0, 1, 0));
-                if (right.LengthSquared > 1e-18) right.Normalize();
-                var up = WpfVector3D.CrossProduct(right, forward);
-                if (up.LengthSquared > 1e-18) up.Normalize();
+                var forward = AvaloniaCameraMath.Vector(_camera.Center.X - _camera.Position.X,
+                    _camera.Center.Y - _camera.Position.Y, _camera.Center.Z - _camera.Position.Z);
+                forward = AvaloniaCameraMath.Normalize(forward);
+                var right = AvaloniaCameraMath.Normalize(AvaloniaCameraMath.Cross(forward, AvaloniaCameraMath.Vector(0, 1, 0)));
+                var up = AvaloniaCameraMath.Normalize(AvaloniaCameraMath.Cross(right, forward));
                 var scale = 2 * _camera.Distance * Math.Tan(_camera.FieldOfView * Math.PI / 360.0) / Math.Max(1, _viewport.Bounds.Height);
-                _camera.Center = new System.Windows.Media.Media3D.Point3D(
+                _camera.Center = new(
                     _camera.Center.X + (-dx * right.X + dy * up.X) * scale,
                     _camera.Center.Y + (-dx * right.Y + dy * up.Y) * scale,
                     _camera.Center.Z + (-dx * right.Z + dy * up.Z) * scale);

@@ -9,7 +9,6 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Dqix.Working;
 using DqixAvalonia.Controls;
-using WpfVector3D = System.Windows.Media.Media3D.Vector3D;
 
 namespace DqixAvalonia.Views;
 
@@ -454,20 +453,20 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             _modelBrowser.Zoom(target.Distance / camera.Distance);
 
         camera = _modelBrowser.CurrentCamera;
-        var forward = camera.Center - camera.Position;
-        if (forward.LengthSquared < 1e-18) return;
-        forward.Normalize();
-        var right = WpfVector3D.CrossProduct(forward, new WpfVector3D(0, 1, 0));
-        if (right.LengthSquared < 1e-18) return;
-        right.Normalize();
-        var up = WpfVector3D.CrossProduct(right, forward);
-        if (up.LengthSquared < 1e-18) return;
-        up.Normalize();
-        var centerDelta = target.Center - camera.Center;
+        var forward = AvaloniaCameraMath.Normalize(AvaloniaCameraMath.Vector(
+            camera.Center.X - camera.Position.X, camera.Center.Y - camera.Position.Y, camera.Center.Z - camera.Position.Z));
+        if (forward.LengthSquared() < 1e-18f) return;
+        var right = AvaloniaCameraMath.Normalize(AvaloniaCameraMath.Cross(forward, AvaloniaCameraMath.Vector(0, 1, 0)));
+        if (right.LengthSquared() < 1e-18f) return;
+        var up = AvaloniaCameraMath.Normalize(AvaloniaCameraMath.Cross(right, forward));
+        if (up.LengthSquared() < 1e-18f) return;
         var scale = camera.Distance * 0.0015;
         if (scale <= 0) return;
-        var dx = -(centerDelta.X * right.X + centerDelta.Y * right.Y + centerDelta.Z * right.Z) / scale;
-        var dy = (centerDelta.X * up.X + centerDelta.Y * up.Y + centerDelta.Z * up.Z) / scale;
+        var centerDeltaX = target.Center.X - camera.Center.X;
+        var centerDeltaY = target.Center.Y - camera.Center.Y;
+        var centerDeltaZ = target.Center.Z - camera.Center.Z;
+        var dx = -(centerDeltaX * right.X + centerDeltaY * right.Y + centerDeltaZ * right.Z) / scale;
+        var dy = (centerDeltaX * up.X + centerDeltaY * up.Y + centerDeltaZ * up.Z) / scale;
         if (Math.Abs(dx) > 1e-6 || Math.Abs(dy) > 1e-6) _modelBrowser.Pan(dx, dy);
     }
 
