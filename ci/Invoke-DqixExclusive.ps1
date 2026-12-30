@@ -9,7 +9,7 @@
 # keeps an open FileStream (ReadWrite, sharing Read and Delete), so a killed process releases
 # the OS handle at once and the next operation can acquire the same lock file. Normal exit
 # deletes the file. The file records the owner, process, machine, operation and UTC start
-# time while held. Named operations: gate, rom-prep, coverage, benchmark. Focused tests and
+# time while held. Named operations: gate, rom-prep, workspace, coverage, benchmark. Focused tests and
 # source work do not take a lock.
 
 function Get-DqixExclusiveDirectory {
@@ -36,7 +36,7 @@ function Read-DqixExclusiveRecord {
 function Enter-DqixExclusive {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory = $true)][ValidateSet('gate', 'rom-prep', 'coverage', 'benchmark')][string]$Name,
+        [Parameter(Mandatory = $true)][ValidateSet('gate', 'rom-prep', 'workspace', 'coverage', 'benchmark')][string]$Name,
         [string]$Operation = '',
         [string]$Owner = '',
         [double]$TimeoutSeconds = 0,
