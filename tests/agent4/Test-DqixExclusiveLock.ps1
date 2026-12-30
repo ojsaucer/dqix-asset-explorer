@@ -61,6 +61,89 @@ try {
     $childText = @(& (Join-Path $PSHOME 'powershell.exe') -NoProfile -STA -ExecutionPolicy Bypass -File $worker -Helper (Join-Path $repoRoot 'ci\Invoke-DqixExclusive.ps1') -Directory $lockDir 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
     Assert ($childText -notmatch 'ACQUIRED' -and $childText -match "DQIX exclusive operation 'benchmark' refused" -and $childText -match "held by operation 'gate'" -and $childText -match "Holder lock name: 'gate'") 'a separate process is refused by the shared lock and reports the holder'
 
+    # 2b. A child of the process that holds the gate lease may run under that lease when it asks
+    # for it (-AcceptEnclosingGateLease), and its release must not remove the parent's lock.
+    # Another lock name, and a caller that is not a descendant of the holder, are still refused.
+    $acceptRoot = Join-Path $root 'accept'
+    $acceptDir = Join-Path $acceptRoot 'locks'
+    [void][IO.Directory]::CreateDirectory($acceptDir)
+    $parentWorker = Join-Path $acceptRoot 'parent-gate.ps1'
+    $childWorker = Join-Path $acceptRoot 'child-caller.ps1'
+    $acceptResult = Join-Path $acceptRoot 'result.txt'
+    @'
+param([string]$Helper, [string]$Directory, [string]$ChildScript, [string]$ResultPath)
+$ErrorActionPreference = 'Stop'
+. $Helper
+$lease = Enter-DqixExclusive -Name 'gate' -Operation 'enclosing gate lease' -Directory $Directory -StaleAfterSeconds 3600
+try {
+    $childOut = @(& (Join-Path $PSHOME 'powershell.exe') -NoProfile -STA -ExecutionPolicy Bypass -File $ChildScript -Helper $Helper -Directory $Directory 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
+    $current = Read-DqixExclusiveRecord -LockPath $lease.LockPath
+    $lockText = if ($null -ne $current) { [string]$current.operation } else { '' }
+    [IO.File]::WriteAllText($ResultPath, ($childOut + "`nOWNER_OPERATION=" + $lockText))
+} finally { Exit-DqixExclusive -Lease $lease }
+'@ | Set-Content -LiteralPath $parentWorker -Encoding UTF8
+    @'
+param([string]$Helper, [string]$Directory)
+$ErrorActionPreference = 'Stop'
+. $Helper
+$inherited = Enter-DqixExclusive -Name 'gate' -Operation 'clean-room re-entry' -Directory $Directory -AcceptEnclosingGateLease
+try {
+    Write-Output ('INHERITED=' + [bool]$inherited.Inherited + ';STREAM_NULL=' + ($null -eq $inherited.Stream))
+    Exit-DqixExclusive -Lease $inherited
+    Write-Output ('PARENT_LOCK_KEPT=' + (Test-Path -LiteralPath $inherited.LockPath))
+} catch { Write-Output ('ERROR=' + $_.Exception.Message) }
+try {
+    $otherName = Enter-DqixExclusive -Name 'coverage' -Operation 'wrong lock name' -Directory $Directory -AcceptEnclosingGateLease -TimeoutSeconds 0
+    Exit-DqixExclusive -Lease $otherName
+    Write-Output 'WRONG_NAME_ACQUIRED'
+} catch { Write-Output ('WRONG_NAME_REFUSED=' + ($_.Exception.Message -match "DQIX exclusive operation 'coverage' refused")) }
+'@ | Set-Content -LiteralPath $childWorker -Encoding UTF8
+    $null = @(& (Join-Path $PSHOME 'powershell.exe') -NoProfile -STA -ExecutionPolicy Bypass -File $parentWorker -Helper (Join-Path $repoRoot 'ci\Invoke-DqixExclusive.ps1') -Directory $acceptDir -ChildScript $childWorker -ResultPath $acceptResult 2>&1 | ForEach-Object { [string]$_ })
+    $acceptText = if (Test-Path -LiteralPath $acceptResult) { [IO.File]::ReadAllText($acceptResult) } else { '' }
+    Assert ($acceptText -match 'INHERITED=True;STREAM_NULL=True' -and $acceptText -match 'PARENT_LOCK_KEPT=True' -and $acceptText -match 'enclosing gate lease') 'a child of the gate holder runs under the enclosing gate lease and does not release it'
+    Assert ($acceptText -match 'WRONG_NAME_REFUSED=True' -and $acceptText -notmatch 'WRONG_NAME_ACQUIRED') 'the enclosing-gate acceptance is limited to the gate lock name'
+
+    # A caller that is not a descendant of the holder is refused even when it asks for acceptance.
+    $foreignDir = Join-Path $root 'foreign'
+    [void][IO.Directory]::CreateDirectory($foreignDir)
+    $foreignReady = Join-Path $foreignDir 'ready.txt'
+    $foreignStop = Join-Path $foreignDir 'stop.txt'
+    $foreignHolder = Join-Path $foreignDir 'holder.ps1'
+    @'
+param([string]$Helper, [string]$Directory, [string]$Ready, [string]$Stop)
+$ErrorActionPreference = 'Stop'
+. $Helper
+$lease = Enter-DqixExclusive -Name 'gate' -Operation 'foreign gate lease' -Directory $Directory -StaleAfterSeconds 3600
+try {
+    [IO.File]::WriteAllText($Ready, 'ready')
+    while (!(Test-Path -LiteralPath $Stop)) { Start-Sleep -Milliseconds 100 }
+} finally { Exit-DqixExclusive -Lease $lease }
+'@ | Set-Content -LiteralPath $foreignHolder -Encoding UTF8
+    $foreignInfo = [Diagnostics.ProcessStartInfo]::new()
+    $foreignInfo.FileName = Join-Path $PSHOME 'powershell.exe'
+    $foreignInfo.Arguments = '-NoProfile -STA -ExecutionPolicy Bypass -File "' + $foreignHolder + '" -Helper "' + (Join-Path $repoRoot 'ci\Invoke-DqixExclusive.ps1') + '" -Directory "' + $foreignDir + '" -Ready "' + $foreignReady + '" -Stop "' + $foreignStop + '"'
+    $foreignInfo.UseShellExecute = $false
+    $foreignInfo.CreateNoWindow = $true
+    $foreignProcess = [Diagnostics.Process]::new()
+    $foreignProcess.StartInfo = $foreignInfo
+    try {
+        [void]$foreignProcess.Start()
+        $readyWait = [Diagnostics.Stopwatch]::StartNew()
+        while (!(Test-Path -LiteralPath $foreignReady) -and $readyWait.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 100 }
+        Assert (Test-Path -LiteralPath $foreignReady) 'the foreign gate holder started'
+        $foreignReject = ''
+        try {
+            $foreignLease = Enter-DqixExclusive -Name 'gate' -Operation 'non-descendant caller' -Directory $foreignDir -AcceptEnclosingGateLease -TimeoutSeconds 0
+            Exit-DqixExclusive -Lease $foreignLease
+        } catch { $foreignReject = $_.Exception.Message }
+        Assert ($foreignReject -match "DQIX exclusive operation 'gate' refused" -and $foreignReject -match "held by operation 'gate' for 'foreign gate lease'") 'a non-descendant caller is still refused by an enclosing-gate request'
+    } finally {
+        [IO.File]::WriteAllText($foreignStop, 'stop')
+        [void]$foreignProcess.WaitForExit(10000)
+        try { if (!$foreignProcess.HasExited) { $foreignProcess.Kill() } } catch { }
+        $foreignProcess.Dispose()
+    }
+
     # 3. Release deletes the lock file and a later operation can take it.
     Exit-DqixExclusive -Lease $lease
     $lease = $null

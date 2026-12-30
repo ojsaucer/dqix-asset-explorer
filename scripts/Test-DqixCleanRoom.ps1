@@ -9,7 +9,10 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\DqixWorkspace.ps1"
 . "$PSScriptRoot\DqixValidationProcess.ps1"
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'ci\Invoke-DqixExclusive.ps1')
-$gateLease = Enter-DqixExclusive -Name 'gate' -Operation 'local-ROM clean-room gate'
+# The ROM-free gate runs this check in a child process while it holds the shared gate lease.
+# That child must not refuse itself: -AcceptEnclosingGateLease accepts only the lease held by an
+# ancestor gate process on this machine. Any other holder is refused as before.
+$gateLease = Enter-DqixExclusive -Name 'gate' -Operation 'local-ROM clean-room gate' -AcceptEnclosingGateLease
 try {
 $RomPath = Get-DqixLocalPath $RomPath
 if (!$Workspace) { $Workspace = Join-Path $env:LOCALAPPDATA ('DqixViewerValidation\dc-' + [guid]::NewGuid().ToString('N').Substring(0,8)) }

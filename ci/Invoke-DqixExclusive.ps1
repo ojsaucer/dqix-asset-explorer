@@ -74,6 +74,36 @@ function Test-DqixExclusiveRecordExpired {
     return $false
 }
 
+function Get-DqixProcessParentId {
+    param([int]$ProcessId)
+    if ($ProcessId -le 0) { return 0 }
+    try {
+        $proc = Get-CimInstance -ClassName Win32_Process -Filter ("ProcessId = {0}" -f $ProcessId) -ErrorAction Stop
+        if ($null -ne $proc -and $null -ne $proc.ParentProcessId) { return [int]$proc.ParentProcessId }
+        return 0
+    } catch { }
+    try {
+        $proc = Get-WmiObject -Class Win32_Process -Filter ("ProcessId = {0}" -f $ProcessId) -ErrorAction Stop
+        if ($null -ne $proc -and $null -ne $proc.ParentProcessId) { return [int]$proc.ParentProcessId }
+    } catch { }
+    return 0
+}
+
+function Test-DqixProcessIsAncestor {
+    param([int]$AncestorId, [int]$ProcessId = $PID)
+    if ($AncestorId -le 0 -or $ProcessId -le 0) { return $false }
+    if ($AncestorId -eq $ProcessId) { return $false }
+    $current = $ProcessId
+    for ($depth = 0; $depth -lt 64; $depth++) {
+        $parent = Get-DqixProcessParentId -ProcessId $current
+        if ($parent -le 0) { return $false }
+        if ($parent -eq $AncestorId) { return $true }
+        if ($parent -eq $current) { return $false }
+        $current = $parent
+    }
+    return $false
+}
+
 function Enter-DqixExclusive {
     [CmdletBinding()]
     param(
@@ -82,7 +112,11 @@ function Enter-DqixExclusive {
         [string]$Owner = '',
         [double]$TimeoutSeconds = 0,
         [string]$Directory = '',
-        [ValidateRange(1, 604800)][int]$StaleAfterSeconds = 14400
+        [ValidateRange(1, 604800)][int]$StaleAfterSeconds = 14400,
+        # Only used by Test-DqixCleanRoom.ps1: when the gate process that holds the gate lease
+        # is a real ancestor of this process, run under that lease instead of refusing.
+        # Any other holder, any other lock name and any non-descendant caller is still refused.
+        [switch]$AcceptEnclosingGateLease
     )
     $lockDir = Get-DqixExclusiveDirectory -Directory $Directory
     if (!(Test-Path -LiteralPath $lockDir -PathType Container)) {
@@ -154,6 +188,29 @@ function Enter-DqixExclusive {
             if ($null -ne $stream) { try { $stream.Dispose() } catch { } }
             $errorMessage = $_.Exception.Message
             $record = Read-DqixExclusiveRecord -LockPath $lockPath
+            if ($AcceptEnclosingGateLease -and $Name -ceq 'gate' -and $null -ne $record) {
+                $holderName = Get-DqixExclusiveRecordField -Record $record -Field 'name'
+                $holderMachine = Get-DqixExclusiveRecordField -Record $record -Field 'machine'
+                $holderPid = 0
+                $holderPidOk = [int]::TryParse((Get-DqixExclusiveRecordField -Record $record -Field 'processId'), [ref]$holderPid)
+                if ($holderName -ceq 'gate' -and ![string]::IsNullOrWhiteSpace($holderMachine) -and $holderMachine -ieq $env:COMPUTERNAME -and $holderPidOk -and (Test-DqixProcessIsAncestor -AncestorId $holderPid)) {
+                    return [pscustomobject]@{
+                        Name              = $Name
+                        LockPath          = $lockPath
+                        Owner             = (Get-DqixExclusiveRecordField -Record $record -Field 'owner')
+                        Operation         = (Get-DqixExclusiveRecordField -Record $record -Field 'operation')
+                        StartedUtc        = $started
+                        ExpiresUtc        = $expires
+                        StaleAfterSeconds = $StaleAfterSeconds
+                        Token             = ''
+                        StaleReplaced     = $false
+                        Inherited         = $true
+                        InheritedFromPid  = $holderPid
+                        PreviousRecord    = $record
+                        Stream            = $null
+                    }
+                }
+            }
             $expired = Test-DqixExclusiveRecordExpired -Record $record -NowUtc ([DateTime]::UtcNow) -FallbackStaleAfterSeconds $StaleAfterSeconds
             if ($expired -and $takeoverAttempts -lt 3) {
                 $takeoverAttempts++
