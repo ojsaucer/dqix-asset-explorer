@@ -296,9 +296,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
     // the model browser reuses it for the next frame. The legacy .NET Framework source harness
     // does not reference System.Memory, so keep this API on the modern .NET app target.
 #if NET
-#nullable enable
+#pragma warning disable 8632
     public event Action<int, int, ReadOnlyMemory<byte>, string, string>? RenderedFramePresented;
-#nullable disable
+#pragma warning restore 8632
 #endif
 
     double anchorSourceSeconds, anchorMultiplier = 1.0;
