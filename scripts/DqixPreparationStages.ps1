@@ -306,6 +306,10 @@ function Get-DqixPreparationIdentity {
         foreach ($name in @($registry[$stage].Files)) {
             if (!$allowlisted.Contains($name)) { throw "Stage $stage depends on a file that is not release-allowlisted: $name" }
             if ($application.Contains($name)) { throw "Stage $stage depends on an application-only file: $name" }
+            if (!$Hashes.Contains($name)) {
+                $matchingBody = @($registry[$stage].Bodies | Where-Object { (ConvertTo-DqixDeclaredName ([string]$_)) -ceq $name } | Select-Object -First 1)
+                if ($matchingBody.Count -gt 0 -and $Hashes.Contains([string]$matchingBody[0])) { $Hashes[$name] = [string]$Hashes[[string]$matchingBody[0]] }
+            }
             if (!$Hashes.Contains($name) -or [string]::IsNullOrWhiteSpace([string]$Hashes[$name])) { throw "Stage $stage dependency has no verified hash: $name" }
             $dependencies.Add([pscustomobject]@{ Path = $name; SHA256 = [string]$Hashes[$name] })
             if ($dataSeen.Add($name)) { $dataFiles.Add($name) }

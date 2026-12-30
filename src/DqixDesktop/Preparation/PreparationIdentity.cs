@@ -307,18 +307,36 @@ namespace Dqix.Preparation
                     // The manifest records the true source-root path of a moved helper
                     // (src/DqixDesktop/...); the stage table and the source-tree identity keep the
                     // declared flat name, so both sides use one key and prepared builds keep their keys.
+                    string normalizedName = name.Replace('\\', '/');
                     string key = name;
-                    string leaf = name.Replace('\\', '/');
+                    string leaf = normalizedName;
                     int slash = leaf.LastIndexOf('/');
                     if (slash >= 0) leaf = leaf.Substring(slash + 1);
-                    if (Array.IndexOf(stage.Files, leaf) >= 0 && Array.IndexOf(stage.Bodies, name) < 0
-                        && Array.IndexOf(stage.Scripts, name) < 0 && Array.IndexOf(stage.Tools, name) < 0) key = leaf;
-                    string existing;
-                    if (hashes.TryGetValue(key, out existing) && !String.Equals(existing, hash, StringComparison.Ordinal))
-                        throw new InvalidDataException("The preparation manifest gives two hashes for " + name + ".");
-                    hashes[key] = hash;
-                    identity.DependencyHashes[key] = hash;
-                    pairs.Add(new KeyValuePair<string, string>(key, hash));
+                    bool flatFile = Array.IndexOf(stage.Files, leaf) >= 0;
+                    bool bodyPath = Array.IndexOf(stage.Bodies, normalizedName) >= 0;
+                    bool stageScript = Array.IndexOf(stage.Scripts, normalizedName) >= 0;
+                    bool stageTool = Array.IndexOf(stage.Tools, normalizedName) >= 0;
+                    List<string> keys = new List<string>();
+                    if (flatFile)
+                    {
+                        keys.Add(leaf);
+                        if ((bodyPath || stageScript || stageTool) && !String.Equals(leaf, normalizedName, StringComparison.Ordinal))
+                        {
+                            // One shipped-manifest path can back a flat Files declaration and a
+                            // source-path body/script/tool declaration. Preserve both stage inputs.
+                            keys.Add(normalizedName);
+                        }
+                    }
+                    else keys.Add(name);
+                    foreach (string dependencyKey in keys)
+                    {
+                        string existing;
+                        if (hashes.TryGetValue(dependencyKey, out existing) && !String.Equals(existing, hash, StringComparison.Ordinal))
+                            throw new InvalidDataException("The preparation manifest gives two hashes for " + name + ".");
+                        hashes[dependencyKey] = hash;
+                        identity.DependencyHashes[dependencyKey] = hash;
+                        pairs.Add(new KeyValuePair<string, string>(dependencyKey, hash));
+                    }
                 }
                 // Every file the stage table declares must be in the manifest, or the stage key would be
                 // computed from less than the files that produce this stage's bytes.
