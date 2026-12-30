@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -61,21 +60,6 @@ public sealed class ModelViewport : Control
             context.DrawImage(_frame, new Rect(0, 0, _frame.PixelSize.Width, _frame.PixelSize.Height), target);
         }
 
-        var status = new FormattedText(
-            $"Renderer: {_backend} · {_reason}",
-            CultureInfo.CurrentCulture,
-            FlowDirection.LeftToRight,
-            new Typeface("Inter"),
-            11,
-            Brushes.White)
-        {
-            MaxTextWidth = Math.Max(80, bounds.Width - 20),
-            MaxTextHeight = 44,
-            Trimming = TextTrimming.CharacterEllipsis
-        };
-        var statusBounds = new Rect(6, Math.Max(0, bounds.Height - status.Height - 6), Math.Max(80, bounds.Width - 12), status.Height + 6);
-        context.FillRectangle(new SolidColorBrush(Color.FromArgb(220, 20, 24, 31)), statusBounds);
-        context.DrawText(status, new Point(statusBounds.X + 6, statusBounds.Y + 3));
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)

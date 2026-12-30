@@ -21,6 +21,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly DqixModelBrowser _modelBrowser;
     private readonly ModelViewport _viewport;
     private readonly TextBlock _heading;
+    private readonly TextBlock _rendererStatus;
     private readonly TextBlock _selectionNote;
     private readonly ComboBox _clipPicker;
     private readonly Slider _frameSlider;
@@ -33,17 +34,22 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly Button _playButton;
     private readonly Button _pauseButton;
     private readonly ListBox _animationList;
+    private readonly Button[] _actionButtons;
+    private readonly DispatcherTimer _returnToStandTimer;
     private readonly Grid _pageGrid;
     private DqixSemanticEntity? _selectedEntity;
     private string _pendingEntityId = "";
     private string _pendingModelCode = "";
     private string _selectedContextId = "";
+    private string _clipsContextId = "";
     private bool _showAnimationList;
     private bool _updatingControls;
     private bool _dragging;
     private bool _panDrag;
     private Point _lastPointer;
     private bool _disposed;
+    private ClipChoice? _standClip;
+    private DateTime _scheduledStandReturnUtc;
 
     public string SelectedModelCode => _selectedEntity?.FindResourceByRole("model") is { } model
         ? Path.GetFileNameWithoutExtension(DqixSemanticEntity.FileNameOf(model.RelativePath))
@@ -69,6 +75,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         };
         _viewport.SizeChanged += (_, _) => FitCameraToThumbnailRecipe(resetAngle: false);
         _heading = NewText("Loading verified monster data...", 16, FontWeight.SemiBold);
+        _rendererStatus = NewText("Renderer: unavailable", 10, FontWeight.Normal);
+        _rendererStatus.Foreground = Brush("#8FA2B3");
         _selectionNote = NewText(_semanticIndex.StatusMessage, 11, FontWeight.Normal);
         _selectionNote.Foreground = Brush("#A7B4C2");
         _selectionNote.TextWrapping = TextWrapping.Wrap;
@@ -87,21 +95,39 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _pauseButton = Button("Pause");
         _animationList = new ListBox { MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
 
-        var toolbar = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
-        toolbar.Children.Add(Button("Fit", () => _modelBrowser.Fit()));
-        toolbar.Children.Add(Button("Reset", AlignCameraToThumbnailRecipe));
-        toolbar.Children.Add(_clipPicker);
-        toolbar.Children.Add(_playButton);
-        toolbar.Children.Add(_pauseButton);
-        toolbar.Children.Add(_frameSlider);
-        toolbar.Children.Add(_frameLabel);
-        toolbar.Children.Add(_speedPicker);
-        toolbar.Children.Add(_loopToggle);
-        toolbar.Children.Add(_lightingToggle);
-        toolbar.Children.Add(_wireframeToggle);
-        toolbar.Children.Add(_texturesToggle);
+        _clipPicker.Width = 104;
+        _clipPicker.PlaceholderText = "More";
+        var actionRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+        _actionButtons = new[] { "Stand", "Walk", "Attack", "Cast", "Damage", "Defeat" }
+            .Select(label => Button(label, () => PlayAction(label)))
+            .ToArray();
+        foreach (var action in _actionButtons) actionRow.Children.Add(action);
+        actionRow.Children.Add(_clipPicker);
 
-        var preview = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, MinHeight = 0 };
+        var playbackRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        playbackRow.Children.Add(_playButton);
+        playbackRow.Children.Add(_pauseButton);
+        _frameSlider.Width = 190;
+        playbackRow.Children.Add(_frameSlider);
+        playbackRow.Children.Add(_frameLabel);
+        playbackRow.Children.Add(_speedPicker);
+        var controls = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto"), RowSpacing = 4 };
+        controls.Children.Add(playbackRow);
+        controls.Children.Add(actionRow);
+        Grid.SetRow(actionRow, 1);
+
+        var overlay = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 3, Margin = new Thickness(8) };
+        overlay.Children.Add(CompactButton("Fit", () => _modelBrowser.Fit()));
+        overlay.Children.Add(CompactButton("Reset", AlignCameraToThumbnailRecipe));
+        overlay.Children.Add(CompactToggle("Light", _lightingToggle));
+        overlay.Children.Add(CompactToggle("Wire", _wireframeToggle));
+        overlay.Children.Add(CompactToggle("Loop", _loopToggle));
+        overlay.Children.Add(CompactToggle("Tex", _texturesToggle));
+        var stageContent = new Grid();
+        stageContent.Children.Add(_viewport);
+        stageContent.Children.Add(overlay);
+
+        var preview = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 7, MinHeight = 0 };
         var stage = new Border
         {
             Background = Brush("#1B2029"),
@@ -109,7 +135,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             ClipToBounds = true,
-            Child = _viewport,
+            Child = stageContent,
             MinHeight = 0
         };
         stage.PointerPressed += OnPointerPressed;
@@ -119,8 +145,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         stage.PointerWheelChanged += OnPointerWheelChanged;
         preview.Children.Add(stage);
         Grid.SetRow(stage, 0);
-        preview.Children.Add(toolbar);
-        Grid.SetRow(toolbar, 1);
+        preview.Children.Add(controls);
+        Grid.SetRow(controls, 1);
 
         var animationPage = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 8, MinHeight = 0 };
         animationPage.Children.Add(NewText("Animation clips loaded from the selected verified model.", 11, FontWeight.Normal));
@@ -133,14 +159,26 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         preview.Name = "MonsterPreviewPage";
         animationPage.Name = "MonsterAnimationsPage";
 
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
+        header.Children.Add(_heading);
+        header.Children.Add(_rendererStatus);
+        Grid.SetColumn(_rendererStatus, 1);
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 7, MinHeight = 0, ClipToBounds = true };
-        root.Children.Add(_heading);
-        Grid.SetRow(_heading, 0);
+        root.Children.Add(header);
+        Grid.SetRow(header, 0);
         root.Children.Add(_selectionNote);
         Grid.SetRow(_selectionNote, 1);
         root.Children.Add(_pageGrid);
         Grid.SetRow(_pageGrid, 2);
         Content = root;
+
+        _returnToStandTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        _returnToStandTimer.Tick += (_, _) =>
+        {
+            if (_scheduledStandReturnUtc == default || DateTime.UtcNow < _scheduledStandReturnUtc) return;
+            _returnToStandTimer.Stop();
+            if (_standClip is not null) PlayStand();
+        };
 
         _modelBrowser.FrameRendered += OnFrameRendered;
         _modelBrowser.ModelLoaded += OnModelLoaded;
@@ -148,9 +186,11 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _modelBrowser.IndexReadyChanged += OnIndexReady;
         _modelBrowser.UseSelectedTextureOnly(false);
         _modelBrowser.ShowAnimationsPanel = false;
-        _clipPicker.SelectionChanged += (_, _) => SelectPickedClip();
+        _clipPicker.SelectionChanged += (_, _) => PlayPickedClip();
         _playButton.Click += (_, _) => PlaySelectedClip();
         _pauseButton.Click += (_, _) => _modelBrowser.PauseAnimation();
+        _rendererStatus.TextTrimming = TextTrimming.CharacterEllipsis;
+        _rendererStatus.MaxWidth = 340;
         _loopToggle.IsChecked = _modelBrowser.Loop;
         _loopToggle.IsCheckedChanged += (_, _) => _modelBrowser.Loop = _loopToggle.IsChecked == true;
         _lightingToggle.IsChecked = _modelBrowser.Lighting;
@@ -249,6 +289,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     {
         if (_disposed) return;
         _disposed = true;
+        _returnToStandTimer.Stop();
         _modelBrowser.FrameRendered -= OnFrameRendered;
         _modelBrowser.ModelLoaded -= OnModelLoaded;
         _modelBrowser.SelectionChanged -= OnModelSelectionChanged;
@@ -349,8 +390,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
     private void OnModelLoaded() => Dispatch(() =>
     {
-        AlignCameraToThumbnailRecipe();
         RefreshModelState();
+        AlignCameraToThumbnailRecipe();
         var result = _modelBrowser.CurrentResult;
         var mesh = result?.Mesh;
         FlowDiagnostic("monster-model-loaded", $"context={_modelBrowser.CurrentContext?.Id}; native={_modelBrowser.CurrentContext?.NativePath}; disposition={_modelBrowser.CurrentContext?.LastDisposition}; parts={mesh?.Parts.Count ?? 0}; triangles={mesh?.Triangles ?? 0}; textures={RenderedTextureCount}");
@@ -366,6 +407,19 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         var height = (int)Math.Ceiling(_viewport.Bounds.Height);
         if (mesh is null || width <= 0 || height <= 0) return;
 
+        // The reset anchor is measured from the named stand pose, never whichever clip
+        // happened to be first in the converter output.
+        var standIndex = FindStandIndex(mesh.Clips);
+        var active = _animationList.SelectedItem as ClipChoice ?? _clipPicker.SelectedItem as ClipChoice;
+        var activeIndex = active is null ? -1 : mesh.Clips.FindIndex(clip => StringComparer.Ordinal.Equals(clip.Name, active.Name));
+        var activeSeconds = activeIndex >= 0
+            ? Math.Clamp(_modelBrowser.AnimationFrame / Math.Max(1.0, DqixModelSkin.SampleRate(mesh.Clips[activeIndex])), 0, Math.Max(0, mesh.Clips[activeIndex].Duration))
+            : 0;
+        if (standIndex >= 0) DqixModelSkin.Pose(mesh, standIndex, 0);
+        var target = DqixModelThumbnailFraming.Frame(mesh, resetAngle ? DqixModelThumbnailRecipe.CanonicalYaw : _modelBrowser.CurrentCamera.Yaw,
+            resetAngle ? DqixModelThumbnailRecipe.CanonicalPitch : _modelBrowser.CurrentCamera.Pitch, width, height);
+        if (activeIndex >= 0) DqixModelSkin.Pose(mesh, activeIndex, activeSeconds);
+
         var camera = _modelBrowser.CurrentCamera;
         var targetYaw = resetAngle ? DqixModelThumbnailRecipe.CanonicalYaw : camera.Yaw;
         var targetPitch = resetAngle ? DqixModelThumbnailRecipe.CanonicalPitch : camera.Pitch;
@@ -374,7 +428,6 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         if (Math.Abs(yaw) > 1e-9 || Math.Abs(pitch) > 1e-9) _modelBrowser.Orbit(yaw, pitch);
         _modelBrowser.Fit();
 
-        var target = DqixModelThumbnailFraming.Frame(mesh, targetYaw, targetPitch, width, height);
         camera = _modelBrowser.CurrentCamera;
         if (camera.Distance > 0 && target.Distance > 0)
             _modelBrowser.Zoom(target.Distance / camera.Distance);
@@ -407,58 +460,136 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             _heading.Text = "Model " + _pendingModelCode;
             _selectionNote.Text = modelMesh is null
                 ? "Model " + _pendingModelCode + " · no renderable geometry: " + (current?.LastDisposition ?? _modelBrowser.LastError ?? "renderer has no geometry result")
-                : "Model " + _pendingModelCode + " · " + modelMesh.Parts.Count.ToString("N0", CultureInfo.InvariantCulture) + " parts · " + RenderedTextureCount.ToString("N0", CultureInfo.InvariantCulture) + " textures";
+                : modelMesh.Parts.Count.ToString("N0", CultureInfo.InvariantCulture) + " parts · " + RenderedTextureCount.ToString("N0", CultureInfo.InvariantCulture) + " textures";
             RefreshClips();
             return;
         }
         var entity = _semanticIndex.Get(_pendingEntityId);
         var resource = entity is null ? null : BodyModelResource(entity);
         var mesh = _modelBrowser.CurrentResult?.Mesh;
-        var model = resource is null ? "unknown" : DqixSemanticEntity.FileNameOf(resource.RelativePath);
+        var model = resource is null ? "unknown" : Path.GetFileNameWithoutExtension(DqixSemanticEntity.FileNameOf(resource.RelativePath));
+        var level = entity?.Level is { } monsterLevel ? " · Lv " + monsterLevel.ToString(CultureInfo.InvariantCulture) : "";
+        _heading.Text = "Model " + model + level;
         _selectionNote.Text = mesh is null
-            ? "Body model " + model + " · no renderable geometry: " + (_modelBrowser.CurrentContext?.LastDisposition ?? _modelBrowser.LastError ?? "renderer has no geometry result")
-            : "Body model " + model + " · " + mesh.Parts.Count.ToString("N0", CultureInfo.InvariantCulture) + " parts · " + RenderedTextureCount.ToString("N0", CultureInfo.InvariantCulture) + " textures";
-        _heading.Text = entity is null ? "Monster preview" : _semanticIndex.EntityLabel(entity, "en", DqixSemanticNameMode.InGame);
+            ? "No renderable geometry: " + (_modelBrowser.CurrentContext?.LastDisposition ?? _modelBrowser.LastError ?? "renderer has no geometry result")
+            : mesh.Parts.Count.ToString("N0", CultureInfo.InvariantCulture) + " parts · " + RenderedTextureCount.ToString("N0", CultureInfo.InvariantCulture) + " textures";
         RefreshClips();
     }
 
     private void RefreshClips()
     {
-        var oldName = (_clipPicker.SelectedItem as ClipChoice)?.Name;
-        var choices = _modelBrowser.Clips.Select(clip => new ClipChoice(clip.Name, DqixModelSkin.Frames(clip))).ToArray();
-        var active = choices.FirstOrDefault(choice => StringComparer.Ordinal.Equals(choice.Name, oldName))
-            ?? choices.FirstOrDefault();
+        var sameContext = StringComparer.Ordinal.Equals(_clipsContextId, _selectedContextId);
+        var oldName = sameContext ? (_animationList.SelectedItem as ClipChoice)?.Name : null;
+        _clipsContextId = _selectedContextId;
+        var choices = _modelBrowser.Clips.Select(clip => new ClipChoice(clip.Name, DqixModelSkin.Frames(clip), clip.Duration)).ToArray();
+        _standClip = ChooseStandClip(choices);
+        FlowDiagnostic("stand-clip-choice", _standClip is null
+            ? $"context={_selectedContextId}; choice=rest pose; reason=no stand/idle-named clip"
+            : $"context={_selectedContextId}; choice={_standClip.Name}; reason={StandChoiceReason(_standClip.Name)}; frames={_standClip.Frames}");
+        var primaryNames = new HashSet<string>(StringComparer.Ordinal);
+        if (_standClip is not null) primaryNames.Add(_standClip.Name);
+        foreach (var action in new[] { "Walk", "Attack", "Cast", "Damage", "Defeat" })
+            if (FindAction(choices, action) is { } primary) primaryNames.Add(primary.Name);
+        var active = choices.FirstOrDefault(choice => StringComparer.Ordinal.Equals(choice.Name, oldName)) ?? _standClip;
         _updatingControls = true;
         try
         {
             _clipPicker.Items.Clear();
             _animationList.Items.Clear();
+            foreach (var choice in choices.Where(choice => !primaryNames.Contains(choice.Name)))
+                _clipPicker.Items.Add(choice);
             foreach (var choice in choices)
             {
-                _clipPicker.Items.Add(choice);
                 _animationList.Items.Add(choice);
             }
             if (active is not null)
             {
-                _clipPicker.SelectedItem = active;
                 _animationList.SelectedItem = active;
+                if (_clipPicker.Items.Cast<object>().OfType<ClipChoice>().Any(choice => StringComparer.Ordinal.Equals(choice.Name, active.Name)))
+                    _clipPicker.SelectedItem = active;
             }
         }
         finally { _updatingControls = false; }
-        if (active is not null) _modelBrowser.SelectClip(active.Name);
+        if (active is not null)
+        {
+            _modelBrowser.SelectClip(active.Name);
+            _modelBrowser.ShowAnimationFrame(0);
+            _modelBrowser.Loop = IsStand(active.Name);
+        }
+        else
+        {
+            _modelBrowser.ClearClip();
+            _modelBrowser.Loop = false;
+        }
+        foreach (var button in _actionButtons)
+        {
+            var action = button.Content?.ToString() ?? "";
+            button.IsEnabled = action == "Stand" ? _standClip is not null : FindAction(choices, action) is not null;
+        }
         UpdateFrameControls();
     }
 
-    private void SelectPickedClip()
+    private void PlayPickedClip()
     {
         if (_updatingControls || _clipPicker.SelectedItem is not ClipChoice clip) return;
-        _modelBrowser.SelectClip(clip.Name);
-        UpdateFrameControls();
+        PlayClipOnce(clip);
     }
 
     private void PlaySelectedClip()
     {
-        if (_clipPicker.SelectedItem is ClipChoice clip) _modelBrowser.PlayAnimation(clip.Name);
+        if (_animationList.SelectedItem is ClipChoice chosen) PlayClipOnce(chosen);
+        else if (_clipPicker.SelectedItem is ClipChoice clip) PlayClipOnce(clip);
+        else if (_standClip is not null) PlayStand();
+    }
+
+    private void PlayAction(string action)
+    {
+        if (StringComparer.OrdinalIgnoreCase.Equals(action, "Stand")) { PlayStand(); return; }
+        var clip = _modelBrowser.Clips
+            .Select(item => new ClipChoice(item.Name, DqixModelSkin.Frames(item), item.Duration))
+            .FirstOrDefault(item => StringComparer.OrdinalIgnoreCase.Equals(ActionKind(item.Name), action));
+        if (clip is not null) PlayClipOnce(clip);
+    }
+
+    private void PlayStand()
+    {
+        if (_standClip is null) return;
+        _returnToStandTimer.Stop();
+        _scheduledStandReturnUtc = default;
+        _modelBrowser.Loop = true;
+        _modelBrowser.PlayAnimation(_standClip.Name);
+        SelectClipInViews(_standClip);
+    }
+
+    private void PlayClipOnce(ClipChoice clip)
+    {
+        if (IsStand(clip.Name)) { PlayStand(); return; }
+        _returnToStandTimer.Stop();
+        _modelBrowser.Loop = false;
+        _modelBrowser.PlayAnimation(clip.Name);
+        SelectClipInViews(clip);
+        var clipIndex = _modelBrowser.Clips.ToList().FindIndex(item => StringComparer.Ordinal.Equals(item.Name, clip.Name));
+        var duration = clip.Duration;
+        if (duration <= 0 && clipIndex >= 0)
+            duration = clip.Frames / Math.Max(1, DqixModelSkin.SampleRate(_modelBrowser.Clips[clipIndex]));
+        if (_standClip is not null && duration > 0)
+        {
+            _scheduledStandReturnUtc = DateTime.UtcNow.AddSeconds(duration + 0.08);
+            _returnToStandTimer.Start();
+        }
+    }
+
+    private void SelectClipInViews(ClipChoice clip)
+    {
+        _updatingControls = true;
+        try
+        {
+            _animationList.SelectedItem = clip;
+            _clipPicker.SelectedItem = _clipPicker.Items.Cast<object>().OfType<ClipChoice>()
+                .FirstOrDefault(item => StringComparer.Ordinal.Equals(item.Name, clip.Name));
+        }
+        finally { _updatingControls = false; }
+        UpdateFrameControls();
     }
 
     private void UpdateFrameControls()
@@ -500,6 +631,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         {
             if (_disposed) return;
             _viewport.PresentFrame(frame.Width, frame.Height, pixels, backend, reason);
+            _rendererStatus.Text = ReadGpuStatus();
+            ToolTip.SetTip(_rendererStatus, _rendererStatus.Text);
             UpdateFrameReadout();
         });
     }
@@ -519,6 +652,19 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         catch
         {
             // Optional launch diagnostics must not affect model loading.
+        }
+    }
+
+    private string ReadGpuStatus()
+    {
+        try
+        {
+            var property = _modelBrowser.GetType().GetProperty("GpuStatus", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public);
+            return property?.GetValue(_modelBrowser) as string ?? "Renderer status unavailable in this renderer build.";
+        }
+        catch (Exception ex)
+        {
+            return "Renderer status unavailable: " + ex.GetBaseException().Message;
         }
     }
 
@@ -578,6 +724,26 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         return button;
     }
 
+    private static Button CompactButton(string text, Action action)
+    {
+        var button = Button(text, action);
+        button.Padding = new Thickness(6, 3);
+        button.Margin = new Thickness(1);
+        button.MinWidth = 0;
+        button.FontSize = 9;
+        return button;
+    }
+
+    private static ToggleButton CompactToggle(string text, ToggleButton toggle)
+    {
+        toggle.Content = text;
+        toggle.Padding = new Thickness(6, 3);
+        toggle.Margin = new Thickness(1);
+        toggle.MinWidth = 0;
+        toggle.FontSize = 9;
+        return toggle;
+    }
+
     private static ToggleButton Toggle(string text) => new()
     {
         Content = text,
@@ -623,7 +789,58 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     }
 
     private static string Normalize(string? value) => (value ?? "").Replace('\\', '/').TrimStart('/');
-    private sealed record ClipChoice(string Name, int Frames)
+    private static ClipChoice? ChooseStandClip(IReadOnlyList<ClipChoice> choices)
+    {
+        return choices.FirstOrDefault(choice => StringComparer.OrdinalIgnoreCase.Equals(NormalizeClipName(choice.Name), "stand"))
+            ?? choices.FirstOrDefault(choice => NormalizeClipName(choice.Name) is "standpose" or "stand_pose" or "stand pose")
+            ?? choices.FirstOrDefault(choice => NormalizeClipName(choice.Name).Contains("stand", StringComparison.OrdinalIgnoreCase))
+            ?? choices.FirstOrDefault(choice => NormalizeClipName(choice.Name) is "idle" or "idlepose" or "idle_pose" or "idle pose")
+            ?? choices.FirstOrDefault(choice => NormalizeClipName(choice.Name).Contains("idle", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string StandChoiceReason(string name)
+    {
+        var normalized = NormalizeClipName(name);
+        if (normalized == "stand") return "exact stand clip name";
+        if (normalized == "idle") return "exact idle clip name";
+        if (normalized.Contains("stand pose", StringComparison.OrdinalIgnoreCase) || normalized.Contains("stand_pose", StringComparison.OrdinalIgnoreCase) || normalized.Contains("standpose", StringComparison.OrdinalIgnoreCase)) return "stand pose clip name";
+        if (normalized.Contains("stand", StringComparison.OrdinalIgnoreCase)) return "stand clip name";
+        return "idle clip name";
+    }
+
+    private static int FindStandIndex(IReadOnlyList<DqixModelClip> clips)
+    {
+        var choice = ChooseStandClip(clips.Select(clip => new ClipChoice(clip.Name, DqixModelSkin.Frames(clip), clip.Duration)).ToArray());
+        if (choice is null) return -1;
+        for (var index = 0; index < clips.Count; index++)
+            if (StringComparer.Ordinal.Equals(clips[index].Name, choice.Name)) return index;
+        return -1;
+    }
+
+    private static string NormalizeClipName(string? value) => (value ?? "").Trim().ToLowerInvariant();
+
+    private static bool IsStand(string? value)
+    {
+        var name = NormalizeClipName(value);
+        return name == "stand" || name.Contains("stand", StringComparison.OrdinalIgnoreCase)
+            || name == "idle" || name.Contains("idle", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? ActionKind(string? value)
+    {
+        var name = NormalizeClipName(value);
+        if (name.Contains("walk")) return "Walk";
+        if (name.Contains("attack") || name.Contains("atk")) return "Attack";
+        if (name.Contains("cast") || name.Contains("spell") || name.Contains("magic")) return "Cast";
+        if (name.Contains("damage") || name.Contains("hit")) return "Damage";
+        if (name.Contains("defeat") || name.Contains("dead") || name.Contains("death")) return "Defeat";
+        return null;
+    }
+
+    private static ClipChoice? FindAction(IReadOnlyList<ClipChoice> choices, string action) =>
+        choices.FirstOrDefault(choice => StringComparer.OrdinalIgnoreCase.Equals(ActionKind(choice.Name), action));
+
+    private sealed record ClipChoice(string Name, int Frames, double Duration)
     {
         public override string ToString() => Frames > 0 ? $"{Path.GetFileNameWithoutExtension(Name)} · {Frames} frames" : Path.GetFileNameWithoutExtension(Name);
     }
