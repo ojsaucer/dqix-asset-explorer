@@ -341,6 +341,32 @@ public static class DqixModelCacheTrace
         try { action(); Log(step + ".ok", path, ""); }
         catch (Exception error) { Exception(step + ".failed", path, cache, workspace, error); throw; }
     }
+    public static void MovePendingToCache(string source, string destination, string cache, string workspace, long pendingCreatedTicks)
+    {
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            double ageMs = (Stopwatch.GetTimestamp() - pendingCreatedTicks) * 1000.0 / Stopwatch.Frequency;
+            Log("promote-pending.move.begin", source, "call=Directory.Move(source,destination) destination=" + destination + " attempt=" + attempt.ToString(CultureInfo.InvariantCulture) + " pendingAgeMs=" + ageMs.ToString("0.###", CultureInfo.InvariantCulture));
+            try
+            {
+                Directory.Move(source, destination);
+                ageMs = (Stopwatch.GetTimestamp() - pendingCreatedTicks) * 1000.0 / Stopwatch.Frequency;
+                Log("promote-pending.move.ok", destination, "call=Directory.Move(source,destination) source=" + source + " attempt=" + attempt.ToString(CultureInfo.InvariantCulture) + " pendingAgeMs=" + ageMs.ToString("0.###", CultureInfo.InvariantCulture));
+                return;
+            }
+            catch (Exception error)
+            {
+                ageMs = (Stopwatch.GetTimestamp() - pendingCreatedTicks) * 1000.0 / Stopwatch.Frequency;
+                Exception("promote-pending.move.failed", source, cache, workspace, error);
+                Log("promote-pending.move.failure-timing", source, "call=Directory.Move(source,destination) destination=" + destination + " attempt=" + attempt.ToString(CultureInfo.InvariantCulture) + " pendingAgeMs=" + ageMs.ToString("0.###", CultureInfo.InvariantCulture));
+                bool transientDenied = (error is IOException || error is UnauthorizedAccessException)
+                    && (error.HResult == unchecked((int)0x80070005) || error.HResult == unchecked((int)0x80070020) || error.HResult == unchecked((int)0x80070021));
+                if (!transientDenied || attempt == 2) throw;
+                Log("promote-pending.move.retry", source, "call=Directory.Move(source,destination) delayMs=40 hresult=0x" + error.HResult.ToString("X8", CultureInfo.InvariantCulture));
+                Thread.Sleep(40);
+            }
+        }
+    }
     static bool Exists(string path) { try { return !String.IsNullOrEmpty(path) && (File.Exists(path) || Directory.Exists(path)); } catch { return false; } }
     static string Attributes(string path)
     {
@@ -3242,6 +3268,7 @@ public sealed class DqixModelResources
                 throw new DqixViewerStartup.PrivateRuleUnavailableException(pending, null);
             DqixViewerStartup.NoLinks(pending);
         });
+        long pendingCreatedTicks = Stopwatch.GetTimestamp();
         List<Binding> bindings = null;
         Task earlyConversion = null;
         CancellationTokenSource earlyCancel = null;
@@ -3806,7 +3833,7 @@ public sealed class DqixModelResources
                         lock (cacheGate)
                         {
                             DqixModelCacheTrace.Log("promote-pending.begin", pending, "destination=" + destination);
-                            Directory.Move(pending, destination);
+                            DqixModelCacheTrace.MovePendingToCache(pending, destination, cache, workspace, pendingCreatedTicks);
                             DqixModelCacheTrace.Log("promote-pending.ok", destination, "from=" + pending);
                             AddCacheAccountingLocked(destination, entryBytes, context.NativeSHA256, animationMemberBytes.Count == 0);
                             TouchCacheDirectory(destination);
