@@ -5030,6 +5030,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     public double AnimationMultiplier { get { return animationSpeedFactor; } }
 
+    public void SetAnimationMultiplier(double value) { SetAnimationSpeed(value); }
+
     public string TimingProfileVersion { get { return DqixPreviewTiming.ProfileVersion; } }
 
     // Effective inspection rate beside the untouched authored source rate.
