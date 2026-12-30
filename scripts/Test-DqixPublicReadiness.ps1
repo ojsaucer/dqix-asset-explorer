@@ -13,7 +13,7 @@ param(
     # The testsuite time is the suite wall sum; properties also record suite_sum_ms and gate_wall_ms.
     [string]$JunitPath = '',
     # Optional newline-separated suite list for a path-scoped branch or merge-request run.
-    # Empty means the full gate, which enforces the full passed-suite pin and the skip allowlist.
+    # Empty means the full gate, which enforces the registry-derived suite counts and the skip allowlist.
     [string]$SuiteSelectionFile = ''
 )
 Set-StrictMode -Version Latest
@@ -21,176 +21,15 @@ $ErrorActionPreference='Stop'
 $repoRoot=Split-Path -Parent $PSScriptRoot
 $gateClock=[Diagnostics.Stopwatch]::StartNew()
 $gateStarted=(Get-Date).ToString('o')
-$suites=@(
-    # Focus-sensitive suites run alone (see $exclusiveSuites) and warm the helper cache first.
-    @{File='Test-DqixKeyboardEditing.ps1';Args=@()},
-    @{File='Test-DqixResearchGuidance.ps1';Args=@()},
-    # Longest suites first so the worker pool has no long tail.
-    @{File='Test-DqixPreparationCleanup.ps1';Args=@()},
-    @{File='Test-DqixRomCheckpoint.ps1';Args=@()},
-    @{File='Test-DqixSymbols.ps1';Args=@()},
-    @{File='Test-DqixExportThroughput.ps1';Args=@()},
-    @{File='Test-DqixBundleReadiness.ps1';Args=@()},
-    @{File='Test-DqixViewerCheckpoint.ps1';Args=@()},
-    @{File='Test-DqixNavigationDpi.ps1';Args=@()},
-    @{File='Test-DqixAllFilesBrowser.ps1';Args=@()},
-    @{File='Test-DqixModelViewportResize.ps1';Args=@()},
-    @{File='Test-DqixMapAreaAutoSelect.ps1';Args=@()},
-    @{File='Test-DqixModelAutoLoad.ps1';Args=@()},
-    @{File='Test-DqixClipPartAlphaFallback.ps1';Args=@()},
-    @{File='Test-DqixReleaseSafety.ps1';Args=@()},
-    @{File='Test-DqixEndToEndWorkflow.ps1';Args=@()},
-    @{File='Test-DqixModelThumbnails.ps1';Args=@()},
-    @{File='tests/agent3/Test-DqixThumbnailScheduler.ps1';Args=@()},
-    @{File='Test-DqixNativeThumbnailGenerator.ps1';Args=@()},
-    @{File='Test-DqixPreviewBackground.ps1';Args=@()},
-    @{File='Test-DqixViewerResearchSelection.ps1';Args=@()},
-    @{File='Test-DqixTextureLibrary.ps1';Args=@()},
-    @{File='Test-DqixPackagedStartup.ps1';Args=@()},
-    @{File='Test-DqixTextureMemberExport.ps1';Args=@()},
-    @{File='tests/agent2/Test-DqixConsolidatedConversions.ps1';Args=@()},
-    @{File='Test-DqixAllFilesPage.ps1';Args=@()},
-    @{File='Test-DqixDurableJson.ps1';Args=@()},
-    @{File='Test-DqixSecondPersonReviewPacket.ps1';Args=@()},
-    @{File='Test-DqixResourceAccess.ps1';Args=@()},
-    @{File='Test-DqixProjectReconnect.ps1';Args=@()},
-    @{File='Test-DqixFontMasks.ps1';Args=@()},
-    @{File='Test-DqixDarkMode.ps1';Args=@()},
-    @{File='Test-DqixExportMenu.ps1';Args=@()},
-    @{File='Test-DqixRomSymbols.ps1';Args=@()},
-    @{File='Test-DqixSchemaMigration.ps1';Args=@()},
-    @{File='Test-DqixSymbolNativeAudit.ps1';Args=@()},
-    @{File='Test-DqixExternalDriveSimulation.ps1';Args=@()},
-    @{File='Test-DqixLockConcurrency.ps1';Args=@()},
-    @{File='Test-DqixExportDestination.ps1';Args=@()},
-    @{File='Test-DqixOptionalFonts.ps1';Args=@()},
-    @{File='Test-DqixSpriteIdentity.ps1';Args=@()},
-    @{File='Test-DqixViewerShellBinding.ps1';Args=@()},
-    @{File='Test-DqixModelValidation.ps1';Args=@()},
-    @{File='Test-DqixExternalPathBundle.ps1';Args=@()},
-    @{File='Test-DqixTextureGapAnalysis.ps1';Args=@()},
-    @{File='Test-DqixResearchReviewCorrections.ps1';Args=@()},
-    # Remaining suites keep their original order.
-    @{File='Test-DqixHelperDrift.ps1';Args=@()},
-    @{File='Test-DqixGameplayData.ps1';Args=@()},
-    @{File='Test-DqixMonsterSemanticViews.ps1';Args=@()},
-    @{File='Test-DqixSemanticIndex.ps1';Args=@()},
-    @{File='Test-DqixFontSealedExport.ps1';Args=@()},
-    @{File='Test-DqixSdatSampleDecode.ps1';Args=@()},
-    @{File='Test-DqixSseqRender.ps1';Args=@()},
-    @{File='Test-DqixMapGeometryContract.ps1';Args=@()},
-    @{File='Test-DqixNsbcaClipExport.ps1';Args=@()},
-    @{File='Test-DqixPackageMemberExtract.ps1';Args=@()},
-    @{File='Test-DqixPackageExport.ps1';Args=@()},
-    @{File='Test-DqixWorkers.ps1';Args=@()},
-    @{File='Test-DqixGltfExternalTexture.ps1';Args=@()},
-    @{File='Test-DqixLzDecompressor.ps1';Args=@()},
-    @{File='Test-DqixManagedImport.ps1';Args=@()},
-    @{File='Test-DqixPreparationContracts.ps1';Args=@()},
-    @{File='Test-DqixReproducibility.ps1';Args=@()},
-    @{File='Test-DqixPreparationIncremental.ps1';Args=@()},
-    @{File='Test-DqixResourceIncremental.ps1';Args=@()},
-    @{File='Test-DqixStageWiringLibrary.ps1';Args=@()},
-    @{File='Test-DqixStageWiringTextures.ps1';Args=@()},
-    @{File='Test-DqixStageWiringTwoD.ps1';Args=@()},
-    @{File='Test-DqixStageWiringCandidates.ps1';Args=@()},
-    @{File='Test-DqixPreparationRecovery.ps1';Args=@()},
-    @{File='Test-DqixGp2Extractor.ps1';Args=@()},
-    @{File='Test-DqixGpcVerifier.ps1';Args=@()},
-    @{File='Test-DqixAudioBrowser.ps1';Args=@()},
-    @{File='Test-DqixAudioWavPlayback.ps1';Args=@()},
-    @{File='Test-DqixCoverageBaseline.ps1';Args=@()},
-    @{File='Test-DqixAssetCoverageContracts.ps1';Args=@()},
-    @{File='Test-DqixBrowserShellModel.ps1';Args=@()},
-    @{File='Test-DqixPlayerAnimationSampler.ps1';Args=@()},
-    @{File='Test-DqixAssetCapabilityAdapter.ps1';Args=@()},
-    @{File='Test-DqixAssetCapabilityShellBinding.ps1';Args=@()},
-    @{File='Test-DqixAssetCoverageMatrix.ps1';Args=@()},
-    @{File='Test-DqixGraphicsAdmission.ps1';Args=@()},
-    @{File='Test-DqixAssetCoverageSchemas.ps1';Args=@()},
-    @{File='Test-DqixCandidateContext.ps1';Args=@()},
-    @{File='Test-DqixCandidatePerformanceContract.ps1';Args=@()},
-    @{File='Test-DqixDecompReference.ps1';Args=@()},
-    @{File='Test-DqixDecompUpstreamFormats.ps1';Args=@()},
-    @{File='Test-DqixDependenciesDefaults.ps1';Args=@()},
-    @{File='Test-DqixDiagnostics.ps1';Args=@()},
-    @{File='Test-DqixEquipmentInventoryJson.ps1';Args=@()},
-    @{File='Test-DqixEquipmentInventoryModel.ps1';Args=@()},
-    @{File='Test-DqixExplicitMeshProvider.ps1';Args=@()},
-    @{File='Test-DqixLanguageEvidence.ps1';Args=@()},
-    @{File='Test-DqixLibraryPipeline.ps1';Args=@()},
-    @{File='Test-DqixMonsterAnimationSweep.ps1';Args=@()},
-    @{File='Test-DqixMonsterNamingPilot.ps1';Args=@()},
-    @{File='Test-DqixMonsterRelationshipProvider.ps1';Args=@()},
-    @{File='Test-DqixObg.ps1';Args=@()},
-    @{File='Test-DqixOverlayEvidence.ps1';Args=@()},
-    @{File='Test-DqixPlayerAnimationCapture.ps1';Args=@()},
-    @{File='Test-DqixPlayerCompatibilityReport.ps1';Args=@()},
-    @{File='Test-DqixPlayerModelContextResolver.ps1';Args=@()},
-    @{File='Test-DqixPlayerPreviewComposition.ps1';Args=@()},
-    @{File='Test-DqixPlayerPreviewIntegratedContract.ps1';Args=@()},
-    @{File='Test-DqixPlayerPreviewRealSample.ps1';Args=@()},
-    @{File='Test-DqixPlayerPreviewRenderAdapter.ps1';Args=@()},
-    @{File='Test-DqixPlayerPreviewRenderService.ps1';Args=@()},
-    @{File='Test-DqixPlayerPreviewSamplesWorkspace.ps1';Args=@()},
-    @{File='Test-DqixPlayerPreviewSession.ps1';Args=@()},
-    @{File='Test-DqixPlayerPreviewUiContract.ps1';Args=@()},
-    @{File='Test-DqixPlayerPreviewWorkspaceInventory.ps1';Args=@()},
-    @{File='Test-DqixPlayerStage0Assembly.ps1';Args=@()},
-    @{File='Test-DqixPreparationCache.ps1';Args=@()},
-    @{File='Test-DqixRelocationSimulation.ps1';Args=@()},
-    @{File='Test-DqixRepairRestorePathLength.ps1';Args=@()},
-    @{File='Test-DqixResearchStore.ps1';Args=@()},
-    @{File='Test-DqixResearchWindow.ps1';Args=@()},
-    @{File='Test-DqixResearchWorkflow.ps1';Args=@()},
-    @{File='Test-DqixSkeletonAttachmentPromotion.ps1';Args=@()},
-    @{File='Test-DqixRawNitroNames.ps1';Args=@()},
-    @{File='Test-DqixTextureCoverage.ps1';Args=@()},
-    @{File='Test-DqixTextureEvidence.ps1';Args=@()},
-    @{File='Test-DqixTransactionPathBudget.ps1';Args=@()},
-    @{File='Test-DqixVerifiedLeaf.ps1';Args=@()},
-    @{File='Test-DqixWorkbenchIntegration.ps1';Args=@()},
-    @{File='Test-DqixNarc.ps1';Args=@()},
-    @{File='Test-DqixTextureExportIdentity.ps1';Args=@()},
-    @{File='Test-DqixOwnerBundle.ps1';Args=@()},
-    @{File='Test-DqixOwnerBundleCollection.ps1';Args=@()},
-    @{File='Test-DqixRomInventoryReconciliation.ps1';Args=@()},
-    @{File='Test-DqixArchiveMemberReconciliation.ps1';Args=@()},
-    @{File='Test-DqixSoundInventoryEvidence.ps1';Args=@()},
-    @{File='Test-DqixModelInventoryEvidence.ps1';Args=@()},
-    @{File='Test-DqixAreaResourceInventory.ps1';Args=@()},
-    @{File='Test-DqixGraphicsFidelityInventory.ps1';Args=@()},
-    @{File='Test-DqixExtensionBreakdown.ps1';Args=@()},
-    @{File='Test-DqixUnknownQueue.ps1';Args=@()},
-    @{File='Test-DqixValidationProcess.ps1';Args=@()},
-    @{File='Test-DqixFileOwnership.ps1';Args=@()},
-    @{File='Test-DqixBuildIdentity.ps1';Args=@()},
-    @{File='Test-DqixRowOwnership.ps1';Args=@()},
-    @{File='Test-DqixPreviewExportGuards.ps1';Args=@()},
-    @{File='Test-DqixPreviewExport.ps1';Args=@()},
-    @{File='Test-DqixAnimatedExport.ps1';Args=@()},
-    @{File='Test-DqixViewerStartup.ps1';Args=@()},
-    @{File='Test-DqixProtectedInputs.ps1';Args=@()},
-    @{File='Test-DqixPreviewTiming.ps1';Args=@()},
-    @{File='Test-DqixModelGeometryPreview.ps1';Args=@()},
-    @{File='Test-DqixValidationSnapshot.ps1';Args=@()},
-    @{File='Test-DqixTextureRoundTrip.ps1';Args=@('-SyntheticOnly')},
-    @{File='Test-DqixAreaScenes.ps1';Args=@('-SkipRealAreas','-SkipUI')},
-    @{File='Test-DqixResourcePackages.ps1';Args=@()},
-    @{File='Test-DqixUniversalInventory.ps1';Args=@()},
-    @{File='tests/audio/Test-DqixSoundEffectAudit.ps1';Args=@()},
-    @{File='Test-DqixDataTableExport.ps1';Args=@()},
-    @{File='Test-DqixTestOutputHygiene.ps1';Args=@()},
-    @{File='Test-DqixTestRegistry.ps1';Args=@()}
-)
-# Full-gate pins. A skipped suite is never counted as passed: 156 suites run, 12 are on the
-# explicit allowlist below and must stay skipped, and 144 suites must pass. The passed count,
-# not the total, is the pin. Every allowlisted skip names its reason and is still reported.
-# Agent 2 added tests/agent2/Test-DqixConsolidatedConversions.ps1 on 2026-12-28 (153->154 total, 141->142 passed).
-# Agent 3 added tests/agent3/Test-DqixThumbnailScheduler.ps1 on 2026-12-28 (154->155 total, 142->143 passed).
-# Agent 1 added Test-DqixNativeThumbnailGenerator.ps1 on 2026-12-28 (155->156 total, 143->144 passed).
-$script:ExpectedSuiteCount = 156
-$script:ExpectedPassedSuites = 144
+. (Join-Path $repoRoot 'ci\Get-DqixGateSuites.ps1')
+. (Join-Path $repoRoot 'ci\Invoke-DqixExclusive.ps1')
+$gateLock = Enter-DqixExclusive -Name 'gate' -Operation 'ROM-free readiness gate'
+try {
+$gatePlan = Get-DqixGateSuitePlan -RepoRoot $repoRoot
+$suites = @($gatePlan.Suites)
+# The expected suite list and total come from tests/registry.json (Gate=true, rom-free).
+# A skipped suite is never counted as passed: the passed expectation is the registry total
+# minus the explicit allowlisted skips below. Every allowlisted skip names its reason.
 $script:AllowedSkips = [ordered]@{
     'Test-DqixPreviewBackground.ps1' = 'font mask bank in this checkout is absent; the four font-mask export cases did not run'
     'Test-DqixSymbolNativeAudit.ps1' = 'no ROM at the checkout path; native certificate cases mutate a copy of a real ROM'
@@ -204,6 +43,13 @@ $script:AllowedSkips = [ordered]@{
     'Test-DqixPlayerPreviewWorkspaceInventory.ps1' = 'ROM-built equipment inventory index is absent from this checkout'
     'Test-DqixTextureCoverage.ps1' = 'TEXTURE_EFFECTS ev999993200.nsbmd is absent from this checkout'
     'Test-DqixTextureEvidence.ps1' = 'UNPACKED ani arrow0.spr is absent from this checkout'
+}
+$script:ExpectedSuiteCount = [int]$gatePlan.ExpectedTotal
+$script:ExpectedPassedSuites = $script:ExpectedSuiteCount - $script:AllowedSkips.Count
+$gateSuiteNames = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+foreach ($gateSuite in $suites) { [void]$gateSuiteNames.Add([string]$gateSuite.File) }
+foreach ($skipName in @($script:AllowedSkips.Keys)) {
+    if (!$gateSuiteNames.Contains([string]$skipName)) { throw ('The gate skip allowlist names a suite that tests/registry.json does not mark Gate=true: ' + [string]$skipName) }
 }
 $isFullGate = [string]::IsNullOrWhiteSpace($SuiteSelectionFile)
 if (!$isFullGate) {
@@ -606,7 +452,7 @@ if ($failedSuites -gt 0) { $policyFailures += ('failed suites: ' + $failedSuites
 if ($unallowedSkips.Count -gt 0) { $policyFailures += ('skipped suites not on the explicit allowlist: ' + ($unallowedSkips -join ', ')) }
 if ($isFullGate) {
     if ($totalSuites -ne $script:ExpectedSuiteCount) { $policyFailures += ('full gate ran ' + $totalSuites + ' suites, expected ' + $script:ExpectedSuiteCount) }
-    if ($passedSuites -ne $script:ExpectedPassedSuites) { $policyFailures += ('full gate passed ' + $passedSuites + ' suites, the pin is ' + $script:ExpectedPassedSuites + ' passed suites') }
+    if ($passedSuites -ne $script:ExpectedPassedSuites) { $policyFailures += ('full gate passed ' + $passedSuites + ' suites, tests/registry.json and the skip allowlist require ' + $script:ExpectedPassedSuites + ' passed suites') }
     if ($skippedSuites -ne $script:AllowedSkips.Count) { $policyFailures += ('full gate skipped ' + $skippedSuites + ' suites, the allowlist has ' + $script:AllowedSkips.Count) }
     if ($missingAllowed.Count -gt 0) { $policyFailures += ('allowlisted suites did not report skipped: ' + ($missingAllowed -join ', ')) }
 }
@@ -634,3 +480,6 @@ Write-Output ("GATE-METRIC|suite_run|" + [int][Math]::Round($script:suiteRunMill
 Write-Output ("GATE-METRIC|summary|" + [int][Math]::Round($summaryMilliseconds))
 Write-Output ("GATE-METRIC|total|" + [int][Math]::Round($totalMilliseconds))
 Write-Output ("GATE-END|" + (Get-Date).ToString('o') + "|" + [int][Math]::Round($totalMilliseconds) + "|" + $env:COMPUTERNAME)
+} finally {
+    Exit-DqixExclusive -Lease $gateLock
+}

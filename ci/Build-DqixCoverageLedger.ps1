@@ -72,6 +72,9 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Invoke-DqixExclusive.ps1')
+$coverageLock = Enter-DqixExclusive -Name 'coverage' -Operation 'coverage ledger build'
+try {
 $script:StartedAt = Get-Date
 $script:PreviewRenderStateSet = @('rendered_textured','rendered_visible_geometry','geometry_only_flat_shaded','reader_only','reader_partial')
 $script:PreviewKnownStateSet = @('rendered_textured','rendered_visible_geometry','geometry_only_flat_shaded','reader_only','reader_partial','blank_png','empty_geometry','refused_named')
@@ -2999,3 +3002,7 @@ foreach ($cap in $capabilities) {
     Write-Host ('CAP ' + $cap.Name + ' yes_nongap=' + $cap.YesNonGapRows + ' / ' + $script:ExpectedNonGap + ' = ' + $cap.PercentYesOfNonGapRows + '% (all rows ' + $cap.YesAllRows + ' / ' + $script:ExpectedRows + ' = ' + $cap.PercentYesOfAllRows + '%)')
 }
 Write-Host ('PASS coverage ledger build elapsed_ms=' + $elapsed)
+
+} finally {
+    Exit-DqixExclusive -Lease $coverageLock
+}

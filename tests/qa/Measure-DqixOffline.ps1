@@ -25,6 +25,9 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'ci\Invoke-DqixExclusive.ps1')
+$benchmarkLock = Enter-DqixExclusive -Name 'benchmark' -Operation 'offline measurement'
+try {
 $Exe = [IO.Path]::GetFullPath($Exe)
 $workspace = [IO.Path]::GetFullPath($Workspace)
 if (!(Test-Path -LiteralPath $Exe)) { throw "No executable at $Exe" }
@@ -154,3 +157,7 @@ if (![String]::IsNullOrEmpty($Receipt)) {
 }
 if ($failed -gt 0) { exit 1 }
 exit 0
+
+} finally {
+    Exit-DqixExclusive -Lease $benchmarkLock
+}

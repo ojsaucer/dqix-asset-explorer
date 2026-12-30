@@ -8,6 +8,9 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\DqixWorkspace.ps1"
 . "$PSScriptRoot\DqixValidationProcess.ps1"
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'ci\Invoke-DqixExclusive.ps1')
+$gateLease = Enter-DqixExclusive -Name 'gate' -Operation 'local-ROM clean-room gate'
+try {
 $RomPath = Get-DqixLocalPath $RomPath
 if (!$Workspace) { $Workspace = Join-Path $env:LOCALAPPDATA ('DqixViewerValidation\dc-' + [guid]::NewGuid().ToString('N').Substring(0,8)) }
 $run = Assert-DqixFreshOutput $Workspace @($PSScriptRoot, [IO.Path]::GetDirectoryName($RomPath))
@@ -19,7 +22,9 @@ function Child([string]$Arguments, [string]$LogPath) {
     $result=Invoke-DqixValidationProcess $Arguments $LogPath ($TimeoutMinutes*60000)
     if ($result.ExitCode -ne 0) { throw "Clean-room child failed (exit $($result.ExitCode)); see $LogPath.stderr and $LogPath.stdout" }
 }
-Child ('-NoProfile -STA -ExecutionPolicy Bypass -File "'+$bundle.OutputDirectory+'\Prepare-DqixWorkspace.ps1" -RomPath "'+$RomPath+'" -Workspace "'+$dataRoot+'" -NoGui') $log
+# The clean-room holds the one shared operation lock (gate) for the whole run. The child
+# preparation is part of that same holder, so it must not take the lock a second time.
+Child ('-NoProfile -STA -ExecutionPolicy Bypass -File "'+$bundle.OutputDirectory+'\Prepare-DqixWorkspace.ps1" -RomPath "'+$RomPath+'" -Workspace "'+$dataRoot+'" -NoGui -SkipExclusiveLock') $log
 $romHash = (Get-FileHash -LiteralPath $RomPath -Algorithm SHA256).Hash.ToLowerInvariant()
 $prepared = Read-DqixPreparedWorkspace (Get-DqixRomScope $dataRoot $romHash) $romHash
 if (!$prepared) { throw 'Clean-room preparation did not produce a verified checkpoint receipt.' }
@@ -46,3 +51,6 @@ foreach ($private in @('UNPACKED','FONT_MASK_LIBRARY','SYMBOL_LIBRARY','VIEWER_U
     if (Test-Path -LiteralPath (Join-Path $bundle.OutputDirectory $private)) { throw "Application bundle contaminated by private output: $private" }
 }
 [pscustomobject]@{Status='passed';Run=$run;CanonicalAssets=$checkpoint.CanonicalAssets;Occurrences=$checkpoint.Occurrences;LauncherValidated=$true;ResourcePackagesValidated=$true;GameAssetsPublished=$false}
+} finally {
+    Exit-DqixExclusive -Lease $gateLease
+}

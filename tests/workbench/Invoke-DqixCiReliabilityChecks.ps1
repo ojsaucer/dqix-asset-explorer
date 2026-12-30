@@ -156,7 +156,7 @@ $m.Dispose()
     Assert (Test-Path -LiteralPath $ready) 'mutex holder acquired the compile-cache lock'
     $timeoutRun = Invoke-ChildPowerShell $compileScript @('-Repo', $RepoRoot, '-Cache', $cache, '-WaitMs', '50')
     Assert ($timeoutRun.ExitCode -eq 0 -and $timeoutRun.Text -match 'compile ok') 'mutex timeout falls back to an in-memory compile'
-    Assert (@(Get-ChildItem -LiteralPath $cache -Filter '*.dll' -File).Count -eq 0) 'mutex timeout writes no cache DLL while lock is held'
+    Assert (@(Get-ChildItem -LiteralPath $cache -Filter '*.dll' -File | Where-Object { $_.Name -eq $dll.Name }).Count -eq 0) 'mutex timeout writes no shared cache DLL while lock is held'
     Stop-ChildProcess $holderProcess
     $holderProcess = $null
 
@@ -201,14 +201,20 @@ $fs.Dispose()
     # 6. Suite timeout kills the whole child tree and records the timeout in JUnit.
     $timeoutDir = Join-Path $tempRoot 'timeout-gate'
     [void][IO.Directory]::CreateDirectory((Join-Path $timeoutDir 'scripts'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $timeoutDir 'ci'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $timeoutDir 'tests'))
     $originalGate = [IO.File]::ReadAllText((Join-Path $RepoRoot 'scripts\Test-DqixPublicReadiness.ps1'))
-    $suitesStart = $originalGate.IndexOf('$suites=@(')
-    $suitesEnd = $originalGate.IndexOf('# These suites assert', $suitesStart)
-    if ($suitesStart -lt 0 -or $suitesEnd -lt 0) { throw 'suite block not found in gate script' }
-    $singleSuite = '$suites=@(' + "`r`n" + '    @{File=''fake-timeout.ps1'';Args=@()}' + "`r`n" + ')' + "`r`n"
-    $patchedGate = $originalGate.Substring(0, $suitesStart) + $singleSuite + $originalGate.Substring($suitesEnd)
+    $patchedGate = [regex]::Replace($originalGate, '(?s)\$script:AllowedSkips = \[ordered\]@\{.*?\}', '$script:AllowedSkips = [ordered]@{}')
     $gateCopy = Join-Path $timeoutDir 'scripts\Test-DqixPublicReadiness.ps1'
     [IO.File]::WriteAllText($gateCopy, $patchedGate, [Text.UTF8Encoding]::new($false))
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'ci\Get-DqixGateSuites.ps1') -Destination (Join-Path $timeoutDir 'ci\Get-DqixGateSuites.ps1') -Force
+    Copy-Item -LiteralPath (Join-Path $RepoRoot 'ci\Invoke-DqixExclusive.ps1') -Destination (Join-Path $timeoutDir 'ci\Invoke-DqixExclusive.ps1') -Force
+    $timeoutRegistry = [ordered]@{
+        SchemaVersion = 1
+        Kind = 'dqix-test-registry'
+        Tests = @([pscustomobject]@{ Name = 'fake-timeout.ps1'; Area = 'general'; Classification = 'rom-free'; Gate = $true })
+    }
+    [IO.File]::WriteAllText((Join-Path $timeoutDir 'tests\registry.json'), ($timeoutRegistry | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
     [IO.File]::WriteAllText((Join-Path $timeoutDir 'fake-timeout.ps1'), @'
 $child = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile','-Command','Start-Sleep -Seconds 300') -PassThru -WindowStyle Hidden
 Set-Content -LiteralPath (Join-Path $PSScriptRoot 'child.pid') -Value $child.Id -Encoding ASCII

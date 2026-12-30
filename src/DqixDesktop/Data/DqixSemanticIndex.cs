@@ -87,7 +87,8 @@ namespace Dqix.Working
         public string TechnicalFilename = "", TechnicalFilenameConfidence = "", TechnicalFilenameStatus = "", TechnicalFilenameReason = "";
         public string SharedModelGroupConfidence = "";
         public int? Price;
-        public string PriceConfidence = "", PriceStatus = "", UsedByWordRaw = "";
+        public string PriceConfidence = "", PriceStatus = "", SellPriceStatus = "", UsedByWordRaw = "";
+        public int? SellPrice;
         public bool HasVocationCompatibility; public int? VocationCompatibilityMask;
         public readonly List<string> VocationCompatibilityVocations = new List<string>();
         public string VocationCompatibilityStatus = "", VocationCompatibilityConfidence = "", VocationCompatibilityReason = "";
@@ -580,6 +581,8 @@ namespace Dqix.Working
             entity.Price = Int(metadata, "Price");
             entity.PriceConfidence = Text(metadata, "PriceConfidence");
             entity.PriceStatus = Text(metadata, "PriceStatus");
+            entity.SellPrice = Int(metadata, "SellPrice");
+            entity.SellPriceStatus = Text(metadata, "SellPriceStatus");
             entity.UsedByWordRaw = Text(metadata, "UsedByWordRaw");
             entity.VocationCompatibilityStatus = Text(metadata, "VocationCompatibilityStatus");
             entity.VocationCompatibilityConfidence = Text(metadata, "VocationCompatibilityConfidence");

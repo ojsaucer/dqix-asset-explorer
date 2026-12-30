@@ -2,8 +2,9 @@
 // tables and decodes the two price words at record +0x06 and +0x08. The container reader is the
 // items table's (DqixItemsTable.DecodedMember), so this file adds no second GPC reader.
 //
-// The rule below was measured on the USA ROM and checked against published shop prices; see
-// docs/specs/item-prices.md. It writes only to the output folder it is given.
+// Verified rule: +0x06 is the price a shop gives (the sell price word); +0x08 is the buy price
+// itself or a code scaled on +0x06. See docs/specs/item-prices.md. It writes only to the output
+// folder it is given.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -75,14 +76,13 @@ public static class DqixItemPrices
                     case 0xFFFE: buy = row.PriceWord * 2 + 1; state = "code 0xFFFE: buy = 2 x +0x06 + 1"; break;
                     case 0xFFFD: buy = row.PriceWord * 2 - 1; state = "code 0xFFFD: buy = 2 x +0x06 - 1"; break;
                     case 0xFFFC: buy = row.PriceWord * 10; state = "code 0xFFFC: buy = 10 x +0x06"; break;
-                    case 0: buy = 0; state = "no shop price (code 0): +0x06 kept raw, buy and sell unknown"; unpriced++; break;
+                    case 0: buy = 0; state = "no shop buy price (code 0); sell = +0x06 word"; unpriced++; break;
                     default:
-                        buy = row.PriceCode; state = "literal buy price at +0x08"; literal++;
-                        if (row.PriceCode < 0x0100) { unknownCode++; state = "literal buy price at +0x08 (small value)"; }
+                        buy = row.PriceCode; state = "literal buy price at +0x08; sell = +0x06 word"; literal++;
                         break;
                 }
                 row.BuyPrice = buy;
-                row.SellPrice = buy > 0 ? buy / 2 : -1;
+                row.SellPrice = row.PriceWord;
                 row.State = state;
                 string key = "0x" + row.PriceCode.ToString("X4", Inv);
                 int seen;
@@ -94,19 +94,23 @@ public static class DqixItemPrices
             categoryCounts.Add(c + ": " + count + " records");
         }
 
-        // The proofs: expected buy and sell prices read from public shop lists (URLs in the doc).
+        // The proofs: buy and sell prices from the USA bytes and the public checks named in the doc.
         object[] expected = new object[]
         {
-            new object[] { 20512, "halberd", 11200, -3, "dqnine.wikidot.com halberd (buy 11,200; fixed sell 6,600)" },
+            new object[] { 20004, "copper sword", 150, 15, "companion copper sword and DQIX wiki Signature Series guide (buy 150; sell 15)" },
+            new object[] { 20500, "bamboo lance", 85, 8, "DQIX wiki Items (Signature Series guide) and companion bamboo lance (buy 85; sell 8)" },
+            new object[] { 20403, "oak staff", 120, 12, "public shop buy 120; USA +0x06 word 12, code 0xFFFC" },
+            new object[] { 20300, "leather whip", 95, 48, "public shop buy 95; USA +0x06 word 48, code 0xFFFD" },
+            new object[] { 20516, "hero spear", 39000, 18000, "USA literal +0x08 39,000; +0x06 word 18,000" },
+            new object[] { 20407, "lightning conductor", 15800, 7800, "USA literal +0x08 15,800; +0x06 word 7,800" },
+            new object[] { 20512, "halberd", 11200, 6600, "dqnine.wikidot.com halberd and DQIX wiki Signature Series guide (buy 11,200; sell 6,600)" },
+            new object[] { 22071, "iron ore", 0, 120, "USA code 0 (no shop buy price); +0x06 sell word 120 (companion Sell 120)" },
             new object[] { 22000, "medicinal herb", 8, 4, "guíasnintendo, Pedrania item shop; thonky list of shops" },
             new object[] { 22004, "antidotal herb", 10, 5, "guíasnintendo, Pedrania item shop" },
-            new object[] { 20004, "copper sword", 150, 75, "guíasnintendo, Pedrania weapon shop; thonky list of shops" },
             new object[] { 20005, "soldier's sword", 240, 120, "guíasnintendo, Pedrania weapon shop" },
             new object[] { 20003, "rapier", 480, 240, "guíasnintendo, Pedrania weapon shop; ludo.guide Coffinwell" },
-            new object[] { 20500, "bamboo lance", 85, 42, "guíasnintendo, Pedrania weapon shop; icksmehl shop inventory" },
-            new object[] { 20403, "oak staff", 120, 60, "guíasnintendo, Pedrania weapon shop; ludo.guide Coffinwell" },
             new object[] { 13101, "leather armour", 180, 90, "guíasnintendo, Stornway armour shop" },
-            new object[] { 13005, "plain clothes", 30, 15, "guíasnintendo, Stornway armour shop" },
+            new object[] { 13005, "plain clothes", 30, 3, "dragonquest-wiki plain clothes; dragonquest.fandom.com; Angel Falls item shop (buy 30; sell 3)" },
             new object[] { 12410, "bandana", 45, 22, "guíasnintendo, Stornway armour shop" },
             new object[] { 12191, "iron helmet", 1100, 550, "ludo.guide Dourbridge; ludo.guide Alltrades Abbey" },
             new object[] { 21291, "leather shield", 90, 45, "icksmehl shop inventory; FC2 shop summary" },
@@ -125,10 +129,8 @@ public static class DqixItemPrices
             foreach (DqixItemPriceRow row in rows) if (row.ItemId == id) { hit = row; break; }
             proof.ActualBuy = hit == null ? -1 : hit.BuyPrice;
             proof.ActualSell = hit == null ? -2 : hit.SellPrice;
-            // A negative expected sell means the public source states a fixed sell price that is not
-            // half the buy price (the halberd), so only the buy price is checked on that row.
             proof.Passed = hit != null && proof.ActualBuy == proof.ExpectedBuy
-                && (proof.ExpectedSell < 0 || proof.ActualSell == proof.ExpectedSell);
+                && proof.ActualSell == proof.ExpectedSell;
             if (!proof.Passed) failed++;
             proofs.Add(proof);
         }
@@ -148,7 +150,7 @@ public static class DqixItemPrices
 
         Dictionary<string, object> summary = new Dictionary<string, object>();
         summary["SchemaVersion"] = 1;
-        summary["Method"] = "itemname_en joined to the nine itemdt_<c>_en tables; buy price from +0x08 or the code at +0x06; sell = buy / 2.";
+        summary["Method"] = "itemname_en joined to the nine itemdt_<c>_en tables; sell = +0x06 price word; buy = +0x08 literal or code on +0x06 (0 = no shop buy price).";
         summary["Rows"] = rows.Count;
         summary["Priced"] = rows.Count - unpriced;
         summary["NoShopPrice"] = unpriced;

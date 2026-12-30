@@ -94,9 +94,14 @@ if($null -ne $registry.PSObject.Properties['Drivers']){
         Assert ($null -eq $driver.PSObject.Properties['Gate'] -or $driver.Gate -eq $false) "Driver $($driver.Name) claims gate coverage."
     }
 }
-# The gate and the registry must describe the same suite set.
+# The gate and the registry must describe the same suite set. The gate derives its expected
+# list and count from tests/registry.json through ci/Get-DqixGateSuites.ps1.
 $gateText=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Test-DqixPublicReadiness.ps1'))
-$gateSuites=@([regex]::Matches($gateText,"File='(?<name>(?:tests/[A-Za-z0-9_.-]+/)?Test-Dqix[^']+\.ps1)'")|ForEach-Object{$_.Groups['name'].Value})
+Assert ($gateText -match 'Get-DqixGateSuitePlan') 'Gate script does not derive its suite list from tests/registry.json.'
+Assert ($gateText -notmatch 'ExpectedSuiteCount\s*=\s*\d+') 'Gate script still hand-pins ExpectedSuiteCount.'
+. (Join-Path $repoRoot 'ci\Get-DqixGateSuites.ps1')
+$gatePlan=Get-DqixGateSuitePlan -RepoRoot $repoRoot
+$gateSuites=@($gatePlan.Suites | ForEach-Object{[string]$_.File})
 Assert ($gateSuites.Count -ge 20) "Gate suite list could not be parsed ($($gateSuites.Count) entries)."
 $gateSet=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
 foreach($suite in $gateSuites){ Assert ($gateSet.Add($suite)) "Gate runs $suite twice." }
@@ -104,4 +109,8 @@ $registryGate=New-Object 'System.Collections.Generic.HashSet[string]' ([StringCo
 foreach($entry in $entries){ if($entry.Gate){ Assert ($registryGate.Add([string]$entry.Name)) "Registry marks $($entry.Name) as a gate entry twice." } }
 foreach($suite in $gateSet){ Assert ($registryGate.Contains($suite)) "Gate runs an unregistered suite: $suite" }
 foreach($suite in $registryGate){ Assert ($gateSet.Contains($suite)) "Registry claims gate coverage the gate does not run: $suite" }
+. (Join-Path $repoRoot 'ci\DqixTestRegistration.ps1')
+$registrationProtection=Test-DqixRegisteredSuiteProtection -RepoRoot $repoRoot
+Assert ($registrationProtection.Ok) ("Registered suite protection failed: " + ($registrationProtection.Failures -join '; '))
+foreach($registrationMessage in $registrationProtection.Messages){ Write-Output $registrationMessage }
 Write-Output ("PASS: $checks test registry checks ({0} scripts, {1} drivers, {2} gate suites, {3} unverified)." -f $entries.Count,$drivers.Count,$gateSet.Count,@($entries|Where-Object{$_.Classification -ceq 'unverified'}).Count)

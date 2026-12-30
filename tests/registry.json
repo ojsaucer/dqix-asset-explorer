@@ -37,8 +37,15 @@
                       "Area":  "archive",
                       "Classification":  "rom-free",
                       "Gate":  false,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Note":  "Compares listing and preview readers on nested, compressed and refused synthetic archives."
                   },
                   {
@@ -46,8 +53,15 @@
                       "Area":  "export",
                       "Classification":  "rom-free",
                       "Gate":  false,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Note":  "Headless converted-export SHA-256 provenance check for the single and batch paths. Uses a synthetic ROM and inventory to prove a wrong supplied member digest is refused and a matching digest records the computed input hash."
                   },
                   {
@@ -55,8 +69,15 @@
                       "Area":  "shell",
                       "Classification":  "rom-free",
                       "Gate":  false,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Note":  "Headless off-UI-thread texture viewer disposal check. Builds an off-screen viewer with a loaded gallery thumbnail, disposes it from another thread while the UI thread pumps, and verifies the thumbnail detaches on the owning UI thread while the DetachImages UI-thread guard still refuses direct off-thread calls."
                   },
                   {
@@ -64,8 +85,15 @@
                       "Area":  "shell",
                       "Classification":  "rom-free",
                       "Gate":  false,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Note":  "Headless related-model navigation check for Monsters and Equipment. Opens a related loose model from each attached inspector tab while activeSection is Models, and verifies the Models tab appears at once with the model selected and named, Back returns to the source tab and entity selection, and no ROM path is needed."
                   },
                   {
@@ -73,22 +101,36 @@
                       "Area":  "shell",
                       "Classification":  "rom-free",
                       "Gate":  false,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixCoverageClassificationViews.ps1",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-27"
                                    },
-                      "Note":  "Headless rom-free check for Jay's coverage classification directive. Covers the 234-tool class: exact label 'No dedicated model found' in the model preview area and details, supported-asset wording, native name/icon/missing-icon state, description status, gameplay properties, related resources and export actions, no model-gap unresolved line. Covers the 250 verified 16-byte event-localization placeholders: informational preview in the existing generic inspector, visual preview and converted export 'not applicable', schema-3 ledger categories read when present, schema-2 local evidence fallback, unresolved rows stay unresolved, raw export untouched and hash-identical. Measured 2026-12-27: PASS checks=31."
+                      "Note":  "Headless rom-free check for Jay\u0027s coverage classification directive. Covers the 234-tool class: exact label \u0027No dedicated model found\u0027 in the model preview area and details, supported-asset wording, native name/icon/missing-icon state, description status, gameplay properties, related resources and export actions, no model-gap unresolved line. Covers the 250 verified 16-byte event-localization placeholders: informational preview in the existing generic inspector, visual preview and converted export \u0027not applicable\u0027, schema-3 ledger categories read when present, schema-2 local evidence fallback, unresolved rows stay unresolved, raw export untouched and hash-identical. Measured 2026-12-27: PASS checks=31."
                   },
                   {
                       "Name":  "tests/coverage/Test-DqixLedgerRoundTrip.ps1",
                       "Area":  "coverage",
                       "Classification":  "rom-free",
                       "Gate":  false,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Note":  "Runs in the CI ledger verification step. Generates synthetic BCFG and mesh rows and checks the production CSV reader."
                   },
                   {
@@ -96,8 +138,15 @@
                       "Area":  "export",
                       "Classification":  "rom-free",
                       "Gate":  false,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Note":  "Jay defect 1 (export transparency) failing-first headless check. Verifies the shared export material alpha rule used by the model and map glTF/OBJ writers: opaque stays OPAQUE, binary 0/255 alpha is MASK cutout, partial alpha is BLEND, NativeAlpha 1..30 scales by NA/31 only with alpha evidence, NativeAlpha 0 hides in a mixed model or is OPAQUE in an all-hidden model, and missing-texture pink markers stay OPAQUE."
                   },
                   {
@@ -105,8 +154,15 @@
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  false,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Note":  "Thumbnail transparency, material-frame, and clip-default headless check. Verifies Downsample keeps a real pixel for a high-resolution visible model, an all-NativeAlpha-0 effect draws no rest pixel with real transparency but does at the halfway and 80% material frames, the ignore-alpha fallback still works, DefaultClipIndex returns the first clip and only falls back to rest when no clip exists, ClipMaterialFrame and MaterialFrameCount cover native material/pattern animation, and the thumbnail raster version is bumped to dqix-model-raster-11."
                   },
                   {
@@ -850,7 +906,6 @@
                                        "Date":  "2026-12-14"
                                    },
                       "Note":  "The real-area checks of Test-DqixAreaScenes.ps1: they read F02, S03 and B01M05 from the unpacked map tree, so they need a prepared workspace and are not rom-free. With no workspace it prints NOT RUN and exits 2. Run 2026-12-18 on workspace a5bbe96f.../b-251d452f2153: PASS, 56 checks, exit 0; F02M0300 now exports after non-finite optional normals are dropped. Three UI checks were skipped with -SkipUI, and a skip is not a pass."
-
                   },
                   {
                       "Name":  "Test-DqixAssetCapabilityAdapter.ps1",
@@ -1311,7 +1366,7 @@
                                        "Date":  "2026-12-16",
                                        "DurationSeconds":  24.4
                                    },
-                      "Note":  "Gate default builds a synthetic NDS ROM and workspace in temp, runs the app's universal inventory producer into the workspace UNIVERSAL_INVENTORY folder, and checks controls, lazy load, all 24 metadata fields, unknown/wrapper-only/refused marking, paging, nested breadcrumbs, search and every filter count against an independent JSON scan, contract errors, single and batch extraction, disk-read SHA-256, and decoding of exported flat, nested and container rows. Optional -Workspace/-Rom runs the same chain on real data with the default in-workspace inventory. Added 2026-12-16 SYNTHETIC-PROOF coverage audit route check: every row in docs/workbench/viewer-coverage-matrix-2026-12-16.csv (53 rows, 27 families) and every inventory family (28, from DqixCensusRules.Proofs plus inventory category literals) is routed through the compiled DqixAllFilesRoute and must return a viewer panel target or an explicit named no-panel reason; a new unlisted family fails closed. It proves routing only, not viewer loading. Measured 2026-12-16: synthetic 273 checks, 34 entries, 23.9 s wall (6.7 s internal); real ROM 146 checks, 104,031 entries, CountOffset 5 containers with 85 children, load 3,993 ms, 209 pages, 27.4 s. Added 2026-12-17 container routes: package/NARC, package/PAC, package/CountOffset and package/GPC1 route to Packages, and the 85 tdata CountOffset .bin rows get the named refusal. Added 2026-12-17 round 3 routing wave: data-table/NAT routes to Data tables, effect-table/BEFF to Effect tables, sound-defines to Sound defines, script/DAT to Script DAT, screen-layer/LI5 to Screen layers, and Loose BIN only for the three paths where DqixLooseBinPreview.Claimed is true; the 3 minimap-manifest rows keep the named refusal and unclaimed .bin placeholders stay unviewed; synthetic 353 checks.",
+                      "Note":  "Gate default builds a synthetic NDS ROM and workspace in temp, runs the app\u0027s universal inventory producer into the workspace UNIVERSAL_INVENTORY folder, and checks controls, lazy load, all 24 metadata fields, unknown/wrapper-only/refused marking, paging, nested breadcrumbs, search and every filter count against an independent JSON scan, contract errors, single and batch extraction, disk-read SHA-256, and decoding of exported flat, nested and container rows. Optional -Workspace/-Rom runs the same chain on real data with the default in-workspace inventory. Added 2026-12-16 SYNTHETIC-PROOF coverage audit route check: every row in docs/workbench/viewer-coverage-matrix-2026-12-16.csv (53 rows, 27 families) and every inventory family (28, from DqixCensusRules.Proofs plus inventory category literals) is routed through the compiled DqixAllFilesRoute and must return a viewer panel target or an explicit named no-panel reason; a new unlisted family fails closed. It proves routing only, not viewer loading. Measured 2026-12-16: synthetic 273 checks, 34 entries, 23.9 s wall (6.7 s internal); real ROM 146 checks, 104,031 entries, CountOffset 5 containers with 85 children, load 3,993 ms, 209 pages, 27.4 s. Added 2026-12-17 container routes: package/NARC, package/PAC, package/CountOffset and package/GPC1 route to Packages, and the 85 tdata CountOffset .bin rows get the named refusal. Added 2026-12-17 round 3 routing wave: data-table/NAT routes to Data tables, effect-table/BEFF to Effect tables, sound-defines to Sound defines, script/DAT to Script DAT, screen-layer/LI5 to Screen layers, and Loose BIN only for the three paths where DqixLooseBinPreview.Claimed is true; the 3 minimap-manifest rows keep the named refusal and unclaimed .bin placeholders stay unviewed; synthetic 353 checks.",
                       "Blocker":  ""
                   },
                   {
@@ -1991,28 +2046,6 @@
                       "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
                   },
                   {
-                      "Name":  "Test-DqixClipPartAlphaFallback.ps1",
-                      "Area":  "model",
-                      "Classification":  "rom-free",
-                      "Gate":  true,
-                      "Prerequisites":  [
-
-                                        ],
-                      "Params":  {
-                                     "RomPath":  false,
-                                     "Checkpoint":  false,
-                                     "Workspace":  false,
-                                     "UiSwitch":  false
-                                 },
-                      "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixClipPartAlphaFallback.ps1",
-                                       "Result":  "PASS",
-                                       "Date":  "2026-12-29",
-                                       "DurationSeconds":  31.7
-                                   },
-                      "Note":  "Synthetic headless check for per-part alpha fallback while a model clip is active."
-                  },
-                  {
                       "Name":  "Test-DqixModelAutoLoad.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",
@@ -2134,8 +2167,15 @@
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixThumbnailScheduler.ps1",
                                        "Result":  "PASS",
@@ -2179,7 +2219,7 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Model viewer material reset and control-state UI suite. Needs the owner's prepared workspace checkpoint; -Shots also needs an interactive desktop."
+                      "Note":  "Model viewer material reset and control-state UI suite. Needs the owner\u0027s prepared workspace checkpoint; -Shots also needs an interactive desktop."
                   },
                   {
                       "Name":  "Test-DqixModelViewportResize.ps1",
@@ -2484,7 +2524,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixTestOutputHygiene.ps1 < /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixTestOutputHygiene.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-23",
                                        "DurationSeconds":  60
@@ -3315,7 +3355,7 @@
                                  },
                       "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
                   },
-                                    {
+                  {
                       "Name":  "Test-DqixFileOwnership.ps1",
                       "Area":  "release",
                       "Classification":  "rom-free",
@@ -3330,7 +3370,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixFileOwnership.ps1 < /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixFileOwnership.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-12",
                                        "DurationSeconds":  3
@@ -3352,7 +3392,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixBuildIdentity.ps1 < /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixBuildIdentity.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-12",
                                        "DurationSeconds":  4
@@ -3374,13 +3414,14 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixRowOwnership.ps1 < /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixRowOwnership.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-12",
                                        "DurationSeconds":  2
                                    },
                       "Note":  "A page must not show rows of a member other than the opened one. Source contract of the All Files page: the row handler leaves hit mode before it reads the opened package list, both member getters return null, and a search hit is named as another package member. 8 checks, PASS 2026-12-12."
-                  },{
+                  },
+                  {
                       "Name":  "Test-DqixReleaseSafety.ps1",
                       "Area":  "release",
                       "Classification":  "rom-free",
@@ -3646,7 +3687,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixStageWiringLibrary.ps1 < /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixStageWiringLibrary.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18",
                                        "DurationSeconds":  8
@@ -3668,7 +3709,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixStageWiringTextures.ps1 < /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixStageWiringTextures.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18",
                                        "DurationSeconds":  11
@@ -3690,7 +3731,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixStageWiringTwoD.ps1 < /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixStageWiringTwoD.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18",
                                        "DurationSeconds":  9
@@ -3712,7 +3753,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixStageWiringCandidates.ps1 < /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixStageWiringCandidates.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18",
                                        "DurationSeconds":  7
@@ -5139,7 +5180,7 @@
                                        "Result":  "PASS",
                                        "Date":  "2026-12-14"
                                    },
-                      "Note":  "Proves the Movies page lists its rows from the build catalog (TEXTURE_EXPORT files.csv) through DqixMovieCensus, the reader -FamilyProbe movie also uses, and not from a folder walk. Checks the six retail movies with the family record's name, frames, rate and total; the page ids and the catalog ids are equal in both directions; a catalog row whose file is missing is a named difference, and a .mods file that no row names is never listed (TEMP fixture, synthetic bytes, never the real workspace); and MoviesPage.cs, MovieListing.cs and DqixMovieResource.cs hold no Directory.GetFiles or Directory.EnumerateFiles. It needs a prepared build, so it is real-checkpoint and not in the ROM-free gate. Run on the accepted reference 2026-12-14: 27 checks, 0 failed, exit 0; with a build that is absent it prints NOT RUN and exits 2. No window was opened.",
+                      "Note":  "Proves the Movies page lists its rows from the build catalog (TEXTURE_EXPORT files.csv) through DqixMovieCensus, the reader -FamilyProbe movie also uses, and not from a folder walk. Checks the six retail movies with the family record\u0027s name, frames, rate and total; the page ids and the catalog ids are equal in both directions; a catalog row whose file is missing is a named difference, and a .mods file that no row names is never listed (TEMP fixture, synthetic bytes, never the real workspace); and MoviesPage.cs, MovieListing.cs and DqixMovieResource.cs hold no Directory.GetFiles or Directory.EnumerateFiles. It needs a prepared build, so it is real-checkpoint and not in the ROM-free gate. Run on the accepted reference 2026-12-14: 27 checks, 0 failed, exit 0; with a build that is absent it prints NOT RUN and exits 2. No window was opened.",
                       "Blocker":  ""
                   },
                   {
@@ -5205,7 +5246,7 @@
                                        "Result":  "PASS",
                                        "Date":  "2026-12-14"
                                    },
-                      "Note":  "Proves the preview keeps the movie's 4:3 aspect by default, offers Fill and 1:1, and gives the stage a clamped, remembered width. The frame maths is checked at 340x300 (Fit 340x255 at y=22), 200x400 (200x150 at y=125), 340x192 (native 256x192 at x=42), 100x100 (100x75 at y=12), Fill (whole panel), 1:1 (256x192 at 42,54) and a zero panel (empty). The hidden page checks the MovieStageSplitter (MinSize 160, MinExtra 240), the Fit/Fill/1:1 selector, the 340 px default, a 420 px set, the 160 px minimum, the list keeping 240 px, and the width remembered in a temporary layout folder. Run 2026-12-14: 18 checks, 0 failed, exit 0. The old build cannot compile this suite because DqixMoviePreviewScale, FrameBox and StageWidth are new; that is a new-feature check, not a reproduction of the old layout. No prepared build or ROM is needed, so rom-free; it is not in the gate yet, and no window is shown.",
+                      "Note":  "Proves the preview keeps the movie\u0027s 4:3 aspect by default, offers Fill and 1:1, and gives the stage a clamped, remembered width. The frame maths is checked at 340x300 (Fit 340x255 at y=22), 200x400 (200x150 at y=125), 340x192 (native 256x192 at x=42), 100x100 (100x75 at y=12), Fill (whole panel), 1:1 (256x192 at 42,54) and a zero panel (empty). The hidden page checks the MovieStageSplitter (MinSize 160, MinExtra 240), the Fit/Fill/1:1 selector, the 340 px default, a 420 px set, the 160 px minimum, the list keeping 240 px, and the width remembered in a temporary layout folder. Run 2026-12-14: 18 checks, 0 failed, exit 0. The old build cannot compile this suite because DqixMoviePreviewScale, FrameBox and StageWidth are new; that is a new-feature check, not a reproduction of the old layout. No prepared build or ROM is needed, so rom-free; it is not in the gate yet, and no window is shown.",
                       "Blocker":  ""
                   },
                   {
@@ -5228,9 +5269,10 @@
                                        "Result":  "PASS",
                                        "Date":  "2026-12-14"
                                    },
-                      "Note":  "Proves the preview and the exported MP4 keep the green channel of a real frame. The decoder reports yuv420p(ycgco): 8-bit 4:2:0, 12 bits per pixel, 73,728 bytes for 256x192, planes Y then U/Cg then V/Co. Frame 368 of TD_nouhin_DS_form is the real frame (green magic on screen); its YCgCo histogram is R distinct 256 [0..255], G distinct 256 [0..255], B distinct 256 [0..255], G==0 955/49152, G>=128 24275, green-dominant 3129. The suite exports the whole movie through DqixMovieTools.ExportMp4, decodes frame 368 from the MP4, and compares every pixel with the YCgCo conversion. On 40cb5e5 the export failed 2 of 9 checks: mean abs diff R 18.91 G 16.48 B 34.13, 30,958 pixels over 20, green-dominant 6,132 instead of 3,129. On fix/movies-green-aspect-stage 9 checks pass: mean abs diff R 3.37 G 2.48 B 3.42, 77 pixels over 20, green-dominant 3,338. The preview check paints the first frame of xenlon_DR_henshu_DS through the real DqixMoviePlayer and matches the YCgCo frame (mean 0.45/0.19/0.53). Needs a prepared build and real FFmpeg, so real-checkpoint and not in the ROM-free gate; no window is shown; an absent build or FFmpeg prints NOT RUN and exits 2.",
+                      "Note":  "Proves the preview and the exported MP4 keep the green channel of a real frame. The decoder reports yuv420p(ycgco): 8-bit 4:2:0, 12 bits per pixel, 73,728 bytes for 256x192, planes Y then U/Cg then V/Co. Frame 368 of TD_nouhin_DS_form is the real frame (green magic on screen); its YCgCo histogram is R distinct 256 [0..255], G distinct 256 [0..255], B distinct 256 [0..255], G==0 955/49152, G\u003e=128 24275, green-dominant 3129. The suite exports the whole movie through DqixMovieTools.ExportMp4, decodes frame 368 from the MP4, and compares every pixel with the YCgCo conversion. On 40cb5e5 the export failed 2 of 9 checks: mean abs diff R 18.91 G 16.48 B 34.13, 30,958 pixels over 20, green-dominant 6,132 instead of 3,129. On fix/movies-green-aspect-stage 9 checks pass: mean abs diff R 3.37 G 2.48 B 3.42, 77 pixels over 20, green-dominant 3,338. The preview check paints the first frame of xenlon_DR_henshu_DS through the real DqixMoviePlayer and matches the YCgCo frame (mean 0.45/0.19/0.53). Needs a prepared build and real FFmpeg, so real-checkpoint and not in the ROM-free gate; no window is shown; an absent build or FFmpeg prints NOT RUN and exits 2.",
                       "Blocker":  ""
-                  },                  {
+                  },
+                  {
                       "Name":  "tests/v1-01/Test-DqixMovieExport.ps1",
                       "Area":  "video",
                       "Classification":  "real-checkpoint",
@@ -5252,7 +5294,8 @@
                                    },
                       "Note":  "Proves the written MP4 decodes to the same picture the real preview paints, and proves a scaled 4:3 export exists. The reference is frame 0 of xenlon_DR_henshu_DS painted by DqixMoviePlayer. The suite exports the movie through DqixMovieTools.ExportMp4, decodes the MP4 with FFmpeg to RGB, and compares the decoded pixels against the preview screenshot, not against the frame before encoding. The threshold is mean 4.0 per channel: with the right matrix and q:v 3 the measured mean is about 2.0-2.5, while the old BT.709 stream read through a BT.601 player measures 5.0-6.6. On 9600341: tags honored mean abs diff R 2.29 G 1.96 B 2.47, max 28, over 20 = 23/49152; player BT.601 fallback mean R 6.59 G 4.98 B 2.69, max 35, over 20 = 237/49152; 7 checks, 4 failed, exit 1. On fix/movies-export-colour-scale: tags honored and BT.601 fallback both mean R 2.24 G 2.04 B 2.52, max 30, over 20 = 15/49152; 12 checks, 0 failed, exit 0. The old stream is tagged bt709/tv; the new stream is tagged smpte170m/tv (color_primaries, color_transfer, color_space all smpte170m), so tag-honouring and BT.601-assuming players agree. The scaled choice is 768x576 (3x Lanczos, DAR 4:3), 442,368 pixels instead of 49,152; on frame 0 of the test movie 19,306 of 442,368 pixels differ from a nearest 3x copy by over 8. A hidden form checks the MoviesPage MovieExportSize selector offers 256x192 (default) and 768x576. Needs a prepared build and real FFmpeg, so real-checkpoint and out of the ROM-free gate; no window is shown; an absent build or FFmpeg prints NOT RUN and exits 2.",
                       "Blocker":  ""
-                  },                  {
+                  },
+                  {
                       "Name":  "tests/v1-01/Test-DqixMovieOneFile.ps1",
                       "Area":  "video",
                       "Classification":  "real-checkpoint",
@@ -5568,7 +5611,7 @@
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18"
                                    },
-                      "Note":  "Needs the Release desktop build (DQIXAssetExplorer.dll). Uses the synthetic NSBMD/NSBCA pair to check that a model is paired only when the clip's tracks bind to its nodes and pose its mesh, never by file name; ambiguous, missing and unreadable sibling models are refused and fall back to the decoded channel graph. Measured 2026-12-18: 7 checks."
+                      "Note":  "Needs the Release desktop build (DQIXAssetExplorer.dll). Uses the synthetic NSBMD/NSBCA pair to check that a model is paired only when the clip\u0027s tracks bind to its nodes and pose its mesh, never by file name; ambiguous, missing and unreadable sibling models are refused and fall back to the decoded channel graph. Measured 2026-12-18: 7 checks."
                   },
                   {
                       "Name":  "Test-DqixViewerPolish.ps1",
@@ -5797,7 +5840,7 @@
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18"
                                    },
-                      "Note":  "D-01 regression: a synthetic NDS image and guarded workspace prove staged members under <workspace>\\Staging\\members\\<guid> materialise, open and export. Covers a Text item (DqixTextTable and DqixTextActions export from the staged path), a package member (PAC opened in DqixPackagePanel and inner member exported), a generic row route, and that the workspace source file and ROM stay unchanged while direct workspace exports and non-stage destinations remain refused. Also covers the GUI route: a build folder under <workspace>\\builds\\<build> passed as the workspace still finds the protected root that owns the stage, a runtime stage opens and reads, and the build folder itself plus a build folder stage that is not under Staging\\members\\<guid> stay refused. Measured 2026-12-18: 33 checks."
+                      "Note":  "D-01 regression: a synthetic NDS image and guarded workspace prove staged members under \u003cworkspace\u003e\\Staging\\members\\\u003cguid\u003e materialise, open and export. Covers a Text item (DqixTextTable and DqixTextActions export from the staged path), a package member (PAC opened in DqixPackagePanel and inner member exported), a generic row route, and that the workspace source file and ROM stay unchanged while direct workspace exports and non-stage destinations remain refused. Also covers the GUI route: a build folder under \u003cworkspace\u003e\\builds\\\u003cbuild\u003e passed as the workspace still finds the protected root that owns the stage, a runtime stage opens and reads, and the build folder itself plus a build folder stage that is not under Staging\\members\\\u003cguid\u003e stay refused. Measured 2026-12-18: 33 checks."
                   },
                   {
                       "Name":  "tests/v1-01/Test-DqixCanvasAccessibility.ps1",
@@ -5835,7 +5878,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\v1-01\\Test-DqixMapSceneExport.ps1 -Workspace <prepared workspace>",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\v1-01\\Test-DqixMapSceneExport.ps1 -Workspace \u003cprepared workspace\u003e",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-18"
                                    },
@@ -5881,7 +5924,7 @@
                                        "Result":  "PASS",
                                        "Date":  "2026-12-26"
                                    },
-                      "Note":  "Agent 1 semantic index generator and consumer contract test. Gate default (no -Workspace) compiles the reader and verifies a synthetic manifest fixture: complete gate loads (also via checkpoint ROM hash), missing/incomplete/stale/unsupported/tampered/no-manifest rejected. With -Workspace <prepared build> -InventoryPath <inventory> it runs the real generator, validates 438 monster entities and 2185 verified names, manifest hashes, incremental unchanged and interrupted-manifest rebuild. Added to the ROM-free gate 2026-12-26.",
+                      "Note":  "Agent 1 semantic index generator and consumer contract test. Gate default (no -Workspace) compiles the reader and verifies a synthetic manifest fixture: complete gate loads (also via checkpoint ROM hash), missing/incomplete/stale/unsupported/tampered/no-manifest rejected. With -Workspace \u003cprepared build\u003e -InventoryPath \u003cinventory\u003e it runs the real generator, validates 438 monster entities and 2185 verified names, manifest hashes, incremental unchanged and interrupted-manifest rebuild. Added to the ROM-free gate 2026-12-26.",
                       "Blocker":  ""
                   },
                   {
@@ -5911,8 +5954,9 @@
                       "Area":  "coverage",
                       "Classification":  "rom-free",
                       "Gate":  false,
-                      "Prerequisites":  [],
+                      "Prerequisites":  [
 
+                                        ],
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
@@ -5931,8 +5975,9 @@
                       "Area":  "coverage",
                       "Classification":  "real-checkpoint",
                       "Gate":  false,
-                      "Prerequisites":  [],
+                      "Prerequisites":  [
 
+                                        ],
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
@@ -5947,30 +5992,125 @@
                       "Note":  "Checks Verify-DqixUnpackedFileCount.ps1 on matching, incomplete and extra-file synthetic workspaces and the real accepted workspace/inventory. Measured 2026-12-26: 6 proof checks pass. Uses the accepted workspace/inventory at its default path, so it is not a ROM-free gate suite."
                   },
                   {
-                    "Name": "tests/agent2/Test-DqixConsolidatedConversions.ps1",
-                    "Area": "export",
-                    "Classification": "rom-free",
-                    "Gate": true,
-                    "Prerequisites": [],
-                    "Params": {
-                      "RomPath": false,
-                      "Checkpoint": false,
-                      "Workspace": false,
-                      "UiSwitch": false
-                    },
-                    "Evidence": {
-                      "Command": "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixConsolidatedConversions.ps1",
-                      "Result": "PASS",
-                      "Date": "2026-12-28"
-                    },
-                    "Note": "Synthetic ROM-free gate suite for the consolidated texture-member conversion service. Exercises All Files single and batch converted export plus the viewer read path for BNCL/NCLR palette.json + palette.png swatches, NCGR OBJ cells (one-each, R1 loose exact-stem, R2 structural unique match), BNCG/BNSC, LZ10 BCFG, preserved refusals, exact source SHA-256 checks and provenance (converter, commit, output path, file paths/hashes). Parses written palette JSON and PNG swatches back through Agent 2 independent readers and compares them to source bytes. Guards that duplicate conversion implementations are not reintroduced."
+                      "Name":  "tests/agent2/Test-DqixConsolidatedConversions.ps1",
+                      "Area":  "export",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixConsolidatedConversions.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-28"
+                                   },
+                      "Note":  "Synthetic ROM-free gate suite for the consolidated texture-member conversion service. Exercises All Files single and batch converted export plus the viewer read path for BNCL/NCLR palette.json + palette.png swatches, NCGR OBJ cells (one-each, R1 loose exact-stem, R2 structural unique match), BNCG/BNSC, LZ10 BCFG, preserved refusals, exact source SHA-256 checks and provenance (converter, commit, output path, file paths/hashes). Parses written palette JSON and PNG swatches back through Agent 2 independent readers and compares them to source bytes. Guards that duplicate conversion implementations are not reintroduced."
+                  },
+                  {
+                      "Name":  "tests/agent4/Test-DqixGlbReader.ps1",
+                      "Area":  "export",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent4\\Test-DqixGlbReader.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-29"
+                                   },
+                      "Note":  "Independent GLB reader checker. Opens one .glb with its own binary glTF 2.0 reader, reports node, mesh, triangle, material, texture and image counts, whether each image is embedded and readable, and the animation count with each clip length. Fails malformed files by the wrong part. With no -Path runs a self-contained fixture and malformed-input self-test (11 checks). Measured 2026-12-29: PASS self-test; real sample eb0000.glb accepted with 7 nodes, 3 meshes, 24 triangles, 3 materials, 2 textures, 2 embedded readable images and one 0.333333s animation."
+                  },
+                  {
+                      "Name":  "tests/agent4/Test-DqixWorkspaceCompleteness.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "A prepared workspace build folder containing stage-*.json manifests"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Read-only prepared workspace completeness checker. Reads every stage-*.json manifest and checks that each listed output path exists on disk. Reports total listed outputs, present, missing, missing paths grouped by folder, the first 50 missing paths and the count of the rest. -Subtree (alias -Folder) checks one folder subtree only. Writes nothing and repairs nothing. Kept out of the ROM-free gate because it needs a prepared workspace. Measured 2026-12-29 on J: build b-0cf8eb52468f: 154358 listed, 137062 present, 17296 missing."
+                  },
+                  {
+                      "Name":  "tests/agent4/Test-DqixExclusiveLock.ps1",
+                      "Area":  "validation",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Focused check for the one shared heavy-operation lock: take, refuse a second caller with the holder and lock name, expire a stale lease, and release. Uses a private temporary lock directory and never takes the machine lock."
+                  },
+                  {
+                      "Name":  "tests/agent4/Test-DqixTestRegistrationGuard.ps1",
+                      "Area":  "validation",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Focused check for automated test-registration protection on a synthetic fixture: a removed suite fails, a renamed suite fails, an explicit removal allowlist entry passes with its reason printed, an allowlisted skip passes and is counted as skipped with its reason printed, and an unallowlisted skip fails without being counted as passed."
+                  },
+                  {
+                      "Name":  "Test-DqixClipPartAlphaFallback.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixClipPartAlphaFallback.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-29",
+                                       "DurationSeconds":  31.7
+                                   },
+                      "Note":  "Synthetic headless check for per-part alpha fallback while a model clip is active."
                   },
                   {
                       "Name":  "tests/Test-DqixMonsterProfiles.ps1",
                       "Area":  "research",
                       "Classification":  "fresh-rom",
                       "Gate":  false,
-                      "Prerequisites":  [ "USA YDQE ROM and prepared workspace from that ROM, Bun" ],
+                      "Prerequisites":  [
+                                            "USA YDQE ROM and prepared workspace from that ROM, Bun"
+                                        ],
                       "Params":  {
                                      "RomPath":  true,
                                      "Checkpoint":  false,
@@ -5979,7 +6119,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixMonsterProfiles.ps1 -RomPath <USA YDQE ROM> -Workspace <prepared workspace from same ROM> [-InventoryPath <inventory.json>]",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixMonsterProfiles.ps1 -RomPath \u003cUSA YDQE ROM\u003e -Workspace \u003cprepared workspace from same ROM\u003e [-InventoryPath \u003cinventory.json\u003e]",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-29"
                                    },
@@ -5990,7 +6130,9 @@
                       "Area":  "research",
                       "Classification":  "fresh-rom",
                       "Gate":  false,
-                      "Prerequisites":  [ "USA YDQE ROM and prepared workspace from that ROM" ],
+                      "Prerequisites":  [
+                                            "USA YDQE ROM and prepared workspace from that ROM"
+                                        ],
                       "Params":  {
                                      "RomPath":  true,
                                      "Checkpoint":  false,
@@ -5999,7 +6141,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixSlimeProfile.ps1 -RomPath <USA YDQE ROM> -Workspace <prepared workspace from same ROM> [-InventoryPath <inventory.json>]",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixSlimeProfile.ps1 -RomPath \u003cUSA YDQE ROM\u003e -Workspace \u003cprepared workspace from same ROM\u003e [-InventoryPath \u003cinventory.json\u003e]",
                                        "Result":  "not-run",
                                        "Date":  "2026-12-29"
                                    },
@@ -6010,7 +6152,9 @@
                       "Area":  "research",
                       "Classification":  "fresh-rom",
                       "Gate":  false,
-                      "Prerequisites":  [ "USA YDQE ROM, prepared workspace from that ROM, Bun, extracted DQ9 companion pack" ],
+                      "Prerequisites":  [
+                                            "USA YDQE ROM, prepared workspace from that ROM, Bun, extracted DQ9 companion pack"
+                                        ],
                       "Params":  {
                                      "RomPath":  true,
                                      "Checkpoint":  false,
@@ -6020,11 +6164,45 @@
                                      "CompanionPackPath":  true
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixMonsterRecords.ps1 -RomPath <USA YDQE ROM> -CompanionPackPath <DQ9 companion pack> -Workspace <prepared workspace from same ROM> [-InventoryPath <inventory.json>]",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixMonsterRecords.ps1 -RomPath \u003cUSA YDQE ROM\u003e -CompanionPackPath \u003cDQ9 companion pack\u003e -Workspace \u003cprepared workspace from same ROM\u003e [-InventoryPath \u003cinventory.json\u003e]",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-29"
                                    },
                       "Note":  "Read-only real-ROM regression for all 438 mon_moddata records and a generated semantic index: verifies joins/copies, all 18 additive MonsterData fields with source/offset/internal-ID/state provenance, 30 named stat comparisons, all 42 Never drop omissions, and that three Unknown slices are absent. Requires a prepared workspace with the same ROM hash; writes generated JSON only under TEMP and deletes it."
+                  },
+                  {
+                      "Name":  "Test-DqixModelAnimationMultiplier.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  null,
+                      "Note":  "Synthetic model-preview regression for accepted and clamped animation multipliers; kept outside the gate until scheduled."
+                  },
+                  {
+                      "Name":  "Test-DqixRoutedGpuParity.ps1",
+                      "Area":  "model",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint and OpenGL-capable Windows host"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  null,
+                      "Note":  "GPU/software routed pixel parity on real prepared models and maps; kept outside the gate because it requires a prepared checkpoint and GPU."
                   }
               ],
     "Drivers":  [
