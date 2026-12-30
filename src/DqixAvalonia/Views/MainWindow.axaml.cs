@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using DqixAvalonia.Models;
+using DqixAvalonia.Services;
 using DqixAvalonia.ViewModels;
 
 namespace DqixAvalonia.Views;
@@ -85,6 +86,8 @@ public partial class MainWindow : Window
 
     private async void OnOpened(object? sender, EventArgs e)
     {
+        var openClock = UiPerformance.StartClock();
+        var openCold = UiPerformance.BeginCold("app|window-open");
         FitWindowAndLayout();
         _layoutReady = true;
         try
@@ -95,6 +98,9 @@ public partial class MainWindow : Window
         {
             // The view model reports load failures through its failure state.
         }
+
+        UiPerformance.Record("App", "app", "page", "all", null, "open", UiPerformance.ElapsedMs(openClock),
+            openCold, _vm.BrowserItems.Count, _vm.LoadError is null ? "loaded" : "failed", _vm.LoadError ?? "Main window opened");
 
         ScheduleSelectionSync();
         if (_vm.IsModelWorkspacePage)
@@ -692,8 +698,12 @@ public partial class MainWindow : Window
 
     private void OnExportClick(object? sender, RoutedEventArgs e)
     {
+        var exportMenuClock = UiPerformance.StartClock();
+        var exportMenuCold = UiPerformance.BeginCold("export|menu");
         if (sender is not Control target)
         {
+            UiPerformance.Record(_vm.Title, _vm.IsSearchView ? "search" : _vm.CurrentCategoryId, "export", "model", null,
+                "export", UiPerformance.ElapsedMs(exportMenuClock), exportMenuCold, 0, "unavailable", "Export menu has no target control");
             return;
         }
 
@@ -718,15 +728,26 @@ public partial class MainWindow : Window
         };
         flyout.Items.Add(files);
         flyout.ShowAt(target);
+        UiPerformance.Record(_vm.Title, _vm.IsSearchView ? "search" : _vm.CurrentCategoryId, "export", "model", null,
+            "export", UiPerformance.ElapsedMs(exportMenuClock), exportMenuCold, flyout.Items.Count, "opened", "Export menu shown");
     }
 
     private async void ExportSelectedModelGlb()
     {
-        if (_modelBrowser is null || !_modelBrowser.CanExportGltf) return;
+        var exportClock = UiPerformance.StartClock();
+        var exportCold = UiPerformance.BeginCold("export|model-glb");
+        if (_modelBrowser is null || !_modelBrowser.CanExportGltf)
+        {
+            UiPerformance.Record(_vm.Title, _vm.IsSearchView ? "search" : _vm.CurrentCategoryId, "export", "model", ".glb",
+                "export", UiPerformance.ElapsedMs(exportClock), exportCold, 0, "unavailable", _modelBrowser?.GltfUnavailableReason);
+            return;
+        }
         var storageProvider = TopLevel.GetTopLevel(this)?.StorageProvider;
         if (storageProvider is null)
         {
             _monsterWorkflowHost?.ShowStatusMessage("Folder selection is not available on this window.");
+            UiPerformance.Record(_vm.Title, _vm.IsSearchView ? "search" : _vm.CurrentCategoryId, "export", "model", ".glb",
+                "export", UiPerformance.ElapsedMs(exportClock), exportCold, 0, "unavailable", "Storage provider unavailable");
             return;
         }
 
@@ -735,12 +756,19 @@ public partial class MainWindow : Window
             Title = "Choose where to write the selected model's textured GLB.",
             AllowMultiple = false
         });
-        if (folders.Count == 0) return;
+        if (folders.Count == 0)
+        {
+            UiPerformance.Record(_vm.Title, _vm.IsSearchView ? "search" : _vm.CurrentCategoryId, "export", "model", ".glb",
+                "export", UiPerformance.ElapsedMs(exportClock), exportCold, 0, "cancelled", "Folder selection cancelled");
+            return;
+        }
 
         var destination = folders[0].TryGetLocalPath();
         if (string.IsNullOrWhiteSpace(destination))
         {
             _monsterWorkflowHost?.ShowStatusMessage("Choose a local folder to export the textured GLB.");
+            UiPerformance.Record(_vm.Title, _vm.IsSearchView ? "search" : _vm.CurrentCategoryId, "export", "model", ".glb",
+                "export", UiPerformance.ElapsedMs(exportClock), exportCold, 0, "unavailable", "Selected folder has no local path");
             return;
         }
 
@@ -748,10 +776,14 @@ public partial class MainWindow : Window
         {
             var result = _modelBrowser.ExportGlb(destination);
             _monsterWorkflowHost?.ShowStatusMessage($"Exported textured GLB: {Path.GetFileName(result.GlbPath)} · {result.GlbBytes:N0} bytes · {result.TexturedMaterials:N0} textured materials");
+            UiPerformance.Record(_vm.Title, _vm.IsSearchView ? "search" : _vm.CurrentCategoryId, "export", "model", ".glb",
+                "export", UiPerformance.ElapsedMs(exportClock), exportCold, result.TexturedMaterials, "exported", result.GlbPath);
         }
         catch (Exception error)
         {
             _monsterWorkflowHost?.ShowStatusMessage("GLB export failed: " + error.Message);
+            UiPerformance.Record(_vm.Title, _vm.IsSearchView ? "search" : _vm.CurrentCategoryId, "export", "model", ".glb",
+                "export", UiPerformance.ElapsedMs(exportClock), exportCold, 0, "failed", error.Message);
         }
     }
 

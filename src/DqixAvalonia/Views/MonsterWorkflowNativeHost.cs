@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -9,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Dqix.Working;
 using DqixAvalonia.Controls;
+using DqixAvalonia.Services;
 
 namespace DqixAvalonia.Views;
 
@@ -53,6 +55,11 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private bool _oneShotCompletionExpected;
     private long _playbackGeneration;
     private TopLevel? _renderTopLevel;
+    private Stopwatch? _pendingFrameClock;
+    private string _pendingFramePage = "Monsters";
+    private string _pendingFramePageId = "monsters";
+    private string _pendingFrameContextId = "";
+    private bool _pendingFrameCold;
 
     public string SelectedModelCode => _selectedEntity?.FindResourceByRole("model") is { } model
         ? Path.GetFileNameWithoutExtension(DqixSemanticEntity.FileNameOf(model.RelativePath))
@@ -383,6 +390,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             return;
         }
         _selectedContextId = matches[0].Id;
+        BeginModelFrameSample(matches[0].Id, _pendingEntityId.Length == 0 ? "Models" : "Monsters",
+            _pendingEntityId.Length == 0 ? "models" : "monsters");
         _modelBrowser.SelectContext(matches[0].Id);
     }
 
@@ -428,8 +437,18 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             return;
         }
         _selectedContextId = matches[0].Id;
+        BeginModelFrameSample(matches[0].Id, "Monsters", "monsters");
         FlowDiagnostic("monster-frame-request", $"select-context={matches[0].Id}; source={matches[0].Source}; native={matches[0].NativePath}");
         _modelBrowser.SelectContext(matches[0].Id);
+    }
+
+    private void BeginModelFrameSample(string contextId, string page, string pageId)
+    {
+        _pendingFrameContextId = contextId;
+        _pendingFramePage = page;
+        _pendingFramePageId = pageId;
+        _pendingFrameCold = UiPerformance.BeginCold("viewport|model|" + contextId);
+        _pendingFrameClock = UiPerformance.StartClock();
     }
 
     private static DqixSemanticResource? BodyModelResource(DqixSemanticEntity entity)
@@ -442,6 +461,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
     private void OnModelLoaded() => Dispatch(() =>
     {
+        var cacheOk = _modelBrowser.PreloadCurrentModelAnimations(out var preparedClipCount, out var cachedBytes, out var cacheReason);
+        FlowDiagnostic("monster-animation-cache", $"ok={cacheOk}; clips={preparedClipCount}; bytes={cachedBytes}; reason={cacheReason}");
         RefreshModelState();
         AlignCameraToThumbnailRecipe();
         var result = _modelBrowser.CurrentResult;
@@ -715,6 +736,13 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private void OnFrameRendered(DqixModelFrame frame, string backend, string reason)
     {
         if (frame is null) return;
+        var firstFrameClock = StringComparer.Ordinal.Equals(_pendingFrameContextId, _selectedContextId)
+            ? _pendingFrameClock : null;
+        var firstFramePage = _pendingFramePage;
+        var firstFramePageId = _pendingFramePageId;
+        var firstFrameCold = _pendingFrameCold;
+        var firstFrameContextId = _pendingFrameContextId;
+        _pendingFrameClock = null;
         FlowDiagnostic("monster-frame-result", $"width={frame.Width}; height={frame.Height}; backend={backend}; reason={reason}; context={_modelBrowser.CurrentContext?.Id}; native={_modelBrowser.CurrentContext?.NativePath}");
         FlowDiagnostic("monster-frame-presenter", $"hostVisible={IsVisible}; hostBounds={Bounds}; viewportVisible={_viewport.IsVisible}; viewportBounds={_viewport.Bounds}; viewportParent={_viewport.Parent?.GetType().Name}");
         var pixels = frame.Pixels.ToArray();
@@ -722,6 +750,10 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         {
             if (_disposed) return;
             _viewport.PresentFrame(frame.Width, frame.Height, pixels, backend, reason);
+            if (firstFrameClock is not null)
+                UiPerformance.Record(firstFramePage, firstFramePageId, "viewport", "model", ".nsbmd",
+                    "first frame", UiPerformance.ElapsedMs(firstFrameClock), firstFrameCold, 1, backend,
+                    "context=" + firstFrameContextId + "; reason=" + reason);
             _rendererStatus.Text = ReadGpuStatus();
             ToolTip.SetTip(_rendererStatus, _rendererStatus.Text);
             UpdateFrameReadout();

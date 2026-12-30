@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Numerics;
@@ -8,6 +9,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using DqixAvalonia.Controls;
+using DqixAvalonia.Services;
 
 namespace DqixAvalonia.Views;
 
@@ -37,6 +39,9 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
     private bool _panning;
     private bool _disposed;
     private Point _lastPointer;
+    private Stopwatch? _pendingFirstFrameClock;
+    private bool _pendingFirstFrameCold;
+    private string _pendingFirstFrameArea = "";
 
     public event Action<string>? StatusChanged;
 
@@ -97,8 +102,10 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
 
     public async Task SelectAreaAsync(string area)
     {
+        var selectClock = UiPerformance.StartClock();
         area = (area ?? "").Trim();
         if (area.Length == 0 || _disposed) return;
+        var firstFrameCold = UiPerformance.BeginCold("viewport|map|" + area);
         CancellationTokenSource source;
         var generation = Interlocked.Increment(ref _generation);
         lock (_sceneGate)
@@ -116,11 +123,18 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
         {
             loaded = await Task.Run(() => DqixAreaScenes.Load(_options, area, source.Token, null), source.Token);
         }
-        catch (OperationCanceledException) { return; }
+        catch (OperationCanceledException)
+        {
+            UiPerformance.Record("Maps", "maps", "viewport", "map", ".nsbmd", "first frame",
+                UiPerformance.ElapsedMs(selectClock), firstFrameCold, 0, "cancelled", "Area load cancelled: " + area);
+            return;
+        }
         catch (Exception error)
         {
             if (!_disposed && generation == Volatile.Read(ref _generation))
                 SetStatus("Map scene unavailable: " + error.Message);
+            UiPerformance.Record("Maps", "maps", "viewport", "map", ".nsbmd", "first frame",
+                UiPerformance.ElapsedMs(selectClock), firstFrameCold, 0, "failed", error.Message);
             return;
         }
 
@@ -134,6 +148,9 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
             _scene?.Dispose();
             _scene = loaded;
             _camera = null;
+            _pendingFirstFrameClock = selectClock;
+            _pendingFirstFrameCold = firstFrameCold;
+            _pendingFirstFrameArea = area;
         }
         FitCamera(resetAngle: true);
     }
@@ -426,6 +443,14 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
                     if (_disposed || generation != Volatile.Read(ref _generation)) return;
                     _viewport.PresentFrame(frame.Width, frame.Height, frame.Pixels, backend,
                         reason + " · assembled verified map scene · Y-up · " + area);
+                    if (_pendingFirstFrameClock is { } firstFrameClock
+                        && StringComparer.Ordinal.Equals(_pendingFirstFrameArea, area))
+                    {
+                        _pendingFirstFrameClock = null;
+                        UiPerformance.Record("Maps", "maps", "viewport", "map", ".nsbmd", "first frame",
+                            UiPerformance.ElapsedMs(firstFrameClock), _pendingFirstFrameCold, parts, backend,
+                            "area=" + area + "; reason=" + reason + "; triangles=" + triangles);
+                    }
                     SetStatus(area + " · " + parts.ToString("N0") + " parts · " + triangles.ToString("N0") + " triangles · " + backend + " renderer · drag to orbit, wheel to zoom");
                     FlowDiagnostic("map-frame-presented", $"area={area}; frame={frame.Width}x{frame.Height}; backend={backend}; reason={reason}; parts={parts}; triangles={triangles}; cameraRadius={camera.Radius:0.###}; cameraDistance={camera.Distance:0.###}");
                 });
@@ -435,7 +460,16 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (!_disposed && generation == Volatile.Read(ref _generation))
+                    {
+                        if (_pendingFirstFrameClock is { } firstFrameClock
+                            && StringComparer.Ordinal.Equals(_pendingFirstFrameArea, area))
+                        {
+                            _pendingFirstFrameClock = null;
+                            UiPerformance.Record("Maps", "maps", "viewport", "map", ".nsbmd", "first frame",
+                                UiPerformance.ElapsedMs(firstFrameClock), _pendingFirstFrameCold, 0, "failed", error.Message);
+                        }
                         SetStatus("Map render unavailable: " + error.Message);
+                    }
                 });
             }
         });

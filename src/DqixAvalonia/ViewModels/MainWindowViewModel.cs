@@ -117,6 +117,7 @@ public sealed class MainWindowViewModel : ObservableObject
         _location = location;
         _options = options;
         _workspaceServicesFactory = workspaceServicesFactory;
+        UiPerformance.Configure(_options.PerfDiagnosticsPath, _location.Root);
 
         _favoriteOrder = (preferences.FavoriteIds ?? new List<string>())
             .Where(id => !string.IsNullOrWhiteSpace(id))
@@ -327,6 +328,9 @@ public sealed class MainWindowViewModel : ObservableObject
             if (SetProperty(ref _title, value)) OnPropertyChanged(nameof(BrowserSearchHint));
         }
     }
+
+    internal bool IsSearchView => _isSearchView;
+    internal string CurrentCategoryId => _isSearchView ? "search" : _currentCategoryId;
 
     public string BrowserSearchHint
     {
@@ -636,6 +640,8 @@ public sealed class MainWindowViewModel : ObservableObject
     // ----- Initialization and loading -----
     public async Task InitializeAsync()
     {
+        var openClock = UiPerformance.StartClock();
+        var openCold = UiPerformance.BeginCold("app|app|open");
         if (_initialized)
         {
             return;
@@ -649,6 +655,8 @@ public sealed class MainWindowViewModel : ObservableObject
             FooterDetail = LoadError;
             OnPropertyChanged(nameof(AttemptedPathDisplay));
             WriteDiagnostics();
+            UiPerformance.Record("App", "app", "page", "all", null, "open", UiPerformance.ElapsedMs(openClock),
+                openCold, BrowserItems.Count, "unavailable", LoadError);
             return;
         }
 
@@ -703,6 +711,8 @@ public sealed class MainWindowViewModel : ObservableObject
             _history.Add(CaptureState());
             UpdateHistoryCommands();
             WriteDiagnostics();
+            UiPerformance.Record("App", "app", "page", "all", null, "open", UiPerformance.ElapsedMs(openClock),
+                openCold, BrowserItems.Count, "loaded", "InitializeAsync completed");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -713,6 +723,8 @@ public sealed class MainWindowViewModel : ObservableObject
             FooterTitle = "Workspace load failed";
             FooterDetail = ex.Message;
             WriteDiagnostics();
+            UiPerformance.Record("App", "app", "page", "all", null, "open", UiPerformance.ElapsedMs(openClock),
+                openCold, BrowserItems.Count, "failed", ex.Message);
         }
         catch (OperationCanceledException)
         {
@@ -725,6 +737,7 @@ public sealed class MainWindowViewModel : ObservableObject
         var remembered = _catalog?.WorkspaceRoot ?? _preferences.LastWorkspace ?? _location.AttemptedPath;
         var location = WorkspaceDiscovery.Locate(_options.WorkspacePath, remembered);
         _location = location;
+        UiPerformance.Configure(_options.PerfDiagnosticsPath, location.Root);
         if (location.IsAvailable && _workspaceServicesFactory is not null)
         {
             (_catalogService, _thumbnails) = _workspaceServicesFactory(location);
@@ -970,6 +983,8 @@ public sealed class MainWindowViewModel : ObservableObject
         bool pushHistory,
         bool initial)
     {
+        var listClock = UiPerformance.StartClock();
+        var listCold = UiPerformance.BeginCold("page|" + categoryId + "|list");
         if (_catalog is null || !_catalog.Categories.ContainsKey(categoryId) || categoryId == "settings")
         {
             return;
@@ -1036,6 +1051,8 @@ public sealed class MainWindowViewModel : ObservableObject
         var items = outcome.Records.Select(GetOrCreateVm).ToList();
         BrowserItems = items;
         IsBrowserBusy = false;
+        UiPerformance.Record(Title, categoryId, "page", categoryId, null, "list", UiPerformance.ElapsedMs(listClock),
+            listCold, items.Count, items.Count == 0 ? "empty" : "ready", "Category list assigned");
         var filtering = favoritesOnlyValue || !string.IsNullOrEmpty(filter);
         CountLabel = filtering && outcome.Total != sourceRecords.Count
             ? $"{items.Count:N0} of {sourceRecords.Count:N0} resources"
@@ -1082,6 +1099,8 @@ public sealed class MainWindowViewModel : ObservableObject
         bool setBusy,
         bool initial)
     {
+        var listClock = UiPerformance.StartClock();
+        var listCold = UiPerformance.BeginCold("page|search|list");
         if (_catalog is null)
         {
             return;
@@ -1135,6 +1154,8 @@ public sealed class MainWindowViewModel : ObservableObject
         var items = outcome.Records.Select(GetOrCreateVm).ToList();
         BrowserItems = items;
         IsBrowserBusy = false;
+        UiPerformance.Record("Search", "search", "page", "file", null, "list", UiPerformance.ElapsedMs(listClock),
+            listCold, items.Count, items.Count == 0 ? "empty" : "ready", "Search list assigned");
         CountLabel = outcome.Total > items.Count
             ? $"Showing {items.Count:N0} of {outcome.Total:N0} matches"
             : Plural(outcome.Total, "match", "matches");
@@ -1445,6 +1466,8 @@ public sealed class MainWindowViewModel : ObservableObject
 
     private async Task SelectAssetCoreAsync(AssetItemViewModel? asset, bool addRecent, bool awaitPreview, bool pushHistory)
     {
+        var selectClock = UiPerformance.StartClock();
+        var selectCold = UiPerformance.BeginCold("item|" + (asset?.Id ?? "none") + "|select");
         if (!ReferenceEquals(_selectedAsset, asset))
         {
             _previewCts?.Cancel();
@@ -1474,6 +1497,9 @@ public sealed class MainWindowViewModel : ObservableObject
         }
 
         UpdateTabs(record);
+        UiPerformance.Record(Title, _isSearchView ? "search" : _currentCategoryId, "item", record.Type.ToString().ToLowerInvariant(),
+            record.Extension, "select", UiPerformance.ElapsedMs(selectClock), selectCold, BrowserItems.Count,
+            "selected", record.Name);
         var previewTask = LoadPreviewAsync(asset);
         if (awaitPreview)
         {
@@ -1512,6 +1538,8 @@ public sealed class MainWindowViewModel : ObservableObject
 
     private async Task LoadPreviewAsync(AssetItemViewModel? asset)
     {
+        var previewClock = UiPerformance.StartClock();
+        var previewCold = UiPerformance.BeginCold("preview|" + (asset?.Id ?? "none") + "|preview");
         _previewCts?.Cancel();
         _previewCts?.Dispose();
         _previewCts = new CancellationTokenSource();
@@ -1525,6 +1553,8 @@ public sealed class MainWindowViewModel : ObservableObject
         if (asset is null)
         {
             PreviewState = PreviewLoadState.None;
+            UiPerformance.Record(Title, _isSearchView ? "search" : _currentCategoryId, "preview", "file", null,
+                "preview", UiPerformance.ElapsedMs(previewClock), previewCold, 0, "unavailable", "No selected item");
             return;
         }
 
@@ -1536,6 +1566,8 @@ public sealed class MainWindowViewModel : ObservableObject
         {
             PreviewState = PreviewLoadState.Unavailable;
             PreviewUnavailableMessage = record.UnavailableMessage ?? "No preview is connected for this resource yet.";
+            UiPerformance.Record(Title, _isSearchView ? "search" : _currentCategoryId, "preview", record.Type.ToString().ToLowerInvariant(),
+                record.Extension, "preview", UiPerformance.ElapsedMs(previewClock), previewCold, 1, "unavailable", PreviewUnavailableMessage);
             return;
         }
 
@@ -1570,9 +1602,14 @@ public sealed class MainWindowViewModel : ObservableObject
                     ? "The preview image could not be decoded: " + (result.Message ?? "unknown error")
                     : (record.UnavailableMessage ?? "The cached preview image is not present in this workspace.");
             }
+            UiPerformance.Record(Title, _isSearchView ? "search" : _currentCategoryId, "preview", record.Type.ToString().ToLowerInvariant(),
+                record.Extension, "preview", UiPerformance.ElapsedMs(previewClock), previewCold, 1,
+                PreviewState.ToString().ToLowerInvariant(), PreviewUnavailableMessage);
         }
         catch (OperationCanceledException)
         {
+            UiPerformance.Record(Title, _isSearchView ? "search" : _currentCategoryId, "preview", record.Type.ToString().ToLowerInvariant(),
+                record.Extension, "preview", UiPerformance.ElapsedMs(previewClock), previewCold, 1, "cancelled", "Preview load cancelled");
         }
         catch (Exception ex)
         {
@@ -1580,6 +1617,8 @@ public sealed class MainWindowViewModel : ObservableObject
             {
                 PreviewState = PreviewLoadState.Failed;
                 PreviewUnavailableMessage = "The preview image could not be loaded: " + ex.Message;
+                UiPerformance.Record(Title, _isSearchView ? "search" : _currentCategoryId, "preview", record.Type.ToString().ToLowerInvariant(),
+                    record.Extension, "preview", UiPerformance.ElapsedMs(previewClock), previewCold, 1, "failed", ex.Message);
             }
         }
     }
@@ -1675,6 +1714,8 @@ public sealed class MainWindowViewModel : ObservableObject
 
     private void SelectTab(TabViewModel tab)
     {
+        var tabClock = UiPerformance.StartClock();
+        var tabCold = UiPerformance.BeginCold("tab|" + tab.Kind + "|open");
         foreach (var item in Tabs)
         {
             item.IsActive = ReferenceEquals(item, tab);
@@ -1683,6 +1724,10 @@ public sealed class MainWindowViewModel : ObservableObject
         ActiveTab = tab;
         _activeTab = tab;
         BuildTabSections();
+        var rows = TabSections.Sum(section => section.Rows.Count);
+        UiPerformance.Record(Title, "tab:" + tab.Kind.ToString().ToLowerInvariant(), "tab", SelectedAsset?.Record.Type.ToString().ToLowerInvariant(),
+            SelectedAsset?.Record.Extension, "open", UiPerformance.ElapsedMs(tabClock), tabCold, rows,
+            "opened", tab.Label);
     }
 
     private void BuildTabSections()
