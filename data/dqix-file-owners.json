@@ -218,6 +218,8 @@
         "Invoke-DqixTextureRoundTrip.ps1": "A2",
         "LICENSE": "A1",
         "Measure-DqixCandidatePerformance.ps1": "A1",
+        "Measure-DqixMapFirstFrame.ps1": "A2",
+        "Measure-DqixMapWarmFrameSteps.ps1": "A2",
         "Measure-DqixNavigation.ps1": "A1",
         "Measure-DqixPlayback.ps1": "A1",
         "Measure-DqixRenderingBaseline.ps1": "A2",

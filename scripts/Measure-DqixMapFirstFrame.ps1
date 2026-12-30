@@ -9,6 +9,8 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run with powershell.exe -STA.'}
+. (Join-Path $PSScriptRoot '..\ci\Invoke-DqixExclusive.ps1')
+$measurementLock=Enter-DqixExclusive -Name 'benchmark' -Operation 'F02 map first-frame measurement'
 Add-Type -AssemblyName System.Windows.Forms
 . "$PSScriptRoot\Initialize-DqixSymbolsHelpers.ps1"
 $oldBackend=[Environment]::GetEnvironmentVariable('DQIX_RENDER_BACKEND','Process')
@@ -38,4 +40,5 @@ try{
     [Environment]::SetEnvironmentVariable('DQIX_RENDER_BACKEND',$oldBackend,'Process')
     if($cacheCreated -and [IO.Directory]::Exists($cacheRoot)){try{[IO.Directory]::Delete($cacheRoot,$true)}catch{}}
     if([IO.Directory]::Exists($startupCache)){try{[IO.Directory]::Delete($startupCache,$true)}catch{}}
+    Exit-DqixExclusive -Lease $measurementLock
 }
