@@ -211,6 +211,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
     const string RestClipLabel = "Rest pose (no clip)";
 
     const double MinAnimationSpeed = 0.5, MaxAnimationSpeed = 8.0;
+    const long AnimationPoseCacheLimitBytes = 96L * 1024L * 1024L;
+
+    sealed class CachedClipPose
+    {
+        public double SampleRate;
+        public Point3D[][][] Positions;
+        public Vector3D[][][] Normals;
+    }
+
+    DqixModelMesh cachedAnimationMesh;
+    CachedClipPose[] cachedAnimationClips;
 
     static readonly DqixModelClip[] NoClips = new DqixModelClip[0];
 
@@ -984,6 +995,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     double turnedFallbackYaw = double.NaN;      // the yaw the camera had to turn to; Reset returns here
 
     bool legacyWpf, dsScreen = DefaultDsScreen;
+    int externalRenderWidth, externalRenderHeight;
 
     Forms.PictureBox surface;
 
@@ -1179,6 +1191,19 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         }
 
+    }
+
+    /// <summary>Uses an externally owned viewport's device-pixel dimensions for the next frame.</summary>
+    public void SetExternalRenderSize(int width, int height)
+    {
+        if (width < 0 || height < 0) throw new ArgumentOutOfRangeException("Viewport dimensions cannot be negative.");
+        if (width == 0 || height == 0) return;
+        width = Math.Min(8192, width);
+        height = Math.Min(8192, height);
+        if (externalRenderWidth == width && externalRenderHeight == height) return;
+        externalRenderWidth = width;
+        externalRenderHeight = height;
+        if (!legacyWpf && CurrentResult != null) RenderSoftwareFrame(CurrentResult);
     }
 
     // Display-only state forwarded to area windows opened from this browser. The browser's own
@@ -3545,6 +3570,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         Stopwatch selectionClock = Stopwatch.StartNew();
 
+        ClearCurrentModelAnimationCache();
+
         if (index == null) throw new InvalidOperationException("Wait for model index.");
 
         var selected = index.Contexts.Single(c => c.Id == contextId);
@@ -3881,6 +3908,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (legacyWpf) return host == null ? 1 : Math.Max(0.1, host.Width / (double)Math.Max(1, host.Height));
 
+        if (externalRenderWidth > 0 && externalRenderHeight > 0) return Math.Max(0.1, externalRenderWidth / (double)externalRenderHeight);
+
         if (dsScreen || surface == null || surface.ClientSize.Width <= 0 || surface.ClientSize.Height <= 0) return ScreenWidth / (double)ScreenHeight;
 
         return Math.Max(0.1, surface.ClientSize.Width / (double)Math.Max(1, surface.ClientSize.Height));
@@ -4102,6 +4131,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     public double LastGpuReadbackMilliseconds { get; private set; }
     public double LastGpuReadbackCopyMilliseconds { get; private set; }
     public double LastGpuPixelCopyMilliseconds { get; private set; }
+    internal bool LastAnimationPoseUsedCache { get; private set; }
 
     void RenderSoftwareFrame(DqixModelResult result)
     {
@@ -4110,7 +4140,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
         bool legacySurfaceRequested = surface.IsHandleCreated && surface.Visible;
         if (rendered == null && !legacySurfaceRequested) return;
         int width, height;
-        if (dsScreen)
+        if (externalRenderWidth > 0 && externalRenderHeight > 0)
+        {
+            width = externalRenderWidth; height = externalRenderHeight;
+        }
+        else if (dsScreen)
         {
             // Render at the DS native resolution, then upscale only for display.
             if (frame == null) frame = new DqixModelFrame(ScreenWidth, ScreenHeight, raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
@@ -5897,6 +5931,163 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
+    /// <summary>Precomputes discrete poses for the currently loaded model, within a bounded cache.</summary>
+    public bool PreloadCurrentModelAnimations(out int preparedClipCount, out long cachedBytes, out string reason)
+    {
+        preparedClipCount = 0;
+        cachedBytes = 0;
+        reason = "";
+        var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        ClearCurrentModelAnimationCache();
+        if (mesh == null || mesh.Clips == null || mesh.Clips.Count == 0)
+        {
+            reason = "The current model has no clips to preload.";
+            return false;
+        }
+        if (!Poseable(mesh) || mesh.Parts == null || mesh.Parts.Count == 0)
+        {
+            reason = "The current model does not have a supported skeletal pose.";
+            return false;
+        }
+
+        var originalPositions = new Point3D[mesh.Parts.Count][];
+        var originalNormals = new Vector3D[mesh.Parts.Count][];
+        long bytesPerFrame = 0;
+        for (int p = 0; p < mesh.Parts.Count; p++)
+        {
+            var part = mesh.Parts[p];
+            if (part == null) continue;
+            int positions = part.Positions == null ? 0 : part.Positions.Count;
+            int normals = part.Normals == null ? 0 : part.Normals.Count;
+            bytesPerFrame += (long)positions * 24L + (long)normals * 24L;
+            originalPositions[p] = part.Positions == null ? null : part.Positions.ToArray();
+            originalNormals[p] = part.Normals == null ? null : part.Normals.ToArray();
+        }
+        if (bytesPerFrame <= 0)
+        {
+            reason = "The current model has no poseable part vertices.";
+            return false;
+        }
+
+        var prepared = new CachedClipPose[mesh.Clips.Count];
+        var skipped = new List<string>();
+        long usedBytes = 0;
+        try
+        {
+            for (int clipIndex = 0; clipIndex < mesh.Clips.Count; clipIndex++)
+            {
+                var clip = mesh.Clips[clipIndex];
+                int frames = Math.Max(1, DqixModelSkin.Frames(clip));
+                long clipBytes;
+                try { clipBytes = checked(bytesPerFrame * frames + (long)mesh.Parts.Count * frames * 64L + frames * 64L); }
+                catch (OverflowException) { clipBytes = long.MaxValue; }
+                if (clipBytes > AnimationPoseCacheLimitBytes - usedBytes)
+                {
+                    skipped.Add(clip.Name ?? ("clip " + clipIndex.ToString(CultureInfo.InvariantCulture)));
+                    continue;
+                }
+
+                var cached = new CachedClipPose
+                {
+                    SampleRate = DqixModelSkin.SampleRate(clip),
+                    Positions = new Point3D[frames][][],
+                    Normals = new Vector3D[frames][][]
+                };
+                for (int frame = 0; frame < frames; frame++)
+                {
+                    double seconds = cached.SampleRate > 0 ? frame / cached.SampleRate : 0;
+                    DqixModelSkin.Pose(mesh, clipIndex, seconds, smoothMotion);
+                    var framePositions = new Point3D[mesh.Parts.Count][];
+                    var frameNormals = new Vector3D[mesh.Parts.Count][];
+                    for (int p = 0; p < mesh.Parts.Count; p++)
+                    {
+                        var part = mesh.Parts[p];
+                        if (part == null) continue;
+                        framePositions[p] = part.Positions == null ? null : part.Positions.ToArray();
+                        frameNormals[p] = part.Normals == null ? null : part.Normals.ToArray();
+                    }
+                    cached.Positions[frame] = framePositions;
+                    cached.Normals[frame] = frameNormals;
+                }
+                prepared[clipIndex] = cached;
+                usedBytes += clipBytes;
+                preparedClipCount++;
+            }
+        }
+        catch (Exception error)
+        {
+            reason = "Animation pose cache stopped safely: " + error.Message;
+        }
+        finally
+        {
+            for (int p = 0; p < mesh.Parts.Count; p++)
+            {
+                var part = mesh.Parts[p];
+                if (part == null) continue;
+                if (originalPositions[p] != null && part.Positions != null && part.Positions.Count == originalPositions[p].Length)
+                    for (int v = 0; v < originalPositions[p].Length; v++) part.Positions[v] = originalPositions[p][v];
+                if (originalNormals[p] != null && part.Normals != null && part.Normals.Count == originalNormals[p].Length)
+                    for (int v = 0; v < originalNormals[p].Length; v++) part.Normals[v] = originalNormals[p][v];
+            }
+        }
+
+        if (preparedClipCount == 0)
+        {
+            if (reason.Length == 0) reason = "No clip fit within the 96 MiB animation pose cache limit.";
+            return false;
+        }
+        cachedAnimationMesh = mesh;
+        cachedAnimationClips = prepared;
+        cachedBytes = usedBytes;
+        if (skipped.Count > 0)
+        {
+            reason = "Prepared " + preparedClipCount.ToString(CultureInfo.InvariantCulture) + " of " + mesh.Clips.Count.ToString(CultureInfo.InvariantCulture)
+                + " clips within the 96 MiB limit; not cached: " + String.Join(", ", skipped) + ". Uncached clips retain normal pose evaluation.";
+        }
+        else if (reason.Length == 0)
+        {
+            reason = "Prepared every clip within the 96 MiB animation pose cache limit.";
+        }
+        return true;
+    }
+
+    void ClearCurrentModelAnimationCache()
+    {
+        cachedAnimationMesh = null;
+        cachedAnimationClips = null;
+    }
+
+    bool TryApplyCachedAnimationPose(DqixModelMesh mesh, int index, double seconds)
+    {
+        if (!ReferenceEquals(mesh, cachedAnimationMesh) || cachedAnimationClips == null
+            || index < 0 || index >= cachedAnimationClips.Length) return false;
+        var clip = cachedAnimationClips[index];
+        if (clip == null || clip.Positions == null || clip.Positions.Length == 0) return false;
+        int frame = 0;
+        if (clip.SampleRate > 0)
+        {
+            frame = QuantizeFrame(seconds, clip.SampleRate, clip.Positions.Length);
+            // Stepped playback holds the same authored frame for the whole interval. Smooth
+            // playback only reuses a cached pose at an authored sample time; fractional times
+            // keep the existing interpolation path unchanged.
+            if (smoothMotion && Math.Abs(seconds - frame / clip.SampleRate) > 1e-7) return false;
+        }
+        if (frame < 0 || frame >= clip.Positions.Length) return false;
+        var positions = clip.Positions[frame];
+        var normals = clip.Normals[frame];
+        for (int p = 0; p < mesh.Parts.Count && p < positions.Length; p++)
+        {
+            var part = mesh.Parts[p];
+            var savedPositions = positions[p];
+            if (part != null && savedPositions != null && part.Positions != null && part.Positions.Count == savedPositions.Length)
+                for (int v = 0; v < savedPositions.Length; v++) part.Positions[v] = savedPositions[v];
+            var savedNormals = normals[p];
+            if (part != null && savedNormals != null && part.Normals != null && part.Normals.Count == savedNormals.Length)
+                for (int v = 0; v < savedNormals.Length; v++) part.Normals[v] = savedNormals[v];
+        }
+        return true;
+    }
+
     void ApplyPose(int index, double seconds)
 
     {
@@ -5906,12 +6097,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (mesh == null) return;
 
         bool patternChanged = index < 0;
+        LastAnimationPoseUsedCache = false;
 
         if (index < 0) RestoreDisplayedRestPose(mesh); else
 
         {
 
-            DqixModelSkin.Pose(mesh, index, seconds, smoothMotion);
+            LastAnimationPoseUsedCache = TryApplyCachedAnimationPose(mesh, index, seconds);
+            if (!LastAnimationPoseUsedCache)
+                DqixModelSkin.Pose(mesh, index, seconds, smoothMotion);
 
             // Phase 3: apply same-container material (BTA0) UV SRT / colour animation per frame,
 

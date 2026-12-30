@@ -990,8 +990,11 @@ public static class DqixAreaScenes
                     state.Frames.TryGetValue(key.Texture + "\0" + key.Palette, out sample);
                 }
                 state.Part.TexturePath = sample == null ? null : sample.Path;
-                if (sample != null) state.Part.UV = sample.UV;
-                if (sample != null && state.UVTrack != null) ApplyUV(state, sample, frame);
+                if (sample != null)
+                {
+                    if (state.UVTrack == null || !ApplyUV(state, sample, frame))
+                        SetUvIfChanged(state.Part, sample.UV);
+                }
                 if (state.ColorTrack != null)
                 {
                     int diffuse = state.ColorTrack.Value(0, frame), ambient = state.ColorTrack.Value(1, frame), specular = state.ColorTrack.Value(2, frame), emission = state.ColorTrack.Value(3, frame);
@@ -1012,7 +1015,18 @@ public static class DqixAreaScenes
             return parts;
         }
         static int Expand(int n) { return (n << 3) | (n >> 2); }
-        static void ApplyUV(PartState state, MaterialFrame sample, long frame)
+        static void SetUvIfChanged(DqixModelPart part, List<Point> uv)
+        {
+            if (part.UV.Count == uv.Count)
+            {
+                bool same = true;
+                for (int i = 0; i < uv.Count; i++)
+                    if (part.UV[i] != uv[i]) { same = false; break; }
+                if (same) return;
+            }
+            part.UV = uv;
+        }
+        static bool ApplyUV(PartState state, MaterialFrame sample, long frame)
         {
             var t = state.UVTrack; var a = state.Address;
             // Callback type 3's nonrotated texture matrix, same fixed-point operations as
@@ -1025,23 +1039,24 @@ public static class DqixAreaScenes
              if (rot == 0x10000000)
              {
                  try { DqixModelResources.ResolveTextureTransform(mode, sample.NativeTexture); }
-                 catch { return; }
+                 catch { return false; }
                  bool baked = (a.Flags & 1) != 0 && (a.Flags & 14) == 12;
-                 state.Part.UV = state.SourceUV.Select(p => new Point(
+                 var uv = state.SourceUV.Select(p => new Point(
                      p.X / (baked && a.ScaleX != 0 ? a.ScaleX / 4096.0 : 1) * mode.UMultiplier + mode.UOffset,
                      p.Y / (baked && a.ScaleY != 0 ? a.ScaleY / 4096.0 : 1) * mode.VMultiplier + mode.VOffset)).ToList();
-                 return;
+                 SetUvIfChanged(state.Part, uv);
+                 return true;
              }
              // Rotated: compute base scale/translate transform (ignoring rotation), then apply a 2D rotation
              // around the texture centre. Approximation pending emulator verification of the SDK matrix callback.
              try { DqixModelResources.ResolveTextureTransform(mode, sample.NativeTexture); }
-             catch { return; }
+             catch { return false; }
              bool bakedR = (a.Flags & 1) != 0 && (a.Flags & 14) == 12;
              int sinRaw = rot & 0xFFFF; if (sinRaw >= 0x8000) sinRaw -= 0x10000;
              int cosRaw = (rot >> 16) & 0xFFFF; if (cosRaw >= 0x8000) cosRaw -= 0x10000;
              double sinV = sinRaw / 4096.0;
              double cosV = cosRaw / 4096.0;
-             if (!(!double.IsNaN(sinV) && !double.IsInfinity(sinV)) || !(!double.IsNaN(cosV) && !double.IsInfinity(cosV))) return;
+             if (!(!double.IsNaN(sinV) && !double.IsInfinity(sinV)) || !(!double.IsNaN(cosV) && !double.IsInfinity(cosV))) return false;
              var rotated = new System.Collections.Generic.List<Point>();
              bool bad = false;
              foreach (var p in state.SourceUV)
@@ -1055,7 +1070,9 @@ public static class DqixAreaScenes
                  if (!(!double.IsNaN(ru) && !double.IsInfinity(ru)) || !(!double.IsNaN(rv) && !double.IsInfinity(rv))) { bad = true; break; }
                  rotated.Add(new Point(ru, rv));
              }
-             if (!bad && rotated.Count == state.SourceUV.Count) state.Part.UV = rotated;
+             if (bad || rotated.Count != state.SourceUV.Count) return false;
+             SetUvIfChanged(state.Part, rotated);
+             return true;
         }
         public DqixModelTexture Texture(DqixModelPart part)
         {

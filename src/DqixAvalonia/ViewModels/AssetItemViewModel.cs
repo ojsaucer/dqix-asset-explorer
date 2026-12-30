@@ -71,6 +71,8 @@ public sealed class AssetItemViewModel : ObservableObject
         }
 
         var version = Interlocked.Increment(ref _requestVersion);
+        var thumbnailClock = UiPerformance.StartClock();
+        var thumbnailCold = UiPerformance.BeginCold("thumbnail|" + Record.Id);
         State = ThumbnailState.Loading;
         try
         {
@@ -92,6 +94,9 @@ public sealed class AssetItemViewModel : ObservableObject
             {
                 State = result.Status == ImageLoadStatus.Failed ? ThumbnailState.Failed : ThumbnailState.Unavailable;
             }
+            UiPerformance.Record(Record.CategoryId, Record.CategoryId, "item", Record.Type.ToString().ToLowerInvariant(),
+                Record.Extension, "preview", UiPerformance.ElapsedMs(thumbnailClock), thumbnailCold, 1,
+                State.ToString().ToLowerInvariant(), Record.Name);
         }
         catch (OperationCanceledException)
         {
@@ -99,6 +104,8 @@ public sealed class AssetItemViewModel : ObservableObject
             {
                 State = ThumbnailState.None;
             }
+            UiPerformance.Record(Record.CategoryId, Record.CategoryId, "item", Record.Type.ToString().ToLowerInvariant(),
+                Record.Extension, "preview", UiPerformance.ElapsedMs(thumbnailClock), thumbnailCold, 1, "cancelled", Record.Name);
         }
         catch
         {
@@ -106,6 +113,8 @@ public sealed class AssetItemViewModel : ObservableObject
             {
                 State = ThumbnailState.Failed;
             }
+            UiPerformance.Record(Record.CategoryId, Record.CategoryId, "item", Record.Type.ToString().ToLowerInvariant(),
+                Record.Extension, "preview", UiPerformance.ElapsedMs(thumbnailClock), thumbnailCold, 1, "failed", Record.Name);
         }
     }
 }

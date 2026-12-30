@@ -6146,6 +6146,22 @@
                       "Note":  "Synthetic matrix-equivalence regression for Avalonia System.Numerics camera view and projection math; kept outside the gate pending routine suite scheduling."
                   },
                   {
+                      "Name":  "tests/agent4/Test-DqixUiPerformanceSchema.ps1",
+                      "Area":  "validation",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Focused check for the UI performance analytics schema and harness contract: probe, runner and schema document exist; every schema field and action is listed; the probe never creates a window; the runner takes the shared benchmark lock and writes one JSON and one CSV; when the J: baseline reports exist, every row carries the schema fields, only allowed actions and cold/warm, the release commit, the CSV header and row count match, slowestFive is sorted, and all 18 pages, 10 tab kinds and search are covered."
+                  },
+                  {
                       "Name":  "Test-DqixClipPartAlphaFallback.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",

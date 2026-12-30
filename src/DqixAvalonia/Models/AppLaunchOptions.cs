@@ -11,12 +11,14 @@ public sealed class AppLaunchOptions
     public string? InitialSearch { get; private set; }
     public string? InitialTab { get; private set; }
     public string? DiagnosticsPath { get; private set; }
+    public string? PerfDiagnosticsPath { get; private set; }
     public int? WindowWidth { get; private set; }
     public int? WindowHeight { get; private set; }
 
     public static AppLaunchOptions Parse(IReadOnlyList<string> args)
     {
         var options = new AppLaunchOptions();
+        options.PerfDiagnosticsPath = Environment.GetEnvironmentVariable("DQIX_AVALONIA_PERF_DIAGNOSTICS");
         for (var i = 0; i < args.Count; i++)
         {
             var arg = args[i];
@@ -76,6 +78,9 @@ public sealed class AppLaunchOptions
                     break;
                 case "--diag":
                     options.DiagnosticsPath = NextValue();
+                    break;
+                case "--perf":
+                    options.PerfDiagnosticsPath = NextValue();
                     break;
                 case "--width":
                     if (int.TryParse(NextValue(), out var w) && w > 900)

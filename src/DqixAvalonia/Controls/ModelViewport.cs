@@ -53,11 +53,9 @@ public sealed class ModelViewport : Control
 
         if (_frame is not null && bounds.Width > 0 && bounds.Height > 0)
         {
-            var scale = Math.Min(bounds.Width / _frame.PixelSize.Width, bounds.Height / _frame.PixelSize.Height);
-            var width = _frame.PixelSize.Width * scale;
-            var height = _frame.PixelSize.Height * scale;
-            var target = new Rect((bounds.Width - width) / 2, (bounds.Height - height) / 2, width, height);
-            context.DrawImage(_frame, new Rect(0, 0, _frame.PixelSize.Width, _frame.PixelSize.Height), target);
+            // The producer renders at device-pixel dimensions for this control. Drawing to the
+            // complete logical bounds also covers fractional-DPI rounding without leaving seams.
+            context.DrawImage(_frame, new Rect(0, 0, _frame.PixelSize.Width, _frame.PixelSize.Height), bounds);
         }
 
     }
