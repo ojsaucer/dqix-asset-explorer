@@ -3953,7 +3953,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
         finally { raster.FallbackIgnoreAlphaWhenBlank = saved; }
     }
 
-    bool GpuRenderingRequested(out string reason)
+    bool GpuRenderingRequested(out string reason) { return GpuRenderingRequestedForMesh(out reason, CurrentResult == null ? null : CurrentResult.Mesh); }
+
+    bool GpuRenderingRequestedForMesh(out string reason, DqixModelMesh mesh)
     {
         if (gpuModeChecked) { reason = "measurement override"; return gpuRequested; }
         string source;
@@ -3963,11 +3965,16 @@ public sealed class DqixModelBrowser : Forms.UserControl
             reason = source + " override";
             return requested == Dqix.Rendering.RenderBackendKind.OpenGL;
         }
-        DqixModelMesh mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+
         if (animating) { reason = "software selected: animation playback is active"; return false; }
         if (mesh != null && mesh.Parts != null && mesh.Parts.Count >= 5 && mesh.Triangles >= 300)
         {
             reason = "GPU selected: large complex static preview (" + mesh.Triangles + " triangles, " + mesh.Parts.Count + " parts)";
+            return true;
+        }
+        if (mesh != null && mesh.Parts != null && mesh.Parts.Count >= 4 && mesh.Triangles >= 200)
+        {
+            reason = "GPU selected: static multi-part preview (" + mesh.Triangles + " triangles, " + mesh.Parts.Count + " parts)";
             return true;
         }
         reason = mesh == null ? "software selected: no decoded model" : "software selected: static preview below GPU size threshold (" + mesh.Triangles + " triangles, " + mesh.Parts.Count + " parts)";
@@ -4033,7 +4040,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         LastSoftwareRasterMilliseconds = 0.0;
         LastGpuPipelineMilliseconds = 0.0;
         string backendSelectionReason;
-        bool requestGpu = GpuRenderingRequested(out backendSelectionReason);
+        bool requestGpu = GpuRenderingRequestedForMesh(out backendSelectionReason, result.Mesh);
         if (requestGpu)
         {
             if (gpuViewport == null) gpuViewport = new DqixGpuViewport();
