@@ -30,11 +30,13 @@ public partial class MainWindow : Window
     private bool _hasSavedPreferences;
     private bool _selectionSyncScheduled;
     private bool _modelBrowserInitializationStarted;
+    private bool _mapSceneInitializationStarted;
     private string? _pendingModelContextName;
     private StartupResult? _modelStartup;
     private DqixModelBrowser? _modelBrowser;
     private Task<StartupResult>? _workspaceStartupTask;
     private MonsterWorkflowNativeHost? _monsterWorkflowHost;
+    private MapSceneAvaloniaView? _mapSceneView;
     private readonly ColumnDefinition _navColumn;
     private readonly ColumnDefinition _navSplitterColumn;
     private readonly ColumnDefinition _browserColumn;
@@ -98,7 +100,7 @@ public partial class MainWindow : Window
         {
             _ = InitializeModelBrowserAsync();
         }
-        if (_vm.IsMapsPage) MarkMapNativeViewUnavailable();
+        if (_vm.IsMapsPage) _ = InitializeMapSceneAsync();
     }
 
     private void FitWindowAndLayout()
@@ -164,6 +166,8 @@ public partial class MainWindow : Window
         _modelStartup = null;
         _monsterWorkflowHost?.DisposeWorkflow();
         _monsterWorkflowHost = null;
+        _mapSceneView?.Dispose();
+        _mapSceneView = null;
         PersistLayout();
         _vm.FlushPreferences();
     }
@@ -262,7 +266,10 @@ public partial class MainWindow : Window
             }
         }
         if (e.PropertyName is nameof(MainWindowViewModel.ShowMapBrowser) or nameof(MainWindowViewModel.IsMapsPage))
-            MarkMapNativeViewUnavailable();
+        {
+            if (_vm.IsMapsPage) _ = InitializeMapSceneAsync();
+            if (_mapSceneView is not null) _mapSceneView.IsVisible = _vm.IsMapsPage;
+        }
         if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset) && _vm.IsMonstersPage)
         {
             _monsterWorkflowHost?.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
@@ -270,6 +277,10 @@ public partial class MainWindow : Window
         if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset) && _vm.IsModelsPage)
         {
             _monsterWorkflowHost?.SelectModelCode(SelectedModelCode());
+        }
+        if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset) && _vm.IsMapsPage)
+        {
+            SelectCurrentMap();
         }
 
         if (e.PropertyName is nameof(MainWindowViewModel.SelectedAsset)
@@ -349,11 +360,39 @@ public partial class MainWindow : Window
         return _modelStartup;
     }
 
-    private void MarkMapNativeViewUnavailable()
+    private async Task InitializeMapSceneAsync()
     {
-        if (!_vm.IsMapsPage) return;
-        MapViewContainer.Children.Clear();
-        MapViewSummaryText.Text = "Interactive scene view is unavailable in this Avalonia shell; the legacy native map window is disabled.";
+        if (_mapSceneInitializationStarted || _mapSceneView is not null) return;
+        _mapSceneInitializationStarted = true;
+        MapViewSummaryText.Text = "Loading verified map scene renderer...";
+        try
+        {
+            var startup = await GetWorkspaceStartupAsync();
+            var options = startup.Library.ModelOptions
+                ?? throw new InvalidDataException("The prepared workspace did not provide map scene options.");
+            var mapRoot = DqixAreaScenes.MapFolder(options.Workspace);
+            _mapSceneView = new MapSceneAvaloniaView(options, mapRoot) { IsVisible = _vm.IsMapsPage };
+            MapViewContainer.Children.Add(_mapSceneView);
+            SelectCurrentMap();
+        }
+        catch (Exception error)
+        {
+            MapViewSummaryText.Text = "Map scene renderer unavailable: " + error.Message;
+        }
+    }
+
+    private void SelectCurrentMap()
+    {
+        if (_mapSceneView is null) return;
+        var record = _vm.SelectedAsset?.Record;
+        var requested = record is null ? "" : Path.GetFileNameWithoutExtension(record.SourcePath ?? record.Name);
+        if (string.IsNullOrWhiteSpace(requested))
+        {
+            MapViewSummaryText.Text = "Select a verified .amdj area to load its interactive scene.";
+            return;
+        }
+        MapViewSummaryText.Text = "Loading interactive map scene · " + requested;
+        _ = _mapSceneView.SelectAreaAsync(requested);
     }
 
     private void OnModelBrowserStateChanged()

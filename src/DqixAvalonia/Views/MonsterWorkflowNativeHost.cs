@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Dqix.Working;
 using DqixAvalonia.Controls;
+using WpfVector3D = System.Windows.Media.Media3D.Vector3D;
 
 namespace DqixAvalonia.Views;
 
@@ -65,6 +66,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch
         };
+        _viewport.SizeChanged += (_, _) => FitCameraToThumbnailRecipe(resetAngle: false);
         _heading = NewText("Loading verified monster data...", 16, FontWeight.SemiBold);
         _selectionNote = NewText(_semanticIndex.StatusMessage, 11, FontWeight.Normal);
         _selectionNote.Foreground = Brush("#A7B4C2");
@@ -86,7 +88,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
         toolbar.Children.Add(Button("Fit", () => _modelBrowser.Fit()));
-        toolbar.Children.Add(Button("Reset", () => _modelBrowser.ResetCamera()));
+        toolbar.Children.Add(Button("Reset", AlignCameraToThumbnailRecipe));
         toolbar.Children.Add(_clipPicker);
         toolbar.Children.Add(_playButton);
         toolbar.Children.Add(_pauseButton);
@@ -333,8 +335,52 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             : null;
     }
 
-    private void OnModelLoaded() => Dispatch(RefreshModelState);
+    private void OnModelLoaded() => Dispatch(() =>
+    {
+        AlignCameraToThumbnailRecipe();
+        RefreshModelState();
+    });
     private void OnModelSelectionChanged() => Dispatch(RefreshModelState);
+
+    private void AlignCameraToThumbnailRecipe() => FitCameraToThumbnailRecipe(resetAngle: true);
+
+    private void FitCameraToThumbnailRecipe(bool resetAngle)
+    {
+        var mesh = _modelBrowser.CurrentResult?.Mesh;
+        var width = (int)Math.Ceiling(_viewport.Bounds.Width);
+        var height = (int)Math.Ceiling(_viewport.Bounds.Height);
+        if (mesh is null || width <= 0 || height <= 0) return;
+
+        var camera = _modelBrowser.CurrentCamera;
+        var targetYaw = resetAngle ? DqixModelThumbnailRecipe.CanonicalYaw : camera.Yaw;
+        var targetPitch = resetAngle ? DqixModelThumbnailRecipe.CanonicalPitch : camera.Pitch;
+        var yaw = targetYaw - camera.Yaw;
+        var pitch = targetPitch - camera.Pitch;
+        if (Math.Abs(yaw) > 1e-9 || Math.Abs(pitch) > 1e-9) _modelBrowser.Orbit(yaw, pitch);
+        _modelBrowser.Fit();
+
+        var target = DqixModelThumbnailFraming.Frame(mesh, targetYaw, targetPitch, width, height);
+        camera = _modelBrowser.CurrentCamera;
+        if (camera.Distance > 0 && target.Distance > 0)
+            _modelBrowser.Zoom(target.Distance / camera.Distance);
+
+        camera = _modelBrowser.CurrentCamera;
+        var forward = camera.Center - camera.Position;
+        if (forward.LengthSquared < 1e-18) return;
+        forward.Normalize();
+        var right = WpfVector3D.CrossProduct(forward, new WpfVector3D(0, 1, 0));
+        if (right.LengthSquared < 1e-18) return;
+        right.Normalize();
+        var up = WpfVector3D.CrossProduct(right, forward);
+        if (up.LengthSquared < 1e-18) return;
+        up.Normalize();
+        var centerDelta = target.Center - camera.Center;
+        var scale = camera.Distance * 0.0015;
+        if (scale <= 0) return;
+        var dx = -(centerDelta.X * right.X + centerDelta.Y * right.Y + centerDelta.Z * right.Z) / scale;
+        var dy = (centerDelta.X * up.X + centerDelta.Y * up.Y + centerDelta.Z * up.Z) / scale;
+        if (Math.Abs(dx) > 1e-6 || Math.Abs(dy) > 1e-6) _modelBrowser.Pan(dx, dy);
+    }
 
     private void RefreshModelState()
     {

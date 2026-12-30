@@ -1,0 +1,280 @@
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using DqixAvalonia.Controls;
+using System.Windows.Media.Media3D;
+using WpfVector3D = System.Windows.Media.Media3D.Vector3D;
+
+namespace DqixAvalonia.Views;
+
+/// <summary>Interactive Avalonia surface for a verified assembled map scene.</summary>
+public sealed class MapSceneAvaloniaView : UserControl, IDisposable
+{
+    private readonly DqixModelOptions _options;
+    private readonly string _mapRoot;
+    private readonly ModelViewport _viewport;
+    private readonly TextBlock _status;
+    private readonly object _sceneGate = new();
+    private DqixAreaScenes.Scene? _scene;
+    private DqixModelCamera? _camera;
+    private CancellationTokenSource? _loadCancellation;
+    private string _area = "";
+    private int _generation;
+    private bool _dragging;
+    private bool _panning;
+    private bool _disposed;
+    private Point _lastPointer;
+
+    public MapSceneAvaloniaView(DqixModelOptions options, string mapRoot)
+    {
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _mapRoot = mapRoot ?? throw new ArgumentNullException(nameof(mapRoot));
+        _viewport = new ModelViewport
+        {
+            ClipToBounds = true,
+            MinWidth = 0,
+            MinHeight = 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Focusable = true
+        };
+        _status = new TextBlock
+        {
+            Text = "Select a verified map area.",
+            Foreground = Brush("#A7B4C2"),
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        var fit = new Button { Content = "Fit", Padding = new Thickness(9, 4), MinWidth = 46 };
+        var reset = new Button { Content = "Reset", Padding = new Thickness(9, 4), MinWidth = 50 };
+        fit.Click += (_, _) => FitCamera(resetAngle: false);
+        reset.Click += (_, _) => FitCamera(resetAngle: true);
+        var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
+        toolbar.Children.Add(fit);
+        toolbar.Children.Add(reset);
+        toolbar.Children.Add(_status);
+        var root = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 7, MinHeight = 0 };
+        var stage = new Border
+        {
+            Background = Brush("#1B2029"),
+            BorderBrush = Brush("#30404F"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            ClipToBounds = true,
+            Child = _viewport,
+            MinHeight = 0
+        };
+        root.Children.Add(stage);
+        Grid.SetRow(stage, 0);
+        root.Children.Add(toolbar);
+        Grid.SetRow(toolbar, 1);
+        Content = root;
+        stage.PointerPressed += OnPointerPressed;
+        stage.PointerMoved += OnPointerMoved;
+        stage.PointerReleased += OnPointerReleased;
+        stage.PointerCaptureLost += OnPointerCaptureLost;
+        stage.PointerWheelChanged += OnPointerWheelChanged;
+        _viewport.SizeChanged += (_, _) => FitCamera(resetAngle: false);
+    }
+
+    public async Task SelectAreaAsync(string area)
+    {
+        area = (area ?? "").Trim();
+        if (area.Length == 0 || _disposed) return;
+        CancellationTokenSource source;
+        var generation = Interlocked.Increment(ref _generation);
+        lock (_sceneGate)
+        {
+            _loadCancellation?.Cancel();
+            _loadCancellation?.Dispose();
+            source = new CancellationTokenSource();
+            _loadCancellation = source;
+            _area = area;
+            _status.Text = "Loading verified map scene " + area + "...";
+        }
+
+        DqixAreaScenes.Scene loaded;
+        try
+        {
+            loaded = await Task.Run(() => DqixAreaScenes.Load(_options, area, source.Token, null), source.Token);
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception error)
+        {
+            if (!_disposed && generation == Volatile.Read(ref _generation))
+                _status.Text = "Map scene unavailable: " + error.Message;
+            return;
+        }
+
+        if (_disposed || generation != Volatile.Read(ref _generation))
+        {
+            loaded.Dispose();
+            return;
+        }
+        lock (_sceneGate)
+        {
+            _scene?.Dispose();
+            _scene = loaded;
+            _camera = null;
+        }
+        FitCamera(resetAngle: true);
+    }
+
+    private void FitCamera(bool resetAngle)
+    {
+        if (_disposed) return;
+        var width = Math.Max(1, (int)Math.Ceiling(_viewport.Bounds.Width));
+        var height = Math.Max(1, (int)Math.Ceiling(_viewport.Bounds.Height));
+        if (_viewport.Bounds.Width <= 0 || _viewport.Bounds.Height <= 0) return;
+        lock (_sceneGate)
+        {
+            if (_scene is null) return;
+            var parts = _scene.EvaluateAt(Math.Max(0, _scene.FirstVisibleTimeOfDay()), 0);
+            var yaw = resetAngle || _camera is null ? DqixModelThumbnailRecipe.CanonicalYaw : _camera.Yaw;
+            var pitch = resetAngle || _camera is null ? DqixModelThumbnailRecipe.CanonicalPitch : _camera.Pitch;
+            var mesh = new DqixModelMesh();
+            mesh.Parts.AddRange(parts);
+            _camera = DqixModelThumbnailFraming.Frame(mesh, yaw, pitch, width, height);
+        }
+        RenderCurrentFrame(width, height);
+    }
+
+    private void RenderCurrentFrame(int width, int height)
+    {
+        if (_disposed) return;
+        var generation = Interlocked.Increment(ref _generation);
+        DqixAreaScenes.Scene? scene;
+        DqixModelCamera? camera;
+        string area;
+        lock (_sceneGate)
+        {
+            scene = _scene;
+            camera = _camera is null ? null : new DqixModelCamera
+            {
+                Center = _camera.Center,
+                Radius = _camera.Radius,
+                Distance = _camera.Distance,
+                Yaw = _camera.Yaw,
+                Pitch = _camera.Pitch,
+                FieldOfView = _camera.FieldOfView
+            };
+            area = _area;
+        }
+        if (scene is null || camera is null) return;
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                DqixModelFrame frame;
+                int parts;
+                int triangles;
+                lock (_sceneGate)
+                {
+                    if (!ReferenceEquals(scene, _scene)) return;
+                    var sceneParts = scene.EvaluateAt(Math.Max(0, scene.FirstVisibleTimeOfDay()), 0);
+                    parts = sceneParts.Count;
+                    triangles = sceneParts.Sum(part => part.Indices?.Count ?? 0) / 3;
+                    frame = new DqixModelFrame(width, height, 28, 32, 42);
+                    DqixModelRasterizer.Render(frame, camera, sceneParts, scene.Texture,
+                        DqixAreaScenes.SceneRasterOptions(false), CancellationToken.None);
+                }
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_disposed || generation != Volatile.Read(ref _generation)) return;
+                    _viewport.PresentFrame(frame.Width, frame.Height, frame.Pixels, "software",
+                        "assembled verified map scene · Y-up · " + area);
+                    _status.Text = area + " · " + parts.ToString("N0") + " parts · " + triangles.ToString("N0") + " triangles · drag to orbit, wheel to zoom";
+                });
+            }
+            catch (Exception error)
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!_disposed && generation == Volatile.Read(ref _generation))
+                        _status.Text = "Map render unavailable: " + error.Message;
+                });
+            }
+        });
+    }
+
+    private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        var point = e.GetCurrentPoint(this);
+        _dragging = point.Properties.IsLeftButtonPressed || point.Properties.IsMiddleButtonPressed || point.Properties.IsRightButtonPressed;
+        _panning = point.Properties.IsMiddleButtonPressed || point.Properties.IsRightButtonPressed;
+        _lastPointer = point.Position;
+        if (_dragging) e.Pointer.Capture((IInputElement)sender!);
+    }
+
+    private void OnPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_dragging) return;
+        var position = e.GetPosition(this);
+        var dx = position.X - _lastPointer.X;
+        var dy = position.Y - _lastPointer.Y;
+        _lastPointer = position;
+        lock (_sceneGate)
+        {
+            if (_camera is null) return;
+            if (_panning)
+            {
+                var forward = _camera.Center - _camera.Position;
+                if (forward.LengthSquared > 1e-18) forward.Normalize();
+                var right = WpfVector3D.CrossProduct(forward, new WpfVector3D(0, 1, 0));
+                if (right.LengthSquared > 1e-18) right.Normalize();
+                var up = WpfVector3D.CrossProduct(right, forward);
+                if (up.LengthSquared > 1e-18) up.Normalize();
+                var scale = 2 * _camera.Distance * Math.Tan(_camera.FieldOfView * Math.PI / 360.0) / Math.Max(1, _viewport.Bounds.Height);
+                _camera.Center = new System.Windows.Media.Media3D.Point3D(
+                    _camera.Center.X + (-dx * right.X + dy * up.X) * scale,
+                    _camera.Center.Y + (-dx * right.Y + dy * up.Y) * scale,
+                    _camera.Center.Z + (-dx * right.Z + dy * up.Z) * scale);
+            }
+            else _camera.Orbit(dx * 0.01, dy * 0.01);
+        }
+        RenderCurrentFrame(Math.Max(1, (int)Math.Ceiling(_viewport.Bounds.Width)), Math.Max(1, (int)Math.Ceiling(_viewport.Bounds.Height)));
+    }
+
+    private void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        _dragging = false;
+        _panning = false;
+        e.Pointer.Capture(null);
+    }
+
+    private void OnPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        _dragging = false;
+        _panning = false;
+    }
+
+    private void OnPointerWheelChanged(object? sender, PointerWheelEventArgs e)
+    {
+        lock (_sceneGate) _camera?.Zoom(e.Delta.Y > 0 ? 0.88 : 1.14);
+        RenderCurrentFrame(Math.Max(1, (int)Math.Ceiling(_viewport.Bounds.Width)), Math.Max(1, (int)Math.Ceiling(_viewport.Bounds.Height)));
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        Interlocked.Increment(ref _generation);
+        lock (_sceneGate)
+        {
+            _loadCancellation?.Cancel();
+            _loadCancellation?.Dispose();
+            _loadCancellation = null;
+            _scene?.Dispose();
+            _scene = null;
+        }
+    }
+
+    private static IBrush Brush(string value) => new SolidColorBrush(Color.Parse(value));
+}
