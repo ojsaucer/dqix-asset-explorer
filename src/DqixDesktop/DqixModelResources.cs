@@ -3328,8 +3328,8 @@ public sealed class DqixModelResources
         int vertices = mesh.Vertices;
         mesh.BindPositions = new Point3D[vertices]; mesh.InfluenceCount = new int[vertices];
         mesh.InfluenceJoint = new int[vertices * 5]; mesh.InfluenceWeight = new double[vertices * 5];
-        var inverseByJoint = new Dictionary<int, int>();
-        var directJoints = new HashSet<int>();
+        var inverseVariants = new List<Tuple<int, float[], int>>();
+        var cloneSources = new List<Tuple<int, int>>();
         var expressionByShape = new Dictionary<int, DqixSkinExpression>();
         foreach (DqixNsbmdSkin skin in model.Skins)
             if (!expressionByShape.ContainsKey(skin.MeshIndex)) expressionByShape.Add(skin.MeshIndex, skin.Expression);
@@ -3378,35 +3378,62 @@ public sealed class DqixModelResources
                 mesh.InfluenceCount[baseVertex + v] = terms.Count;
                 for (int k = 0; k < terms.Count; k++)
                 {
-                    int joint = terms[k].Item1, bind = terms[k].Item2;
-                    if (joint < 0 || joint >= joints) throw new InvalidDataException("Native skin references joint " + joint + " outside the model.");
+                    int sourceJoint = terms[k].Item1, bind = terms[k].Item2;
+                    int joint = sourceJoint;
+                    if (sourceJoint < 0 || sourceJoint >= joints) throw new InvalidDataException("Native skin references joint " + sourceJoint + " outside the model.");
                     if (bind >= 0)
                     {
                         if (bind >= model.InverseBinds.Count || model.InverseBinds[bind] == null)
                             throw new InvalidDataException("Native skin references missing inverse bind " + bind + ".");
-                        if (directJoints.Contains(joint) && !IsNativeIdentityInverse(model.InverseBinds[bind]))
-                            throw new InvalidDataException("Native joint " + joint + " mixes direct and non-identity inverse-bound skin expressions.");
-                        int previous;
-                        if (inverseByJoint.TryGetValue(joint, out previous) && !SameNativeInverse(model.InverseBinds[previous], model.InverseBinds[bind]))
-                            throw new InvalidDataException("Native joint " + joint + " uses conflicting inverse-bind matrices.");
-                        if (!inverseByJoint.ContainsKey(joint)) inverseByJoint.Add(joint, bind);
-                    }
-                    else
-                    {
-                        directJoints.Add(joint);
-                        if (inverseByJoint.ContainsKey(joint) && !IsNativeIdentityInverse(model.InverseBinds[inverseByJoint[joint]]))
-                            throw new InvalidDataException("Native joint " + joint + " mixes direct and non-identity inverse-bound skin expressions.");
+                        joint = NativeSkinJointForBind(mesh, model, sourceJoint, bind, inverseVariants, cloneSources);
                     }
                     mesh.InfluenceJoint[(baseVertex + v) * 5 + k] = joint;
                     mesh.InfluenceWeight[(baseVertex + v) * 5 + k] = terms[k].Item3 / total;
                 }
             }
         }
-        foreach (KeyValuePair<int, int> item in inverseByJoint)
-            mesh.JointInverseBind[item.Key] = NativeInverseBindMatrix(model.InverseBinds[item.Value]);
-        mesh.JointHasMesh = new bool[joints]; mesh.JointShapeCount = new int[joints];
+        mesh.JointHasMesh = new bool[mesh.Joints]; mesh.JointShapeCount = new int[mesh.Joints];
         foreach (DqixNsbmdDraw draw in model.RenderDraws)
             if (draw.NodeIndex >= 0 && draw.NodeIndex < joints) { mesh.JointHasMesh[draw.NodeIndex] = true; mesh.JointShapeCount[draw.NodeIndex]++; }
+        foreach (Tuple<int, int> clone in cloneSources)
+        {
+            mesh.JointHasMesh[clone.Item2] = mesh.JointHasMesh[clone.Item1];
+            mesh.JointShapeCount[clone.Item2] = mesh.JointShapeCount[clone.Item1];
+        }
+        // A matrix-variant slot has the same joint motion as its source bone. Duplicate the
+        // source track so the unchanged renderer contract animates every proven bind variant.
+        foreach (DqixModelClip clip in mesh.Clips)
+            foreach (Tuple<int, int> clone in cloneSources)
+            {
+                DqixModelJointTrack sourceTrack = clip.Tracks.FirstOrDefault(t => t.Joint == clone.Item1);
+                if (sourceTrack != null) clip.Tracks.Add(new DqixModelJointTrack { Joint = clone.Item2, Times = sourceTrack.Times, Frames = sourceTrack.Frames });
+            }
+        mesh.Joints = mesh.JointParent.Length;
+    }
+
+    static int NativeSkinJointForBind(DqixModelMesh mesh, DqixNsbmdModel model, int sourceJoint, int bind,
+        List<Tuple<int, float[], int>> variants, List<Tuple<int, int>> cloneSources)
+    {
+        float[] values = model.InverseBinds[bind];
+        if (IsNativeIdentityInverse(values)) return sourceJoint;
+        foreach (Tuple<int, float[], int> variant in variants)
+            if (variant.Item1 == sourceJoint && SameNativeInverse(variant.Item2, values)) return variant.Item3;
+
+        int clone = mesh.JointParent.Length;
+        Array.Resize(ref mesh.JointParent, clone + 1);
+        Array.Resize(ref mesh.JointRestLocal, clone + 1);
+        Array.Resize(ref mesh.JointStaticAbove, clone + 1);
+        Array.Resize(ref mesh.JointInverseBind, clone + 1);
+        mesh.JointParent[clone] = mesh.JointParent[sourceJoint];
+        mesh.JointRestLocal[clone] = mesh.JointRestLocal[sourceJoint];
+        mesh.JointStaticAbove[clone] = mesh.JointStaticAbove[sourceJoint];
+        mesh.JointInverseBind[clone] = NativeInverseBindMatrix(values);
+        string sourceName = sourceJoint < mesh.JointNames.Count ? mesh.JointNames[sourceJoint] : ("node" + sourceJoint.ToString(CultureInfo.InvariantCulture));
+        mesh.JointNames.Add(sourceName + "#bind" + bind.ToString(CultureInfo.InvariantCulture));
+        mesh.Joints = clone + 1;
+        variants.Add(Tuple.Create(sourceJoint, values, clone));
+        cloneSources.Add(Tuple.Create(sourceJoint, clone));
+        return clone;
     }
 
     static float ExtractNativeSkinScale(ref DqixSkinExpression expression)
