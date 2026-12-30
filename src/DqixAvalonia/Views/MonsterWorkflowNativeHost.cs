@@ -85,7 +85,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _frameSlider = new Slider { Minimum = 0, Maximum = 0, Width = 112, IsEnabled = false, VerticalAlignment = VerticalAlignment.Center };
         _frameLabel = NewText("0 / 0", 10, FontWeight.Normal);
         _frameLabel.Foreground = Brush("#A7B4C2");
-        _speedPicker = new ComboBox { Width = 52, IsEnabled = false, SelectedIndex = 1 };
+        _speedPicker = new ComboBox { Width = 68, IsEnabled = false, SelectedIndex = 1 };
         foreach (var speed in new[] { "0.5x", "1x", "2x", "4x", "8x" }) _speedPicker.Items.Add(speed);
         _speedPicker.SelectedIndex = 1;
         _loopToggle = Toggle("Loop");
