@@ -372,6 +372,7 @@ public partial class MainWindow : Window
                 ?? throw new InvalidDataException("The prepared workspace did not provide map scene options.");
             var mapRoot = DqixAreaScenes.MapFolder(options.Workspace);
             _mapSceneView = new MapSceneAvaloniaView(options, mapRoot) { IsVisible = _vm.IsMapsPage };
+            _mapSceneView.StatusChanged += message => MapViewSummaryText.Text = message;
             MapViewContainer.Children.Add(_mapSceneView);
             SelectCurrentMap();
         }

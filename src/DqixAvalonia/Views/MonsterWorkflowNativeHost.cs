@@ -16,6 +16,7 @@ namespace DqixAvalonia.Views;
 /// <summary>Avalonia-only monster preview and animation-resource view.</summary>
 public sealed class MonsterWorkflowNativeHost : UserControl
 {
+    private static readonly object FlowDiagnosticGate = new();
     private readonly DqixSemanticIndex _semanticIndex;
     private readonly DqixModelBrowser _modelBrowser;
     private readonly ModelViewport _viewport;
@@ -184,6 +185,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _pendingModelCode = "";
         _pendingEntityId = entityId ?? "";
         _selectedEntity = _semanticIndex.Get(_pendingEntityId);
+        FlowDiagnostic("monster-selection", $"id={_pendingEntityId}; found={_selectedEntity is not null}; entityType={_selectedEntity?.EntityType ?? "unknown"}; indexLoaded={_semanticIndex.IsLoaded}; rendererIndexReady={_modelBrowser.IndexReady}");
         _selectedContextId = "";
         if (_selectedEntity is null || !StringComparer.OrdinalIgnoreCase.Equals(_selectedEntity.EntityType, "monster"))
         {
@@ -199,6 +201,9 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         var label = _semanticIndex.EntityLabel(_selectedEntity, "en", DqixSemanticNameMode.InGame);
         _heading.Text = label;
         var resource = BodyModelResource(_selectedEntity);
+        FlowDiagnostic("monster-body-resource", resource is null
+            ? "verified model resource=none"
+            : $"verified model path={resource.RelativePath}; resourceId={resource.ResourceId}; sha256={EvidenceSha256(resource.EvidenceRecord)}");
         _selectionNote.Text = resource is null
             ? "No verified body model resource is recorded for this monster."
             : "Verified body model: " + DqixSemanticEntity.FileNameOf(resource.RelativePath) + " · resolving renderer context...";
@@ -291,7 +296,11 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private void SelectVerifiedBodyModel()
     {
         var entity = _semanticIndex.Get(_pendingEntityId);
-        if (entity is null || _modelBrowser.Index is null) return;
+        if (entity is null || _modelBrowser.Index is null)
+        {
+            FlowDiagnostic("monster-context-resolution", $"stopped; entityFound={entity is not null}; rendererIndexReady={_modelBrowser.Index is not null}");
+            return;
+        }
         var resource = BodyModelResource(entity);
         if (resource is null)
         {
@@ -309,6 +318,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             || StringComparer.Ordinal.Equals(context.OriginalId, resource.ResourceId))
             .ToArray();
 
+        FlowDiagnostic("monster-context-resolution", $"bodyPath={resource.RelativePath}; hashMatchAvailable={expectedHash.Length == 64}; matches={matches.Length}; contexts={string.Join(" | ", matches.Select(context => $"{context.Id}:{context.NativePath}"))}");
+
         if (matches.Length != 1)
         {
             _selectionNote.Text = matches.Length == 0
@@ -324,6 +335,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             return;
         }
         _selectedContextId = matches[0].Id;
+        FlowDiagnostic("monster-frame-request", $"select-context={matches[0].Id}; source={matches[0].Source}; native={matches[0].NativePath}");
         _modelBrowser.SelectContext(matches[0].Id);
     }
 
@@ -339,6 +351,9 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     {
         AlignCameraToThumbnailRecipe();
         RefreshModelState();
+        var result = _modelBrowser.CurrentResult;
+        var mesh = result?.Mesh;
+        FlowDiagnostic("monster-model-loaded", $"context={_modelBrowser.CurrentContext?.Id}; native={_modelBrowser.CurrentContext?.NativePath}; disposition={_modelBrowser.CurrentContext?.LastDisposition}; parts={mesh?.Parts.Count ?? 0}; triangles={mesh?.Triangles ?? 0}; textures={RenderedTextureCount}");
     });
     private void OnModelSelectionChanged() => Dispatch(RefreshModelState);
 
@@ -478,6 +493,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private void OnFrameRendered(DqixModelFrame frame, string backend, string reason)
     {
         if (frame is null) return;
+        FlowDiagnostic("monster-frame-result", $"width={frame.Width}; height={frame.Height}; backend={backend}; reason={reason}; context={_modelBrowser.CurrentContext?.Id}; native={_modelBrowser.CurrentContext?.NativePath}");
         var pixels = frame.Pixels.ToArray();
         Dispatch(() =>
         {
@@ -485,6 +501,24 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             _viewport.PresentFrame(frame.Width, frame.Height, pixels, backend, reason);
             UpdateFrameReadout();
         });
+    }
+
+    private static void FlowDiagnostic(string stage, string detail)
+    {
+        var path = Environment.GetEnvironmentVariable("DQIX_AVALONIA_FLOW_DIAGNOSTICS");
+        if (string.IsNullOrWhiteSpace(path)) return;
+        try
+        {
+            lock (FlowDiagnosticGate)
+            {
+                File.AppendAllText(path, DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture)
+                    + "\t" + stage + "\t" + detail + Environment.NewLine);
+            }
+        }
+        catch
+        {
+            // Optional launch diagnostics must not affect model loading.
+        }
     }
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)

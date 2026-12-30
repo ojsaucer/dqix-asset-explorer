@@ -30,6 +30,8 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
     private bool _disposed;
     private Point _lastPointer;
 
+    public event Action<string>? StatusChanged;
+
     public MapSceneAvaloniaView(DqixModelOptions options, string mapRoot)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
@@ -96,7 +98,7 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
             source = new CancellationTokenSource();
             _loadCancellation = source;
             _area = area;
-            _status.Text = "Loading verified map scene " + area + "...";
+            SetStatus("Loading verified map scene " + area + "...");
         }
 
         DqixAreaScenes.Scene loaded;
@@ -108,7 +110,7 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
         catch (Exception error)
         {
             if (!_disposed && generation == Volatile.Read(ref _generation))
-                _status.Text = "Map scene unavailable: " + error.Message;
+                SetStatus("Map scene unavailable: " + error.Message);
             return;
         }
 
@@ -190,7 +192,7 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
                     if (_disposed || generation != Volatile.Read(ref _generation)) return;
                     _viewport.PresentFrame(frame.Width, frame.Height, frame.Pixels, "software",
                         "assembled verified map scene · Y-up · " + area);
-                    _status.Text = area + " · " + parts.ToString("N0") + " parts · " + triangles.ToString("N0") + " triangles · drag to orbit, wheel to zoom";
+                    SetStatus(area + " · " + parts.ToString("N0") + " parts · " + triangles.ToString("N0") + " triangles · drag to orbit, wheel to zoom");
                 });
             }
             catch (Exception error)
@@ -198,10 +200,16 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (!_disposed && generation == Volatile.Read(ref _generation))
-                        _status.Text = "Map render unavailable: " + error.Message;
+                        SetStatus("Map render unavailable: " + error.Message);
                 });
             }
         });
+    }
+
+    private void SetStatus(string message)
+    {
+        _status.Text = message;
+        StatusChanged?.Invoke(message);
     }
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
