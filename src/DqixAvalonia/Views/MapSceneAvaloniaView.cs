@@ -142,8 +142,20 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
             var pitch = resetAngle || _camera is null ? DqixModelThumbnailRecipe.CanonicalPitch : _camera.Pitch;
             var mesh = VisibleGeometryForFit(parts);
             _camera = DqixModelThumbnailFraming.Frame(mesh, yaw, pitch, width, height);
+            FlowDiagnostic("map-camera-fit", $"area={_area}; viewport={width}x{height}; sceneParts={parts.Count}; fitParts={mesh.Parts.Count}; fitTriangles={mesh.Triangles}; center={_camera.Center}; radius={_camera.Radius:0.###}; distance={_camera.Distance:0.###}; yaw={_camera.Yaw:0.###}; pitch={_camera.Pitch:0.###}");
         }
         RenderCurrentFrame(width, height);
+    }
+
+    private static void FlowDiagnostic(string stage, string detail)
+    {
+        var path = Environment.GetEnvironmentVariable("DQIX_AVALONIA_FLOW_DIAGNOSTICS");
+        if (string.IsNullOrWhiteSpace(path)) return;
+        try
+        {
+            File.AppendAllText(path, DateTime.UtcNow.ToString("O") + "\t" + stage + "\t" + detail + Environment.NewLine);
+        }
+        catch { }
     }
 
     private static DqixModelMesh VisibleGeometryForFit(IReadOnlyList<DqixModelPart> parts)
