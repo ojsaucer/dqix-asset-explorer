@@ -36,6 +36,7 @@ public partial class MainWindow : Window
     private DqixModelBrowser? _modelBrowser;
     private Task<StartupResult>? _workspaceStartupTask;
     private DqixMapViewPanel? _mapView;
+    private ModelBrowserNativeHost? _modelBrowserHost;
     private MonsterWorkflowNativeHost? _monsterWorkflowHost;
     private readonly ColumnDefinition _navColumn;
     private readonly ColumnDefinition _navSplitterColumn;
@@ -162,7 +163,7 @@ public partial class MainWindow : Window
             _modelBrowser.ModelLoaded -= OnModelBrowserStateChanged;
             _modelBrowser.SelectionChanged -= OnModelBrowserStateChanged;
             _modelBrowser.IndexReadyChanged -= OnModelBrowserStateChanged;
-            if (_monsterWorkflowHost is null) _modelBrowser.Dispose();
+            _modelBrowser.Dispose();
             _modelBrowser = null;
         }
         _modelStartup?.Dispose();
@@ -254,8 +255,20 @@ public partial class MainWindow : Window
         {
             _ = InitializeModelBrowserAsync();
         }
-        if (e.PropertyName is nameof(MainWindowViewModel.IsModelsPage) or nameof(MainWindowViewModel.IsMonstersPage))
-            _monsterWorkflowHost?.ShowMonsterProfile(_vm.IsMonstersPage);
+        if (e.PropertyName is nameof(MainWindowViewModel.IsModelsPage)
+            or nameof(MainWindowViewModel.IsMonstersPage)
+            or nameof(MainWindowViewModel.ActiveTab)
+            or nameof(MainWindowViewModel.ShowModelWorkspace))
+        {
+            if (_vm.IsModelWorkspacePage) _ = InitializeModelBrowserAsync();
+            if (_modelBrowserHost is not null) _modelBrowserHost.IsVisible = _vm.IsModelsPage;
+            if (_monsterWorkflowHost is not null)
+            {
+                _monsterWorkflowHost.IsVisible = _vm.IsMonstersPage;
+                _monsterWorkflowHost.ShowAnimationList(_vm.ActiveTab?.Kind == TabKind.Animations);
+                if (_vm.IsMonstersPage) _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
+            }
+        }
         if ((e.PropertyName is nameof(MainWindowViewModel.ShowMapBrowser) or nameof(MainWindowViewModel.IsMapsPage))
             && _vm.IsMapsPage)
         {
@@ -265,6 +278,10 @@ public partial class MainWindow : Window
         if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset) && _vm.IsMapsPage)
         {
             SelectCurrentMap();
+        }
+        if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset) && _vm.IsMonstersPage)
+        {
+            _monsterWorkflowHost?.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
         }
 
         if (e.PropertyName is nameof(MainWindowViewModel.SelectedAsset)
@@ -296,8 +313,14 @@ public partial class MainWindow : Window
             _modelBrowser.ModelLoaded += OnModelBrowserStateChanged;
             _modelBrowser.SelectionChanged += OnModelBrowserStateChanged;
             _modelBrowser.IndexReadyChanged += OnModelBrowserStateChanged;
-            _monsterWorkflowHost = new MonsterWorkflowNativeHost(_modelBrowser, _vm.WorkspaceRoot);
-            _monsterWorkflowHost.ShowMonsterProfile(_vm.IsMonstersPage);
+            _modelBrowserHost = new ModelBrowserNativeHost(_modelBrowser) { IsVisible = _vm.IsModelsPage };
+            _monsterWorkflowHost = new MonsterWorkflowNativeHost(_modelBrowser, _vm.WorkspaceRoot)
+            {
+                IsVisible = _vm.IsMonstersPage
+            };
+            _monsterWorkflowHost.ShowAnimationList(_vm.ActiveTab?.Kind == TabKind.Animations);
+            _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
+            ModelWorkflowContainer.Children.Add(_modelBrowserHost);
             ModelWorkflowContainer.Children.Add(_monsterWorkflowHost);
             _modelBrowser.Activate(null);
             UpdateModelBrowserSummary();

@@ -1,330 +1,469 @@
+using System.Globalization;
 using System.IO;
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Platform;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Dqix.Working;
 using DqixAvalonia.Controls;
 
 namespace DqixAvalonia.Views;
 
-/// <summary>Connects the verified monster page and the existing renderer to an Avalonia frame viewport.</summary>
+/// <summary>Avalonia-only monster preview and animation-resource view.</summary>
 public sealed class MonsterWorkflowNativeHost : UserControl
 {
-    private readonly DqixMonsterPage _monsterPage;
+    private readonly DqixSemanticIndex _semanticIndex;
     private readonly DqixModelBrowser _modelBrowser;
-    private readonly ModelViewport _modelViewport;
-    private readonly WinFormsNativeControlHost _monsterPageHost;
-    private readonly ModelBrowserNativeControlHost _modelBrowserHost;
-    private readonly System.Windows.Forms.Timer _selectionTimer;
-    private string _lastEntityId = "";
+    private readonly ModelViewport _viewport;
+    private readonly TextBlock _heading;
+    private readonly TextBlock _selectionNote;
+    private readonly ComboBox _clipPicker;
+    private readonly Slider _frameSlider;
+    private readonly TextBlock _frameLabel;
+    private readonly ComboBox _speedPicker;
+    private readonly ToggleButton _loopToggle;
+    private readonly ToggleButton _lightingToggle;
+    private readonly ToggleButton _wireframeToggle;
+    private readonly ToggleButton _texturesToggle;
+    private readonly Button _playButton;
+    private readonly Button _pauseButton;
+    private readonly ListBox _animationList;
+    private readonly Grid _pageGrid;
+    private DqixSemanticEntity? _selectedEntity;
     private string _pendingEntityId = "";
     private string _selectedContextId = "";
-    private string _pendingClipName = "";
-    private System.Diagnostics.Stopwatch? _firstFrameWatch;
-    private long _firstFrameMilliseconds;
-    private bool _workflowDisposed;
+    private bool _showAnimationList;
+    private bool _updatingControls;
+    private bool _dragging;
+    private bool _panDrag;
+    private Point _lastPointer;
+    private bool _disposed;
 
-    public string MonsterStatus => _monsterPage.StatusText;
-    public string SelectedMonsterName => _monsterPage.Index?.EntityLabel(
-        _monsterPage.SelectedEntity, _monsterPage.Language, DqixSemanticNameMode.InGame) ?? "";
-    public string SelectedModelCode => _monsterPage.SelectedEntity?.FindResourceByRole("model")?.RelativePath ?? "";
+    public string SelectedModelCode => _selectedEntity?.FindResourceByRole("model") is { } model
+        ? Path.GetFileNameWithoutExtension(DqixSemanticEntity.FileNameOf(model.RelativePath))
+        : "";
     public int RenderedPartCount => _modelBrowser.CurrentResult?.Mesh?.Parts.Count ?? 0;
-    public int RenderedTriangleCount => _modelBrowser.SceneTriangleCount;
-    public long FirstFrameMilliseconds => _firstFrameMilliseconds;
-
-    /// <summary>When true, show the renderer's native preview stage instead of the Avalonia pixel viewport.</summary>
-    public bool UseNativePreviewFallback
-    {
-        get => _modelBrowserHost.UseNativeStage;
-        set
-        {
-            _modelBrowserHost.UseNativeStage = value;
-            _modelViewport.IsVisible = !value;
-        }
-    }
+    public int RenderedTextureCount => _modelBrowser.CurrentResult?.Mesh?.Parts
+        .Select(part => part.TexturePath).Where(path => !string.IsNullOrWhiteSpace(path))
+        .Distinct(StringComparer.OrdinalIgnoreCase).Count() ?? 0;
 
     public MonsterWorkflowNativeHost(DqixModelBrowser browser, string workspace)
     {
         _modelBrowser = browser ?? throw new ArgumentNullException(nameof(browser));
-        _monsterPage = new DqixMonsterPage
+        _semanticIndex = DqixSemanticIndex.Load(workspace, "");
+
+        _viewport = new ModelViewport
         {
-            Dock = System.Windows.Forms.DockStyle.Fill,
-            NameDisplayMode = DqixSemanticNameMode.InGame,
-            Language = "en"
+            ClipToBounds = true,
+            MinWidth = 0,
+            MinHeight = 0,
+            Focusable = true,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
         };
-        _monsterPage.OpenResourceHandler = OpenRelatedResource;
-        _monsterPage.LoadForWorkspace(workspace);
+        _heading = NewText("Loading verified monster data...", 16, FontWeight.SemiBold);
+        _selectionNote = NewText(_semanticIndex.StatusMessage, 11, FontWeight.Normal);
+        _selectionNote.Foreground = Brush("#A7B4C2");
+        _selectionNote.TextWrapping = TextWrapping.Wrap;
 
-        _modelBrowser.UseSelectedTextureOnly(false);
-        _modelBrowser.ShowAnimationsPanel = true;
-        _modelBrowser.ModelLoaded += OnModelLoaded;
-        _modelBrowser.IndexReadyChanged += OnIndexReady;
+        _clipPicker = new ComboBox { MinWidth = 120, MaxWidth = 205, PlaceholderText = "No clips" };
+        _frameSlider = new Slider { Minimum = 0, Maximum = 0, Width = 112, IsEnabled = false, VerticalAlignment = VerticalAlignment.Center };
+        _frameLabel = NewText("0 / 0", 10, FontWeight.Normal);
+        _frameLabel.Foreground = Brush("#A7B4C2");
+        _speedPicker = new ComboBox { Width = 52, IsEnabled = false, SelectedIndex = 1 };
+        foreach (var speed in new[] { "0.5x", "1x", "2x", "4x", "8x" }) _speedPicker.Items.Add(speed);
+        _loopToggle = Toggle("Loop");
+        _lightingToggle = Toggle("Lighting");
+        _wireframeToggle = Toggle("Wireframe");
+        _texturesToggle = Toggle("Textures");
+        _playButton = Button("Play");
+        _pauseButton = Button("Pause");
+        _animationList = new ListBox { MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
+
+        var toolbar = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
+        toolbar.Children.Add(Button("Fit", () => _modelBrowser.Fit()));
+        toolbar.Children.Add(Button("Reset", () => _modelBrowser.ResetCamera()));
+        toolbar.Children.Add(_clipPicker);
+        toolbar.Children.Add(_playButton);
+        toolbar.Children.Add(_pauseButton);
+        toolbar.Children.Add(_frameSlider);
+        toolbar.Children.Add(_frameLabel);
+        toolbar.Children.Add(_speedPicker);
+        toolbar.Children.Add(_loopToggle);
+        toolbar.Children.Add(_lightingToggle);
+        toolbar.Children.Add(_wireframeToggle);
+        toolbar.Children.Add(_texturesToggle);
+
+        var preview = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, MinHeight = 0 };
+        var stage = new Border
+        {
+            Background = Brush("#1B2029"),
+            BorderBrush = Brush("#30404F"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            ClipToBounds = true,
+            Child = _viewport,
+            MinHeight = 0
+        };
+        stage.PointerPressed += OnPointerPressed;
+        stage.PointerMoved += OnPointerMoved;
+        stage.PointerReleased += OnPointerReleased;
+        stage.PointerCaptureLost += OnPointerCaptureLost;
+        stage.PointerWheelChanged += OnPointerWheelChanged;
+        preview.Children.Add(stage);
+        Grid.SetRow(stage, 0);
+        preview.Children.Add(toolbar);
+        Grid.SetRow(toolbar, 1);
+
+        var animationPage = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 8, MinHeight = 0 };
+        animationPage.Children.Add(NewText("Animation clips loaded from the selected verified model.", 11, FontWeight.Normal));
+        Grid.SetRow(_animationList, 1);
+        animationPage.Children.Add(_animationList);
+
+        _pageGrid = new Grid { MinHeight = 0 };
+        _pageGrid.Children.Add(preview);
+        _pageGrid.Children.Add(animationPage);
+        preview.Name = "MonsterPreviewPage";
+        animationPage.Name = "MonsterAnimationsPage";
+
+        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 7, MinHeight = 0, ClipToBounds = true };
+        root.Children.Add(_heading);
+        Grid.SetRow(_heading, 0);
+        root.Children.Add(_selectionNote);
+        Grid.SetRow(_selectionNote, 1);
+        root.Children.Add(_pageGrid);
+        Grid.SetRow(_pageGrid, 2);
+        Content = root;
+
         _modelBrowser.FrameRendered += OnFrameRendered;
+        _modelBrowser.ModelLoaded += OnModelLoaded;
+        _modelBrowser.SelectionChanged += OnModelSelectionChanged;
+        _modelBrowser.IndexReadyChanged += OnIndexReady;
+        _modelBrowser.UseSelectedTextureOnly(false);
+        _modelBrowser.ShowAnimationsPanel = false;
+        _clipPicker.SelectionChanged += (_, _) => SelectPickedClip();
+        _playButton.Click += (_, _) => PlaySelectedClip();
+        _pauseButton.Click += (_, _) => _modelBrowser.PauseAnimation();
+        _loopToggle.IsChecked = _modelBrowser.Loop;
+        _loopToggle.IsCheckedChanged += (_, _) => _modelBrowser.Loop = _loopToggle.IsChecked == true;
+        _lightingToggle.IsChecked = _modelBrowser.Lighting;
+        _lightingToggle.IsCheckedChanged += (_, _) => _modelBrowser.Lighting = _lightingToggle.IsChecked == true;
+        _wireframeToggle.IsChecked = _modelBrowser.Wireframe;
+        _wireframeToggle.IsCheckedChanged += (_, _) => _modelBrowser.Wireframe = _wireframeToggle.IsChecked == true;
+        _texturesToggle.IsChecked = _modelBrowser.Textures;
+        _texturesToggle.IsCheckedChanged += (_, _) => _modelBrowser.Textures = _texturesToggle.IsChecked == true;
+        _frameSlider.ValueChanged += (_, _) =>
+        {
+            if (_updatingControls || !_frameSlider.IsEnabled) return;
+            _modelBrowser.ScrubAnimation((int)Math.Round(_frameSlider.Value));
+            UpdateFrameReadout();
+        };
+        _animationList.SelectionChanged += (_, _) =>
+        {
+            if (_animationList.SelectedItem is ClipChoice clip)
+            {
+                _clipPicker.SelectedItem = clip;
+                _modelBrowser.SelectClip(clip.Name);
+                UpdateFrameControls();
+            }
+        };
+        _pageGrid.Children[1].IsVisible = false;
 
-        _modelViewport = new ModelViewport { ClipToBounds = true, MinWidth = 160, MinHeight = 160 };
-        _monsterPageHost = new WinFormsNativeControlHost(_monsterPage);
-        _modelBrowserHost = new ModelBrowserNativeControlHost(_modelBrowser);
-
-        var browserArea = new Grid { ColumnDefinitions = new ColumnDefinitions("*,340") };
-        browserArea.Children.Add(_modelViewport);
-        Grid.SetColumn(_modelViewport, 0);
-        browserArea.Children.Add(_modelBrowserHost);
-        Grid.SetColumn(_modelBrowserHost, 1);
-
-        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("340,*") };
-        layout.Children.Add(_monsterPageHost);
-        Grid.SetColumn(_monsterPageHost, 0);
-        layout.Children.Add(browserArea);
-        Grid.SetColumn(browserArea, 1);
-        Content = layout;
-        ClipToBounds = true;
-
-        _selectionTimer = new System.Windows.Forms.Timer { Interval = 150 };
-        _selectionTimer.Tick += (_, _) => SyncSelectedMonster();
-        _selectionTimer.Start();
-        _modelBrowser.StartIndex();
+        if (_modelBrowser.IndexReady) OnIndexReady();
+        else _modelBrowser.StartIndex();
     }
 
-    public void ShowMonsterProfile(bool value)
+    public void SelectMonsterEntity(string? entityId)
     {
-        if (Content is not Grid layout) return;
-        layout.ColumnDefinitions[0].Width = value ? new GridLength(340) : new GridLength(0);
-        layout.ColumnDefinitions[0].MinWidth = value ? 300 : 0;
-        _monsterPageHost.IsVisible = value;
+        _pendingEntityId = entityId ?? "";
+        _selectedEntity = _semanticIndex.Get(_pendingEntityId);
+        _selectedContextId = "";
+        if (_selectedEntity is null || !StringComparer.OrdinalIgnoreCase.Equals(_selectedEntity.EntityType, "monster"))
+        {
+            _heading.Text = "Select a monster";
+            _selectionNote.Text = _semanticIndex.IsLoaded
+                ? "The selected catalog row has no matching monster entity in the verified semantic index."
+                : "Monster data unavailable: " + _semanticIndex.StatusMessage;
+            _clipPicker.Items.Clear();
+            _animationList.Items.Clear();
+            return;
+        }
+
+        var label = _semanticIndex.EntityLabel(_selectedEntity, "en", DqixSemanticNameMode.InGame);
+        _heading.Text = label;
+        var resource = BodyModelResource(_selectedEntity);
+        _selectionNote.Text = resource is null
+            ? "No verified body model resource is recorded for this monster."
+            : "Verified body model: " + DqixSemanticEntity.FileNameOf(resource.RelativePath) + " · resolving renderer context...";
+        _modelBrowser.ClearClip();
+        _clipPicker.Items.Clear();
+        _animationList.Items.Clear();
+        if (_modelBrowser.IndexReady) SelectVerifiedBodyModel();
+    }
+
+    public void ShowAnimationList(bool visible)
+    {
+        _showAnimationList = visible;
+        if (_pageGrid.Children.Count > 1)
+        {
+            _pageGrid.Children[0].IsVisible = !visible;
+            _pageGrid.Children[1].IsVisible = visible;
+        }
     }
 
     public void DisposeWorkflow()
     {
-        if (_workflowDisposed) return;
-        _workflowDisposed = true;
-        _selectionTimer.Stop();
-        _selectionTimer.Dispose();
-        _modelBrowser.ModelLoaded -= OnModelLoaded;
-        _modelBrowser.IndexReadyChanged -= OnIndexReady;
+        if (_disposed) return;
+        _disposed = true;
         _modelBrowser.FrameRendered -= OnFrameRendered;
-        _monsterPage.Dispose();
-        _modelBrowser.Dispose();
-    }
-
-    private void SyncSelectedMonster()
-    {
-        var entity = _monsterPage.SelectedEntity;
-        var entityId = entity?.EntityId ?? "";
-        if (StringComparer.Ordinal.Equals(entityId, _lastEntityId)) return;
-        _lastEntityId = entityId;
-        _pendingEntityId = entityId;
-        _pendingClipName = "";
-        _firstFrameMilliseconds = 0;
-        if (entity is not null && _modelBrowser.IndexReady) SelectVerifiedMonsterModel(entity);
+        _modelBrowser.ModelLoaded -= OnModelLoaded;
+        _modelBrowser.SelectionChanged -= OnModelSelectionChanged;
+        _modelBrowser.IndexReadyChanged -= OnIndexReady;
     }
 
     private void OnIndexReady()
     {
-        var entity = _monsterPage.SelectedEntity;
-        if (entity is not null && StringComparer.Ordinal.Equals(_pendingEntityId, entity.EntityId))
-            SelectVerifiedMonsterModel(entity);
+        if (Dispatcher.UIThread.CheckAccess()) SelectVerifiedBodyModel();
+        else Dispatcher.UIThread.Post(SelectVerifiedBodyModel);
     }
 
-    private void SelectVerifiedMonsterModel(DqixSemanticEntity entity)
+    private void SelectVerifiedBodyModel()
     {
-        if (!StringComparer.Ordinal.Equals(_pendingEntityId, entity.EntityId)) return;
-        var resource = entity.FindResourceByRole("model");
+        var entity = _semanticIndex.Get(_pendingEntityId);
+        if (entity is null || _modelBrowser.Index is null) return;
+        var resource = BodyModelResource(entity);
         if (resource is null)
         {
-            _monsterPage.SetSemanticStatus("Selected monster has no verified model resource.");
+            _selectionNote.Text = "No verified body model resource is recorded for this monster. Effects and unrelated models are not used as body fallbacks.";
             return;
         }
 
         var expected = Normalize(resource.RelativePath);
         var expectedHash = EvidenceSha256(resource.EvidenceRecord);
-        var matches = _modelBrowser.Index.Contexts
-            .Where(context => ContextPathMatches(context.Source, expected)
-                || ContextPathMatches(context.SourcePath, expected)
-                || ContextPathMatches(context.NativePath, expected)
-                || (expectedHash.Length == 64 && StringComparer.OrdinalIgnoreCase.Equals(context.NativeSHA256, expectedHash))
-                || context.AssetIds.Contains(resource.ResourceId)
-                || StringComparer.Ordinal.Equals(context.OriginalId, resource.ResourceId))
+        var matches = _modelBrowser.Index.Contexts.Where(context =>
+            ContextPathMatches(context.Source, expected)
+            || ContextPathMatches(context.SourcePath, expected)
+            || ContextPathMatches(context.NativePath, expected)
+            || (expectedHash.Length == 64 && StringComparer.OrdinalIgnoreCase.Equals(context.NativeSHA256, expectedHash))
+            || StringComparer.Ordinal.Equals(context.OriginalId, resource.ResourceId))
             .ToArray();
+
         if (matches.Length != 1)
         {
-            _monsterPage.SetSemanticStatus(matches.Length == 0
-                ? "Verified model resource was not found in the renderer index: " + resource.RelativePath
-                : "Verified model resource has multiple renderer contexts; selection was not guessed: " + resource.RelativePath);
+            _selectionNote.Text = matches.Length == 0
+                ? "Verified body model " + DqixSemanticEntity.FileNameOf(resource.RelativePath) + " was not found in the renderer index."
+                : "Verified body model has multiple renderer contexts; no model was guessed.";
             return;
         }
 
+        _selectedEntity = entity;
         if (StringComparer.Ordinal.Equals(_selectedContextId, matches[0].Id))
         {
-            ApplyPendingClip();
+            RefreshModelState();
             return;
         }
         _selectedContextId = matches[0].Id;
-        _firstFrameWatch = System.Diagnostics.Stopwatch.StartNew();
         _modelBrowser.SelectContext(matches[0].Id);
     }
 
-    private void OnModelLoaded()
+    private static DqixSemanticResource? BodyModelResource(DqixSemanticEntity entity)
     {
-        if (_firstFrameWatch is not null && _firstFrameMilliseconds == 0)
+        var resource = entity.FindResourceByRole("model");
+        return resource is not null && StringComparer.OrdinalIgnoreCase.Equals(resource.Confidence, "verified")
+            ? resource
+            : null;
+    }
+
+    private void OnModelLoaded() => Dispatch(RefreshModelState);
+    private void OnModelSelectionChanged() => Dispatch(RefreshModelState);
+
+    private void RefreshModelState()
+    {
+        if (_disposed) return;
+        var entity = _semanticIndex.Get(_pendingEntityId);
+        var resource = entity is null ? null : BodyModelResource(entity);
+        var mesh = _modelBrowser.CurrentResult?.Mesh;
+        var model = resource is null ? "unknown" : DqixSemanticEntity.FileNameOf(resource.RelativePath);
+        _selectionNote.Text = mesh is null
+            ? "Body model " + model + " · no renderable geometry: " + (_modelBrowser.CurrentContext?.LastDisposition ?? _modelBrowser.LastError ?? "renderer has no geometry result")
+            : "Body model " + model + " · " + mesh.Parts.Count.ToString("N0", CultureInfo.InvariantCulture) + " parts · " + RenderedTextureCount.ToString("N0", CultureInfo.InvariantCulture) + " textures";
+        _heading.Text = entity is null ? "Monster preview" : _semanticIndex.EntityLabel(entity, "en", DqixSemanticNameMode.InGame);
+        RefreshClips();
+    }
+
+    private void RefreshClips()
+    {
+        var oldName = (_clipPicker.SelectedItem as ClipChoice)?.Name;
+        var choices = _modelBrowser.Clips.Select(clip => new ClipChoice(clip.Name, DqixModelSkin.Frames(clip))).ToArray();
+        _updatingControls = true;
+        try
         {
-            _firstFrameWatch.Stop();
-            _firstFrameMilliseconds = _firstFrameWatch.ElapsedMilliseconds;
-            _firstFrameWatch = null;
+            _clipPicker.Items.Clear();
+            _animationList.Items.Clear();
+            foreach (var choice in choices)
+            {
+                _clipPicker.Items.Add(choice);
+                _animationList.Items.Add(choice);
+            }
+            var active = choices.FirstOrDefault(choice => StringComparer.Ordinal.Equals(choice.Name, oldName));
+            if (active is not null) _clipPicker.SelectedItem = active;
         }
-        ApplyPendingClip();
+        finally { _updatingControls = false; }
+        UpdateFrameControls();
+    }
+
+    private void SelectPickedClip()
+    {
+        if (_updatingControls || _clipPicker.SelectedItem is not ClipChoice clip) return;
+        _modelBrowser.SelectClip(clip.Name);
+        UpdateFrameControls();
+    }
+
+    private void PlaySelectedClip()
+    {
+        if (_clipPicker.SelectedItem is ClipChoice clip) _modelBrowser.PlayAnimation(clip.Name);
+    }
+
+    private void UpdateFrameControls()
+    {
+        var clip = _clipPicker.SelectedItem as ClipChoice;
+        var frames = clip?.Frames ?? 0;
+        _updatingControls = true;
+        try
+        {
+            _frameSlider.Maximum = Math.Max(0, frames - 1);
+            _frameSlider.IsEnabled = frames > 0;
+            _frameSlider.Value = Math.Clamp(_modelBrowser.AnimationFrame, 0, Math.Max(0, frames - 1));
+            _frameLabel.Text = frames == 0 ? "0 / 0" : $"{_modelBrowser.AnimationFrame + 1} / {frames}";
+            _loopToggle.IsChecked = _modelBrowser.Loop;
+        }
+        finally { _updatingControls = false; }
+    }
+
+    private void UpdateFrameReadout()
+    {
+        var frames = (_clipPicker.SelectedItem as ClipChoice)?.Frames ?? 0;
+        _frameLabel.Text = frames == 0 ? "0 / 0" : $"{_modelBrowser.AnimationFrame + 1} / {frames}";
     }
 
     private void OnFrameRendered(DqixModelFrame frame, string backend, string reason)
     {
         if (frame is null) return;
-        if (Dispatcher.UIThread.CheckAccess())
+        var pixels = frame.Pixels.ToArray();
+        Dispatch(() =>
         {
-            _modelViewport.PresentFrame(frame.Width, frame.Height, frame.Pixels, backend, reason);
-            return;
-        }
-
-        // The browser reuses its frame buffer. Copy before posting to Avalonia if dispatchers differ.
-        var copy = frame.Pixels.ToArray();
-        var width = frame.Width;
-        var height = frame.Height;
-        Dispatcher.UIThread.Post(() => _modelViewport.PresentFrame(width, height, copy, backend, reason));
+            if (_disposed) return;
+            _viewport.PresentFrame(frame.Width, frame.Height, pixels, backend, reason);
+            UpdateFrameReadout();
+        });
     }
 
-    private void ApplyPendingClip()
+    private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (String.IsNullOrWhiteSpace(_pendingClipName)) return;
-        var clips = _modelBrowser.Clips.Where(clip => StringComparer.OrdinalIgnoreCase.Equals(
-            Path.GetFileNameWithoutExtension(clip.Name), _pendingClipName)).ToArray();
-        if (clips.Length == 1) _modelBrowser.SelectClip(clips[0].Name);
-        else _monsterPage.SetSemanticStatus(clips.Length == 0
-            ? "The related verified animation is not available in this model's clip list: " + _pendingClipName
-            : "The related animation name is ambiguous in the clip list: " + _pendingClipName);
-        _pendingClipName = "";
+        var point = e.GetCurrentPoint(this);
+        _dragging = point.Properties.IsLeftButtonPressed || point.Properties.IsMiddleButtonPressed || point.Properties.IsRightButtonPressed;
+        _panDrag = point.Properties.IsMiddleButtonPressed || point.Properties.IsRightButtonPressed;
+        _lastPointer = point.Position;
+        if (_dragging) e.Pointer.Capture((IInputElement)sender!);
     }
 
-    private string OpenRelatedResource(string resourceId)
+    private void OnPointerMoved(object? sender, PointerEventArgs e)
     {
-        var entity = _monsterPage.SelectedEntity;
-        var resource = entity?.FindResourceById(resourceId);
-        if (entity is null || resource is null) return "Selected relationship is not present in the verified monster index.";
-        if (entity.FindResourceByRole("model") is null)
-            return "This monster has no verified model context to open the related resource.";
+        if (!_dragging) return;
+        var position = e.GetPosition(this);
+        var dx = position.X - _lastPointer.X;
+        var dy = position.Y - _lastPointer.Y;
+        _lastPointer = position;
+        if (_panDrag) _modelBrowser.Pan(dx, dy);
+        else _modelBrowser.Orbit(dx * 0.01, dy * 0.01);
+    }
 
-        _pendingEntityId = entity.EntityId;
-        _pendingClipName = StringComparer.OrdinalIgnoreCase.Equals(_monsterPage.SelectedRelated?.Kind, "animation")
-            ? Path.GetFileNameWithoutExtension(resource.RelativePath)
-            : "";
-        if (StringComparer.OrdinalIgnoreCase.Equals(_monsterPage.SelectedRelated?.Kind, "texture"))
+    private void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        _dragging = false;
+        _panDrag = false;
+        e.Pointer.Capture(null);
+    }
+
+    private void OnPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        _dragging = false;
+        _panDrag = false;
+    }
+
+    private void OnPointerWheelChanged(object? sender, PointerWheelEventArgs e)
+    {
+        if (e.Delta.Y != 0) _modelBrowser.Zoom(e.Delta.Y > 0 ? 0.88 : 1.14);
+    }
+
+    private static Button Button(string text, Action? action = null)
+    {
+        var button = new Button
         {
-            _modelBrowser.Textures = true;
-            _modelBrowser.SelectPart(0);
-        }
+            Content = text,
+            Padding = new Thickness(8, 4),
+            Margin = new Thickness(2),
+            MinWidth = 42,
+            FontSize = 10.5,
+            Background = Brush("#202B36"),
+            Foreground = Brush("#E2EAF0"),
+            BorderBrush = Brush("#364654"),
+            BorderThickness = new Thickness(1)
+        };
+        if (action is not null) button.Click += (_, _) => action();
+        return button;
+    }
 
-        SelectVerifiedMonsterModel(entity);
-        return "Opened verified related " + (_monsterPage.SelectedRelated?.Kind ?? "resource") + ": " + resource.RelativePath;
+    private static ToggleButton Toggle(string text) => new()
+    {
+        Content = text,
+        Padding = new Thickness(7, 4),
+        Margin = new Thickness(2),
+        FontSize = 10.5,
+        Background = Brush("#202B36"),
+        Foreground = Brush("#E2EAF0"),
+        BorderBrush = Brush("#364654"),
+        BorderThickness = new Thickness(1)
+    };
+
+    private static TextBlock NewText(string text, double size, FontWeight weight) => new()
+    {
+        Text = text,
+        FontSize = size,
+        FontWeight = weight,
+        Foreground = Brush("#E2EAF0"),
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private static IBrush Brush(string value) => new SolidColorBrush(Color.Parse(value));
+    private static void Dispatch(Action action)
+    {
+        if (Dispatcher.UIThread.CheckAccess()) action();
+        else Dispatcher.UIThread.Post(action);
     }
 
     private static string EvidenceSha256(string? record)
     {
-        if (String.IsNullOrWhiteSpace(record)) return "";
-        foreach (var segment in record.Split(';'))
-            if (segment.StartsWith("sha256=", StringComparison.OrdinalIgnoreCase))
-                return segment.Substring("sha256=".Length).Trim();
+        if (string.IsNullOrWhiteSpace(record)) return "";
+        foreach (var item in record.Split(';'))
+            if (item.StartsWith("sha256=", StringComparison.OrdinalIgnoreCase)) return item[7..].Trim();
         return "";
     }
 
-    private static bool ContextPathMatches(string? contextPath, string expected)
+    private static bool ContextPathMatches(string? candidate, string expected)
     {
-        if (String.IsNullOrWhiteSpace(contextPath) || String.IsNullOrWhiteSpace(expected)) return false;
-        var normalized = Normalize(contextPath);
+        if (string.IsNullOrWhiteSpace(candidate) || string.IsNullOrWhiteSpace(expected)) return false;
+        var normalized = Normalize(candidate);
         return StringComparer.OrdinalIgnoreCase.Equals(normalized, expected)
             || normalized.EndsWith("/" + expected, StringComparison.OrdinalIgnoreCase);
     }
 
     private static string Normalize(string? value) => (value ?? "").Replace('\\', '/').TrimStart('/');
-
-    private sealed class ModelBrowserNativeControlHost : WinFormsNativeControlHost
+    private sealed record ClipChoice(string Name, int Frames)
     {
-        private readonly DqixModelBrowser _browser;
-        private System.Windows.Forms.SplitContainer? _stageSplit;
-
-        public ModelBrowserNativeControlHost(DqixModelBrowser browser) : base(browser)
-        {
-            _browser = browser;
-        }
-
-        public bool UseNativeStage
-        {
-            get => _stageSplit is not null && !_stageSplit.Panel1Collapsed;
-            set
-            {
-                if (_stageSplit is not null) _stageSplit.Panel1Collapsed = !value;
-            }
-        }
-
-        protected override void OnNativeControlCreated()
-        {
-            _stageSplit = _browser.Controls.Find("ModelStageSplit", true).OfType<System.Windows.Forms.SplitContainer>().FirstOrDefault();
-            if (_stageSplit is not null) _stageSplit.Panel1Collapsed = true;
-        }
+        public override string ToString() => Frames > 0 ? $"{Path.GetFileNameWithoutExtension(Name)} · {Frames} frames" : Path.GetFileNameWithoutExtension(Name);
     }
-}
-
-internal class WinFormsNativeControlHost : NativeControlHost
-{
-    private readonly System.Windows.Forms.Control _control;
-    private IntPtr _nativeHandle;
-
-    public WinFormsNativeControlHost(System.Windows.Forms.Control control)
-    {
-        _control = control;
-        ClipToBounds = true;
-    }
-
-    protected virtual void OnNativeControlCreated() { }
-
-    protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
-    {
-        _control.CreateControl();
-        var handle = _control.Handle;
-        if (parent.Handle != IntPtr.Zero) SetParent(handle, parent.Handle);
-        _nativeHandle = handle;
-        OnNativeControlCreated();
-        return new PlatformHandle(handle, "HWND");
-    }
-
-    protected override Size ArrangeOverride(Size finalSize)
-    {
-        var arranged = base.ArrangeOverride(finalSize);
-        if (_nativeHandle == IntPtr.Zero) return arranged;
-        var topLevel = TopLevel.GetTopLevel(this);
-        var origin = topLevel is null ? null : this.TranslatePoint(new Point(0, 0), topLevel);
-        if (origin is null) return arranged;
-        var scale = topLevel?.RenderScaling ?? 1.0;
-        var x = (int)Math.Round(origin.Value.X * scale);
-        var y = (int)Math.Round(origin.Value.Y * scale);
-        var width = Math.Max(1, (int)Math.Round(arranged.Width * scale));
-        var height = Math.Max(1, (int)Math.Round(arranged.Height * scale));
-        _control.Size = new System.Drawing.Size(width, height);
-        SetWindowPos(_nativeHandle, IntPtr.Zero, x, y, width, height, SwpNoZOrder | SwpNoActivate);
-        return arranged;
-    }
-
-    protected override void DestroyNativeControlCore(IPlatformHandle control)
-    {
-        if (control.Handle != IntPtr.Zero) SetParent(control.Handle, IntPtr.Zero);
-    }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern IntPtr SetParent(IntPtr child, IntPtr parent);
-
-    private const uint SwpNoZOrder = 0x0004;
-    private const uint SwpNoActivate = 0x0010;
-
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 }
