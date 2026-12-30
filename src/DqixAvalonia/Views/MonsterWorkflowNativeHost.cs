@@ -194,7 +194,17 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _rendererStatus.TextTrimming = TextTrimming.CharacterEllipsis;
         _rendererStatus.MaxWidth = 340;
         _loopToggle.IsChecked = _modelBrowser.Loop;
-        _loopToggle.IsCheckedChanged += (_, _) => _modelBrowser.Loop = _loopToggle.IsChecked == true;
+        _loopToggle.IsCheckedChanged += (_, _) =>
+        {
+            var active = CurrentClipChoice;
+            var isStand = active is not null && StringComparer.Ordinal.Equals(active.Name, _standClip?.Name);
+            if (isStand && _loopToggle.IsChecked != true)
+            {
+                _loopToggle.IsChecked = true;
+                return;
+            }
+            _modelBrowser.Loop = _loopToggle.IsChecked == true;
+        };
         _lightingToggle.IsChecked = _modelBrowser.Lighting;
         _lightingToggle.IsCheckedChanged += (_, _) => _modelBrowser.Lighting = _lightingToggle.IsChecked == true;
         _wireframeToggle.IsChecked = _modelBrowser.Wireframe;
