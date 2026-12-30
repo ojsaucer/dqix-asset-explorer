@@ -171,7 +171,7 @@ public sealed class DqixModelCamera
 public static class DqixModelCameraBounds
 {
     public const double OutlierMads = 64.0;
-    const double MinRadius = 1e-6;
+    const double MinRadius = 0.0;
     static double Axis(Point3D p, int axis) { return axis == 0 ? p.X : axis == 1 ? p.Y : p.Z; }
     public static List<Point3D> WithoutOutliers(List<Point3D> points)
     {
@@ -219,6 +219,13 @@ public static class DqixModelCameraBounds
         radius = Math.Sqrt(dx * dx + dy * dy + dz * dz) * 0.5;
         if (!(radius >= MinRadius) || Double.IsNaN(radius) || Double.IsInfinity(radius)) radius = MinRadius;
     }
+    static void FitMeshVertices(DqixModelMesh mesh, out Point3D center, out double radius)
+    {
+        var points = new List<Point3D>();
+        if (mesh != null && mesh.Parts != null) foreach (DqixModelPart part in mesh.Parts)
+            if (part != null && part.Positions != null) foreach (Point3D p in part.Positions) points.Add(p);
+        FitPoints(points, out center, out radius);
+    }
     public static void Fit(IList<DqixModelPart> parts, out Point3D center, out double radius)
     {
         var points = new List<Point3D>();
@@ -244,7 +251,7 @@ public static class DqixModelCameraBounds
             }
             center = new Point3D(0, 0, 0); radius = MinRadius; return;
         }
-        FitPoints(points, out center, out radius);
+        FitMeshVertices(mesh, out center, out radius);
     }
 }
 
@@ -849,6 +856,24 @@ public static class DqixModelRasterizer
         return submitted;
     }
 
+    // Draw the same view-space diagnostics over a GPU frame. Triangle rendering remains on the GPU;
+    // this reuses the established software line rasterizer so overlay projection and colors match.
+    public static void DrawOverlays(DqixModelFrame frame, DqixModelCamera camera, DqixModelRasterOptions options)
+    {
+        if (frame == null || camera == null || options == null) return;
+        Point3D eye = camera.Position;
+        Vector3D forward = camera.Center - eye;
+        if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, 1); else forward.Normalize();
+        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
+        if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
+        Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
+        double tanHalf = Math.Tan(camera.FieldOfView * Math.PI / 180.0 / 2.0);
+        double aspect = frame.Width / (double)frame.Height;
+        double near = camera.Near;
+        DrawLinePairs(frame, options.OverlayLines, options.OverlayR, options.OverlayG, options.OverlayB, eye, right, up, forward, near, tanHalf, aspect);
+        DrawLinePairs(frame, options.BoundsLines, options.BoundsR, options.BoundsG, options.BoundsB, eye, right, up, forward, near, tanHalf, aspect);
+        DrawLinePairs(frame, options.MarkerLines, options.MarkerR, options.MarkerG, options.MarkerB, eye, right, up, forward, near, tanHalf, aspect);
+    }
     static void DrawLinePairs(DqixModelFrame frame, List<Point3D[]> lines, int r, int g, int b,
         Point3D eye, Vector3D right, Vector3D up, Vector3D forward, double near, double tanHalf, double aspect)
     {

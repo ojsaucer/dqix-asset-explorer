@@ -13,7 +13,7 @@ same-container evidence only, not certified game-time assignment. Nonunit
 skinning remains an explicit production rejection.
 #>
 [CmdletBinding()]
-param([string]$CheckpointPath,[string]$TestRoot)
+param([string]$CheckpointPath,[string]$TestRoot,[switch]$TraceModelCacheStaging)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run with powershell.exe -STA.'}
@@ -22,6 +22,23 @@ if(!$CheckpointPath){$CheckpointPath=Join-Path (Split-Path -Parent $PSScriptRoot
 if(!$TestRoot){$TestRoot=Join-Path (Split-Path -Parent $PSScriptRoot) 'TEXTURE_LIBRARY_V2.work\static-model-20261013\validation'}
 $run=Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run_'+[guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($run)|Out-Null
+$previousStagingTrace=[Environment]::GetEnvironmentVariable('DQIX_MODEL_CACHE_TRACE','Process')
+if($TraceModelCacheStaging){[Environment]::SetEnvironmentVariable('DQIX_MODEL_CACHE_TRACE',(Join-Path $run 'model-cache-staging-trace.log'),'Process')}
+if(-not ('DqixInjectedCacheSharingViolation' -as [type])){
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+public sealed class DqixInjectedCacheSharingViolation : IOException
+{
+    public DqixInjectedCacheSharingViolation() : base("Injected cache directory sharing violation") { HResult = unchecked((int)0x80070020); }
+}
+public static class DqixInjectedCacheTimestampHook
+{
+    public static int Calls;
+    public static void Fail(string path) { System.Threading.Interlocked.Increment(ref Calls); throw new DqixInjectedCacheSharingViolation(); }
+}
+'@
+}
 $checks=[Collections.Generic.List[object]]::new()
 $models=[Collections.Generic.List[object]]::new()
 $rejections=[Collections.Generic.List[object]]::new()
@@ -304,6 +321,7 @@ try{
     Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} 'production source index workers'
     Assert 'Production model index is available before individual preview certification' $browser.IndexReady
     $index=$browser.Index
+    Assert 'Model index excludes contexts without a native hash and file inside the workspace' (@($index.Contexts | Where-Object { [string]::IsNullOrWhiteSpace($_.NativeSHA256) -or [string]::IsNullOrWhiteSpace($_.NativePath) -or !(Test-Path -LiteralPath $_.NativePath -PathType Leaf) }).Count -eq 0)
     # The saved index must be reused by a second Open with the same options; a rebuild would
     # rewrite the .idx file and report "rebuilt" instead of "from the saved index".
     $modelCachePath=[DqixModelIndexCache]::PathFor($library.ModelOptions)
@@ -485,6 +503,12 @@ try{
     $browser.Fit();Assert 'Fit retains deterministic camera' ($browser.CameraPosition -eq $position)
     $hit=$resources.Load($firstContext,$false,$token,$null)
     Assert 'Second exact load is a verified cache hit' ($hit.CacheHit -and $hit.CacheKey -ceq $firstResult.CacheKey -and $hit.Mesh.Triangles -eq $firstResult.Mesh.Triangles)
+    $timestampHookField=[DqixModelResources].GetField('CacheTimestampForTest',[Reflection.BindingFlags]'Static,NonPublic')
+    [DqixInjectedCacheTimestampHook]::Calls=0
+    $timestampHook=[Delegate]::CreateDelegate([Action[string]],[DqixInjectedCacheTimestampHook].GetMethod('Fail'))
+    $timestampHookField.SetValue($null,$timestampHook)
+    try{$timestampFallback=$resources.Load($firstContext,$false,$token,$null)}finally{$timestampHookField.SetValue($null,$null)}
+    Assert 'A locked cache-entry timestamp retries then preserves a valid cache hit' ($timestampFallback.CacheHit -and [DqixInjectedCacheTimestampHook]::Calls -eq 3)
     $dae=(Get-ChildItem "$($hit.CacheDirectory)\converted" -Filter '*.dae').FullName
     $goodDae=[IO.File]::ReadAllText($dae)
     [IO.File]::AppendAllText($dae,' ')
@@ -829,12 +853,23 @@ finally{
     if($viewer){$viewer.Dispose()}
     if($library -and $library.Catalog){$library.Catalog.Dispose()}
     if(Test-Path "$run\startup-cache"){Remove-Item -LiteralPath "$run\startup-cache" -Recurse -Force}
-    if($scratchRoot -and $checkpoint.DataWorkspace -and (Test-Path -LiteralPath $scratchRoot)){Remove-Item -LiteralPath $scratchRoot -Recurse -Force}
+    if($scratchRoot -and $checkpoint.DataWorkspace -and (Test-Path -LiteralPath $scratchRoot)){
+        if($TraceModelCacheStaging){
+            [DqixModelCacheTrace]::Log('test-delete-model-cache-root.begin',(Join-Path $scratchRoot 'model-cache'),'caller=Test-DqixModelPreview.finally')
+            [DqixModelCacheTrace]::Log('test-delete-viewer-data-subtree.begin',$scratchRoot,'caller=Test-DqixModelPreview.finally')
+        }
+        Remove-Item -LiteralPath $scratchRoot -Recurse -Force
+        if($TraceModelCacheStaging){
+            [DqixModelCacheTrace]::Log('test-delete-model-cache-root.ok',(Join-Path $scratchRoot 'model-cache'),'caller=Test-DqixModelPreview.finally')
+            [DqixModelCacheTrace]::Log('test-delete-viewer-data-subtree.ok',$scratchRoot,'caller=Test-DqixModelPreview.finally')
+        }
+    }
     $checks|Export-Csv "$run\assertions.csv" -NoTypeInformation -Encoding UTF8
     $models|ConvertTo-Json -Depth 6|Set-Content "$run\models.json" -Encoding UTF8
     $rejections|ConvertTo-Json -Depth 6|Set-Content "$run\rejections.json" -Encoding UTF8
     [ordered]@{Passed=(!$failure);Failure=$failure;Assertions=$checks.Count;Models=$models.ToArray();ContextCount=$(if($index){$index.Contexts.Count}else{0});AdmittedOccurrenceRows=$(if($index){$index.AdmittedOccurrenceRows}else{0});MetadataGroupsResolved=$(if($index){$index.MetadataRowsResolved}else{0});InventoryRows=$(if($index){$index.InventoryRows}else{0});Limitations='First animation clip is selected by default when the model has one; rest pose is used only when no clip exists. Same-container skeletal clips are sampled at source rate with smooth SRT interpolation by default (stepped mode optional) and approximate timing, and are not certified game-time assignment. Nonunit skinning unavailable. No DS fidelity, equipped-player assembly, native export or replacement claim.';PerformanceGate='Not run; parent-owned gate remains pending.';Artifacts=$run}|ConvertTo-Json -Depth 8|Set-Content "$run\report.json" -Encoding UTF8
 }
+[Environment]::SetEnvironmentVariable('DQIX_MODEL_CACHE_TRACE',$previousStagingTrace,'Process')
 Write-Host "Model validation artifacts: $run"
 if($failure){throw "Production model validation failed: $failure"}
 Write-Host "$($checks.Count) production model assertions passed."

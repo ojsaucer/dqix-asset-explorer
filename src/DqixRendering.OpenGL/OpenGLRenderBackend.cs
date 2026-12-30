@@ -186,6 +186,7 @@ void main() {
         sealed class RenderAttemptResult
         {
             public int DrawCalls, Triangles, Vertices, PartsDrawn, PartsCulled, PartsHidden;
+            public double ReadbackMilliseconds, ReadbackCopyMilliseconds;
             public bool HasVisibleGeometry;
             public bool IgnoredAlpha;
             public bool DisabledNativeOpacity;
@@ -235,6 +236,8 @@ void main() {
         float[] activeBoneFloats = new float[0];
         bool poseBonesCurrent;
         int maxTextureSize = 1024;
+        public double LastContextCreateMilliseconds { get; private set; }
+        public double LastShaderCompileLinkMilliseconds { get; private set; }
 
         // Reusable per-frame scratch (the backend is thread-affine). No frame allocates pixel or
         // scratch buffers after the first frame of a given size.
@@ -302,6 +305,13 @@ void main() {
         // Joints actually uploaded for the current scene (0 when the scene has no skeleton).
         public int BoneCount { get { return boneJointCount; } }
 
+        // Hosts that dispatch rendering across worker threads release the current WGL binding
+        // after each frame so the same hidden context can be made current by the next worker.
+        public void ReleaseCurrent()
+        {
+            if (context != null) context.ReleaseCurrent();
+        }
+
         // Context seam: Windows uses the hidden-window WGL context. The Linux design target is an
         // EGL implementation of IGlContext (see docs/workbench/rendering-egl-design-2026-12-29.md);
         // it is not built or executed yet.
@@ -319,7 +329,10 @@ void main() {
         {
             if (initialized) return;
             context = CreateContext();
+            Stopwatch contextWatch = Stopwatch.StartNew();
             context.Create();
+            contextWatch.Stop();
+            LastContextCreateMilliseconds = contextWatch.Elapsed.TotalMilliseconds;
             try
             {
                 glActiveTexture = Load<Gl.ActiveTexture>(context, "glActiveTexture");
@@ -358,7 +371,10 @@ void main() {
                 glRenderbufferStorage = Load<Gl.RenderbufferStorage>(context, "glRenderbufferStorage");
                 glDeleteRenderbuffers = Load<Gl.DeleteRenderbuffers>(context, "glDeleteRenderbuffers");
 
+                Stopwatch shaderWatch = Stopwatch.StartNew();
                 BuildProgram();
+                shaderWatch.Stop();
+                LastShaderCompileLinkMilliseconds = shaderWatch.Elapsed.TotalMilliseconds;
                 Gl.glGetIntegerv(Gl.GL_MAX_TEXTURE_SIZE, out maxTextureSize);
                 if (maxTextureSize <= 0) maxTextureSize = 1024;
                 initialized = true;
@@ -459,6 +475,7 @@ void main() {
             stats.Materials = scene.Materials.Count;
 
             // GPU texture cache: one upload per texture, reused by every part and every frame.
+            Stopwatch textureWatch = Stopwatch.StartNew();
             foreach (RenderTexture texture in scene.Textures)
             {
                 int id;
@@ -484,10 +501,13 @@ void main() {
                 uploadedTextures.Add(texture);
                 uploadedTextureBytes += (long)texture.Width * texture.Height * 4;
             }
+            textureWatch.Stop();
+            stats.TextureUploadMilliseconds = textureWatch.Elapsed.TotalMilliseconds;
             stats.TextureBytes = uploadedTextureBytes;
 
             foreach (RenderMaterial material in scene.Materials) materials.Add(ToGpuMaterial(material));
 
+            Stopwatch geometryWatch = Stopwatch.StartNew();
             UploadSkeleton(scene.Skeleton, stats);
 
             // Persistent vertex and index buffers: uploaded once, reused for every camera frame.
@@ -574,6 +594,8 @@ void main() {
                 stats.Vertices += vertexCount;
                 stats.Triangles += part.Indices.Length / 3;
             }
+            geometryWatch.Stop();
+            stats.GeometryUploadMilliseconds = geometryWatch.Elapsed.TotalMilliseconds;
             uploadedVertices = stats.Vertices;
             uploadedTriangles = stats.Triangles;
             stats.Parts = parts.Count;
@@ -918,10 +940,16 @@ void main() {
             context.MakeCurrent();
             long startTicks = Stopwatch.GetTimestamp();
             int width = Math.Max(1, options.Width), height = Math.Max(1, options.Height);
+            Stopwatch setupWatch = Stopwatch.StartNew();
             EnsureTarget(width, height);
             UploadPose(pose);
+            setupWatch.Stop();
 
             RenderFrameResult result = reusableResult;
+            result.FrameSetupMilliseconds = setupWatch.Elapsed.TotalMilliseconds;
+            result.DrawMilliseconds = 0.0;
+            result.ReadbackMilliseconds = 0.0;
+            result.ReadbackCopyMilliseconds = 0.0;
             result.Width = width; result.Height = height;
             result.DrawCalls = 0; result.Triangles = 0; result.Vertices = 0;
             result.PartsDrawn = 0; result.PartsCulled = 0; result.PartsHidden = 0;
@@ -950,7 +978,8 @@ void main() {
             result.UsedNativeOpacityDisabledFallback = attempt.DisabledNativeOpacity;
             result.UsedTwoSidedFallback = attempt.ForcedTwoSided;
             result.UsedTurnedYawFallback = turned;
-            result.PixelsRgba = topDown;
+            if (options.ReadbackTargetBgra == null) { result.PixelsRgba = topDown; result.PixelsBgra = null; }
+            else { result.PixelsRgba = Array.Empty<byte>(); result.PixelsBgra = options.ReadbackTargetBgra; }
             result.CpuMilliseconds = (Stopwatch.GetTimestamp() - startTicks) * 1000.0 / Stopwatch.Frequency;
             return result;
         }
@@ -1000,6 +1029,7 @@ void main() {
             int width, int height, bool forceTwoSided, bool disableNativeOpacity, bool ignoreAlpha,
             out bool usedNativeOpacity, RenderFrameResult finalResult)
         {
+            long drawStartTicks = Stopwatch.GetTimestamp();
             usedNativeOpacity = false;
             finalResult.RenderAttempts++;
             var result = new RenderAttemptResult();
@@ -1062,42 +1092,85 @@ void main() {
                 Gl.glDisable(Gl.GL_BLEND);
             }
             Gl.glDisable(Gl.GL_CULL_FACE);
-            Gl.glFinish();
+            finalResult.DrawMilliseconds += (Stopwatch.GetTimestamp() - drawStartTicks) * 1000.0 / Stopwatch.Frequency;
+            // glReadPixels below is synchronous for this context and framebuffer. A separate
+            // glFinish forces an extra full-pipeline drain and does not change the readback.
             Readback(width, height, options, result);
+            finalResult.ReadbackMilliseconds += result.ReadbackMilliseconds;
+            finalResult.ReadbackCopyMilliseconds += result.ReadbackCopyMilliseconds;
             return result;
         }
 
         void Readback(int width, int height, RenderFrameOptions options, RenderAttemptResult result)
         {
             int bytes = width * height * 4;
-            if (topDown.Length != bytes)
+            byte[] targetBgra = options.ReadbackTargetBgra;
+            if (targetBgra != null && targetBgra.Length != bytes)
+                throw new ArgumentException("Readback target size does not match the frame.", "options");
+            if (targetBgra == null && topDown.Length != bytes)
             {
                 topDown = new byte[bytes];
                 bottomUp = new byte[bytes];
             }
-            if (readCapacity < bytes)
+            if (targetBgra == null && readCapacity < bytes)
             {
                 if (readBuffer != IntPtr.Zero) Marshal.FreeHGlobal(readBuffer);
                 readBuffer = Marshal.AllocHGlobal(bytes);
                 readCapacity = bytes;
             }
             Gl.glPixelStorei(Gl.GL_PACK_ALIGNMENT, 1);
-            Gl.glReadPixels(0, 0, width, height, Gl.GL_RGBA, Gl.GL_UNSIGNED_BYTE, readBuffer);
-            Marshal.Copy(readBuffer, bottomUp, 0, bytes);
+            Stopwatch readbackWatch = Stopwatch.StartNew();
+            if (targetBgra == null)
+            {
+                Gl.glReadPixels(0, 0, width, height, Gl.GL_RGBA, Gl.GL_UNSIGNED_BYTE, readBuffer);
+            }
+            else
+            {
+                GCHandle pinned = GCHandle.Alloc(targetBgra, GCHandleType.Pinned);
+                try { Gl.glReadPixels(0, 0, width, height, Gl.GL_BGRA, Gl.GL_UNSIGNED_BYTE, pinned.AddrOfPinnedObject()); }
+                finally { pinned.Free(); }
+            }
+            readbackWatch.Stop();
+            result.ReadbackMilliseconds += readbackWatch.Elapsed.TotalMilliseconds;
+            Stopwatch copyWatch = Stopwatch.StartNew();
             glBindFramebuffer(Gl.GL_FRAMEBUFFER, 0);
             int stride = width * 4;
-            for (int y = 0; y < height; y++) Buffer.BlockCopy(bottomUp, (height - 1 - y) * stride, topDown, y * stride, stride);
-            // The contract and software frame output are opaque; blended draws must not lower alpha.
-            for (int i = 3; i < bytes; i += 4) topDown[i] = 255;
+            byte[] pixels;
+            if (targetBgra == null)
+            {
+                Marshal.Copy(readBuffer, bottomUp, 0, bytes);
+                for (int y = 0; y < height; y++) Buffer.BlockCopy(bottomUp, (height - 1 - y) * stride, topDown, y * stride, stride);
+                pixels = topDown;
+            }
+            else
+            {
+                for (int y = 0; y < height / 2; y++)
+                {
+                    int top = y * stride, bottom = (height - 1 - y) * stride;
+                    for (int x = 0; x < stride; x++)
+                    {
+                        byte value = targetBgra[top + x];
+                        targetBgra[top + x] = targetBgra[bottom + x];
+                        targetBgra[bottom + x] = value;
+                    }
+                }
+                pixels = targetBgra;
+            }
+            // The frame output is opaque; blended draws must not lower alpha.
+            for (int i = 3; i < bytes; i += 4) pixels[i] = 255;
             byte bgR = options.BackgroundR, bgG = options.BackgroundG, bgB = options.BackgroundB;
             bool visible = false;
             for (int i = 0; i < bytes; i += 4)
             {
-                if (topDown[i] != bgR || topDown[i + 1] != bgG || topDown[i + 2] != bgB) { visible = true; break; }
+                bool different = targetBgra == null
+                    ? pixels[i] != bgR || pixels[i + 1] != bgG || pixels[i + 2] != bgB
+                    : pixels[i] != bgB || pixels[i + 1] != bgG || pixels[i + 2] != bgR;
+                if (different) { visible = true; break; }
             }
             result.HasVisibleGeometry = visible;
+            copyWatch.Stop();
+            result.ReadbackCopyMilliseconds += copyWatch.Elapsed.TotalMilliseconds;
         }
-
         // Software-equivalent blank-model checks and turned camera (radians, same orbit as
         // RenderCamera.FromOrbit / DqixModelCamera).
         static bool CameraOrbit(RenderCamera camera, out double yaw, out double pitch, out double distance)

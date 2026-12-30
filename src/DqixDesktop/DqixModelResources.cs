@@ -299,6 +299,142 @@ public static class DqixMonsterAnimations
     }
 }
 
+// Opt-in diagnostics for one model-cache staging incident. Disabled unless the process supplies a
+// trace path; logging, ACL inspection and filesystem watchers stay off in ordinary runs.
+public static class DqixModelCacheTrace
+{
+    static readonly object Gate = new object();
+    static readonly List<FileSystemWatcher> Watchers = new List<FileSystemWatcher>();
+    static readonly HashSet<string> WatchedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    static string TracePath { get { return Environment.GetEnvironmentVariable("DQIX_MODEL_CACHE_TRACE"); } }
+    public static bool Enabled { get { return !String.IsNullOrEmpty(TracePath); } }
+    static string Stamp() { return DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) + " pid=" + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture); }
+    public static void Log(string step, string path, string detail)
+    {
+        string output = TracePath;
+        if (String.IsNullOrEmpty(output)) return;
+        try { lock (Gate) File.AppendAllText(output, Stamp() + " step=" + step + " path=" + (path ?? "") + " " + (detail ?? "") + Environment.NewLine, Encoding.UTF8); }
+        catch (Exception) { }
+    }
+    public static void Exception(string step, string path, string cache, string workspace, Exception error)
+    {
+        if (!Enabled) return;
+        Log(step, path, "EXCEPTION_TYPE=" + (error == null ? "(null)" : error.GetType().FullName) +
+            " HRESULT=" + (error == null ? "(null)" : "0x" + error.HResult.ToString("X8", CultureInfo.InvariantCulture)) +
+            " MESSAGE=" + (error == null ? "(null)" : error.Message) + " STACK=" + (error == null ? "(null)" : error.ToString().Replace("\r", "\\r").Replace("\n", "\\n")));
+        Snapshot("failure-state.staging", path, cache, workspace);
+        string target = ExceptionPath(error == null ? null : error.Message);
+        if (!String.IsNullOrEmpty(target) && !String.Equals(target, path, StringComparison.OrdinalIgnoreCase))
+            Snapshot("failure-state.exception-target", target, cache, workspace);
+    }
+    static string ExceptionPath(string message)
+    {
+        if (String.IsNullOrEmpty(message)) return null;
+        int start = message.IndexOf("file '", StringComparison.OrdinalIgnoreCase);
+        if (start < 0) return null;
+        start += 6; int end = message.IndexOf('\'', start);
+        return end > start ? message.Substring(start, end - start) : null;
+    }
+    public static void Around(string step, string path, string cache, string workspace, Action action)
+    {
+        Log(step + ".begin", path, "");
+        try { action(); Log(step + ".ok", path, ""); }
+        catch (Exception error) { Exception(step + ".failed", path, cache, workspace, error); throw; }
+    }
+    public static void MovePendingToCache(string source, string destination, string cache, string workspace, long pendingCreatedTicks)
+    {
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            double ageMs = (Stopwatch.GetTimestamp() - pendingCreatedTicks) * 1000.0 / Stopwatch.Frequency;
+            Log("promote-pending.move.begin", source, "call=Directory.Move(source,destination) destination=" + destination + " attempt=" + attempt.ToString(CultureInfo.InvariantCulture) + " pendingAgeMs=" + ageMs.ToString("0.###", CultureInfo.InvariantCulture));
+            try
+            {
+                Directory.Move(source, destination);
+                ageMs = (Stopwatch.GetTimestamp() - pendingCreatedTicks) * 1000.0 / Stopwatch.Frequency;
+                Log("promote-pending.move.ok", destination, "call=Directory.Move(source,destination) source=" + source + " attempt=" + attempt.ToString(CultureInfo.InvariantCulture) + " pendingAgeMs=" + ageMs.ToString("0.###", CultureInfo.InvariantCulture));
+                return;
+            }
+            catch (Exception error)
+            {
+                ageMs = (Stopwatch.GetTimestamp() - pendingCreatedTicks) * 1000.0 / Stopwatch.Frequency;
+                Exception("promote-pending.move.failed", source, cache, workspace, error);
+                Log("promote-pending.move.failure-timing", source, "call=Directory.Move(source,destination) destination=" + destination + " attempt=" + attempt.ToString(CultureInfo.InvariantCulture) + " pendingAgeMs=" + ageMs.ToString("0.###", CultureInfo.InvariantCulture));
+                bool transientDenied = (error is IOException || error is UnauthorizedAccessException)
+                    && (error.HResult == unchecked((int)0x80070005) || error.HResult == unchecked((int)0x80070020) || error.HResult == unchecked((int)0x80070021));
+                if (!transientDenied || attempt == 2) throw;
+                Log("promote-pending.move.retry", source, "call=Directory.Move(source,destination) delayMs=40 hresult=0x" + error.HResult.ToString("X8", CultureInfo.InvariantCulture));
+                Thread.Sleep(40);
+            }
+        }
+    }
+    static bool Exists(string path) { try { return !String.IsNullOrEmpty(path) && (File.Exists(path) || Directory.Exists(path)); } catch { return false; } }
+    static string Attributes(string path)
+    {
+        try { return Directory.Exists(path) ? "directory " + File.GetAttributes(path).ToString() : File.Exists(path) ? "file " + File.GetAttributes(path).ToString() : "missing"; }
+        catch (Exception error) { return "error " + error.GetType().FullName + " 0x" + error.HResult.ToString("X8", CultureInfo.InvariantCulture) + " " + error.Message; }
+    }
+    static string Icacls(string path)
+    {
+        if (String.IsNullOrEmpty(path)) return "(empty path)";
+        try
+        {
+            var start = new ProcessStartInfo("icacls.exe", "\"" + path.Replace("\"", "") + "\"");
+            start.UseShellExecute = false; start.CreateNoWindow = true; start.RedirectStandardOutput = true; start.RedirectStandardError = true;
+            using (Process process = Process.Start(start))
+            {
+                string stdout = process.StandardOutput.ReadToEnd(), stderr = process.StandardError.ReadToEnd();
+                if (!process.WaitForExit(5000)) { try { process.Kill(); } catch { } return "(icacls timed out)"; }
+                return "exit=" + process.ExitCode.ToString(CultureInfo.InvariantCulture) + " stdout=" + stdout.Replace("\r", "\\r").Replace("\n", "\\n") + " stderr=" + stderr.Replace("\r", "\\r").Replace("\n", "\\n");
+            }
+        }
+        catch (Exception error) { return "error " + error.GetType().FullName + " 0x" + error.HResult.ToString("X8", CultureInfo.InvariantCulture) + " " + error.Message; }
+    }
+    public static void Snapshot(string step, string path, string cache, string workspace)
+    {
+        if (!Enabled) return;
+        string parent = String.IsNullOrEmpty(path) ? null : Path.GetDirectoryName(path);
+        string cacheParent = String.IsNullOrEmpty(cache) ? null : Path.GetDirectoryName(cache);
+        string cacheGrandparent = String.IsNullOrEmpty(cacheParent) ? null : Path.GetDirectoryName(cacheParent);
+        string[] values = new string[] { path, parent, cache, cacheParent, cacheGrandparent, workspace, String.IsNullOrEmpty(workspace) ? null : Path.Combine(workspace, "VIEWER_USER_DATA") };
+        foreach (string value in values.Distinct(StringComparer.OrdinalIgnoreCase))
+            Log(step, value, "exists=" + Exists(value) + " attributes=" + Attributes(value));
+        Log(step + ".icacls.cache", cache, Icacls(cache));
+        Log(step + ".icacls.parent1", cacheParent, Icacls(cacheParent));
+        Log(step + ".icacls.parent2", cacheGrandparent, Icacls(cacheGrandparent));
+        Log(step + ".exact-kind", path, "file=" + File.Exists(path) + " directory=" + Directory.Exists(path));
+    }
+    public static void Watch(string path, string label, bool recursive)
+    {
+        if (!Enabled || String.IsNullOrEmpty(path) || !Directory.Exists(path)) return;
+        try
+        {
+            string full = Path.GetFullPath(path);
+            lock (Gate) if (!WatchedPaths.Add(full)) return;
+            var watcher = new FileSystemWatcher(path); watcher.IncludeSubdirectories = recursive;
+            watcher.NotifyFilter = NotifyFilters.DirectoryName | NotifyFilters.FileName | NotifyFilters.Attributes;
+            watcher.InternalBufferSize = 32768;
+            FileSystemEventHandler changed = delegate(object sender, FileSystemEventArgs args)
+            {
+                string target = args.FullPath ?? "";
+                if (target.IndexOf("VIEWER_USER_DATA", StringComparison.OrdinalIgnoreCase) >= 0 || target.IndexOf("model-cache", StringComparison.OrdinalIgnoreCase) >= 0 || target.IndexOf("pending-", StringComparison.OrdinalIgnoreCase) >= 0)
+                    Log("watch." + label + "." + args.ChangeType, target, "");
+            };
+            RenamedEventHandler renamed = delegate(object sender, RenamedEventArgs args)
+            {
+                string target = args.FullPath ?? "";
+                if (target.IndexOf("VIEWER_USER_DATA", StringComparison.OrdinalIgnoreCase) >= 0 || target.IndexOf("model-cache", StringComparison.OrdinalIgnoreCase) >= 0 || target.IndexOf("pending-", StringComparison.OrdinalIgnoreCase) >= 0)
+                    Log("watch." + label + ".Renamed", target, "old=" + (args.OldFullPath ?? ""));
+            };
+            watcher.Created += changed; watcher.Changed += changed; watcher.Deleted += changed; watcher.Renamed += renamed;
+            watcher.Error += delegate(object sender, ErrorEventArgs args) { Exception("watch.error." + label, path, null, null, args.GetException()); };
+            watcher.EnableRaisingEvents = true;
+            lock (Gate) Watchers.Add(watcher);
+            Log("watch.start." + label, path, "recursive=" + recursive);
+        }
+        catch (Exception error) { Exception("watch.start.failed." + label, path, null, null, error); }
+    }
+}
+
 public sealed class DqixModelResult
 {
     public DqixModelMesh Mesh;
@@ -403,6 +539,8 @@ public sealed class DqixModelExportTexture : IDisposable
 
 public sealed class DqixModelResources
 {
+    // Focused regression seam for the optional cache-directory timestamp. Null in every normal run.
+    internal static Action<string> CacheTimestampForTest;
     public const string Version = "dqix-model-cache-12-partial-single-frame-clips";
     public const string ConverterSHA256 = "b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8";
     public const string Limitations = "STATIC/REST DEFAULT with same-container skeletal clips and same-container material (BTA0) UV SRT / pattern (BTP0) frame animation: bind-neutral rest pose, geometric normals, diffuse lighting, two-sided surfaces. " +
@@ -566,6 +704,23 @@ public sealed class DqixModelResources
     }
     static string HashBytes(byte[] bytes) { using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant(); }
     static string Key(string text) { return HashBytes(Encoding.UTF8.GetBytes(text)); }
+    static string OccurrenceIdentity(DqixModelContext context)
+    {
+        if (context == null || context.Records == null || context.Records.Count == 0) return "no-occurrences";
+        var text = new StringBuilder();
+        foreach (var row in context.Records)
+        {
+            DqixRow values = row.Resolve();
+            foreach (var pair in values.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                string value = pair.Value == null ? "" : Convert.ToString(pair.Value, CultureInfo.InvariantCulture);
+                text.Append(pair.Key.Length).Append(':').Append(pair.Key)
+                    .Append(value.Length).Append(':').Append(value);
+            }
+            text.Append("\n--row--\n");
+        }
+        return Key(text.ToString());
+    }
     // The helper source a start recorded: the code directory first, so a source tree and a folder
     // build read exactly the file they read before, then the workspace Runtime folder that a
     // single-file package writes its sources into. LocalPath still refuses a link or an escape.
@@ -702,7 +857,7 @@ public sealed class DqixModelResources
                 Check(HashText(meta.DecodedSHA256) && HashText(first.Field("SourceSHA256")), "Missing model identity hash.");
                 var context = new DqixModelContext {
                     Source = first.Field("Source"), OriginalId = first.Field("OriginalId"),
-                    SourcePath = LocalPath(workspace, first.Field("SourcePath")), SourceSHA256 = first.Field("SourceSHA256"),
+                    SourcePath = InventoryPath(workspace, first.Field("SourcePath")), SourceSHA256 = first.Field("SourceSHA256"),
                     NativePath = LocalPath(workspace, meta.DecodedRelativePath), NativeSHA256 = meta.DecodedSHA256,
                     WrapperChain = meta.WrapperChain ?? ""
                 };
@@ -1069,6 +1224,28 @@ public sealed class DqixModelResources
 
         return OccurrenceGroups(occurrences, token, null);
 
+    }
+
+    public static Dictionary<string, List<DqixCatalogRow>> AdmittedGroups(IEnumerable<DqixCatalogRow> occurrences, CancellationToken token, string workspace)
+    {
+        var sourceGroups = OccurrenceGroups(occurrences, token, null);
+        var result = new Dictionary<string, List<DqixCatalogRow>>(StringComparer.Ordinal);
+        foreach (var sourceGroup in sourceGroups.Values)
+        {
+            token.ThrowIfCancellationRequested();
+            DqixCatalogRow first = sourceGroup[0];
+            string sourcePath = first.Field("SourcePath");
+            if (!String.IsNullOrEmpty(sourcePath) && Path.IsPathRooted(sourcePath))
+            {
+                try { sourcePath = InventoryPath(workspace, sourcePath); }
+                catch (Exception) { sourcePath = Path.GetFullPath(sourcePath); }
+            }
+            string key = first.Field("OriginalId") + "\0" + first.Field("Source") + "\0" + first.Field("SourceSHA256") + "\0" + sourcePath;
+            List<DqixCatalogRow> existing;
+            if (result.TryGetValue(key, out existing)) existing.AddRange(sourceGroup);
+            else result.Add(key, new List<DqixCatalogRow>(sourceGroup));
+        }
+        return result;
     }
 
     // Add-DqixReplacementMetadata records the decoded resource behind every candidate. The Models
@@ -2386,7 +2563,7 @@ public sealed class DqixModelResources
                         if (DqixViewerLibrary.Field(row.Key, "OriginalId") != context.OriginalId ||
                             DqixViewerLibrary.Field(row.Key, "Source") != context.Source ||
                             !Same(DqixViewerLibrary.Field(row.Key, "SourceSHA256"), context.SourceSHA256) ||
-                            !Same(LocalPath(workspace, DqixViewerLibrary.Field(row.Key, "SourcePath")), context.SourcePath) ||
+                            !Same(InventoryPath(workspace, DqixViewerLibrary.Field(row.Key, "SourcePath")), context.SourcePath) ||
                             !Same(m.SourceSHA256, context.SourceSHA256) || !Same(m.DecodedSHA256, context.NativeSHA256)) return false;
                         // The palette must be pinned to a file in the model's own verified identity chain: either the
                         // original source (a byte-identical self-contained resource) or the decoded native member (a TEX0
@@ -2854,6 +3031,34 @@ public sealed class DqixModelResources
         if (full == null) return;
         lock (cachePinGate) recentCacheDirectories[full] = DateTime.UtcNow;
     }
+    void SetCacheDirectoryTimestampBestEffort(string directory)
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                Action<string> injected = CacheTimestampForTest;
+                if (injected == null) Directory.SetLastWriteTimeUtc(directory, DateTime.UtcNow);
+                else injected(directory);
+                DqixModelCacheTrace.Log("cache-entry-timestamp.ok", directory, "attempt=" + (attempt + 1).ToString(CultureInfo.InvariantCulture));
+                return;
+            }
+            catch (Exception error)
+            {
+                bool sharingViolation = error.HResult == unchecked((int)0x80070020);
+                if (sharingViolation && attempt < 2)
+                {
+                    DqixModelCacheTrace.Log("cache-entry-timestamp.retry", directory, "attempt=" + (attempt + 1).ToString(CultureInfo.InvariantCulture) + " hresult=0x80070020 message=" + error.Message);
+                    Thread.Sleep(25 * (attempt + 1));
+                    continue;
+                }
+                string message = "Best-effort model cache timestamp update failed for " + directory + " after " + (attempt + 1).ToString(CultureInfo.InvariantCulture) + " attempt(s): " + error;
+                Trace.TraceWarning(message);
+                DqixModelCacheTrace.Exception("cache-entry-timestamp.ignored", directory, cache, workspace, error);
+                return;
+            }
+        }
+    }
     bool CacheDirectoryProtected(string directory, DateTime now)
     {
         string full = NormalizeCacheDirectory(directory);
@@ -2922,10 +3127,12 @@ public sealed class DqixModelResources
                     try
                     {
                         DqixViewerStartup.NoLinks(entry.FullName);
+                        DqixModelCacheTrace.Log("delete-cache-entry.begin", entry.FullName, "caller=Prune cache=" + cache);
                         Directory.Delete(entry.FullName, true);
+                        DqixModelCacheTrace.Log("delete-cache-entry.ok", entry.FullName, "caller=Prune cache=" + cache);
                         RemoveCacheAccountingLocked(entry.FullName);
                     }
-                    catch (Exception) { }
+                    catch (Exception error) { DqixModelCacheTrace.Exception("delete-cache-entry.failed", entry.FullName, cache, workspace, error); }
                 }
                 cacheAccountingLastScanUtc = DateTime.UtcNow;
             }
@@ -3041,25 +3248,35 @@ public sealed class DqixModelResources
         // Combined staging list: same-container first, then cross-container. The converter receives all of them.
         var allAnimations = new List<DqixAnimationMember>(); allAnimations.AddRange(animations); allAnimations.AddRange(crossContainer);
         VerifyCode(token);
+        DqixModelCacheTrace.Watch(workspace, "workspace", false);
+        DqixModelCacheTrace.Watch(Path.Combine(workspace, "VIEWER_USER_DATA"), "viewer-data", true);
         if (!privateCacheChecked || !Directory.Exists(cache))
         {
-            DqixViewerStartup.PrivateDirectory(cache);
+            DqixModelCacheTrace.Around("prepare-model-cache-root", cache, cache, workspace, delegate
+            {
+                if (!DqixViewerStartup.PrivateWorkspaceFolder(cache))
+                    throw new DqixViewerStartup.PrivateRuleUnavailableException(cache, null);
+            });
             privateCacheChecked = true;
         }
         if (progress != null) progress("Verifying exact native source/member identity...");
         byte[] native = VerifyNative(context, token);
         string pending = LocalPath(cache, "pending-" + Guid.NewGuid().ToString("N"));
-        // The cache root was verified private above and grants only the current user and SYSTEM with
-        // inheritance, so the plain child inherits that same rule without re-applying a directory ACL.
-        Directory.CreateDirectory(pending);
-        DqixViewerStartup.NoLinks(pending);
+        DqixModelCacheTrace.Around("create-pending", pending, cache, workspace, delegate
+        {
+            if (!DqixViewerStartup.PrivateWorkspaceFolder(pending))
+                throw new DqixViewerStartup.PrivateRuleUnavailableException(pending, null);
+            DqixViewerStartup.NoLinks(pending);
+        });
+        long pendingCreatedTicks = Stopwatch.GetTimestamp();
         List<Binding> bindings = null;
         Task earlyConversion = null;
         CancellationTokenSource earlyCancel = null;
         string pinnedProcessing = null;
         try
         {
-            string copy = Path.Combine(pending, "source.nsbmd"); File.WriteAllBytes(copy, native);
+            string copy = Path.Combine(pending, "source.nsbmd");
+            DqixModelCacheTrace.Around("write-source", copy, cache, workspace, delegate { File.WriteAllBytes(copy, native); });
             // Rest-pose thumbnails only need the native source for conversion. When no thumbnail-
             // compatible cache entry exists, start the verified converter while bindings are resolved;
             // the two read the same verified files and the conversion output does not depend on bindings.
@@ -3068,7 +3285,7 @@ public sealed class DqixModelResources
                 earlyCancel = CancellationTokenSource.CreateLinkedTokenSource(token);
                 string earlyOutput = Path.Combine(pending, "converted");
                 CancellationToken earlyToken = earlyCancel.Token;
-                earlyConversion = Task.Factory.StartNew(delegate { ConvertBounded(tool, copy, null, earlyOutput, earlyToken, null); },
+                earlyConversion = Task.Factory.StartNew(delegate { DqixModelCacheTrace.Around("convert-thumbnail", earlyOutput, cache, workspace, delegate { ConvertBounded(tool, copy, null, earlyOutput, earlyToken, null); }); },
                     CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             }
             // Verify every attached same-container animation member before any binding work, so a
@@ -3145,7 +3362,8 @@ public sealed class DqixModelResources
                 String.Join("\n", context.PatternAnimations.Select(m => m.SHA256.ToLowerInvariant()));
             animationIdentity += "\nmaterial:" + materialIdentity + "\ncolour:" + colourIdentity + "\npattern:" + patternIdentity;
             string key = Key(Version + "\n" + DqixModelGeometry.Version + "\n" + codeIdentity + "\n" + ConverterSHA256 + "\n" +
-                (library.Catalog == null ? "explicit-test-library" : library.Catalog.Fingerprint) + "\n" + context.Id + "\n" + animationIdentity + "\n" + context.SourceSHA256 + "\n" + context.NativeSHA256 + "\n" + textureKey);
+                (library.Catalog == null ? "explicit-test-library" : library.Catalog.Fingerprint) + "\n" + context.Id + "\n" +
+                "occurrences:" + OccurrenceIdentity(context) + "\n" + animationIdentity + "\n" + context.SourceSHA256 + "\n" + context.NativeSHA256 + "\n" + textureKey);
             string destination = LocalPath(cache, key);
             using (var gate = new Mutex(false, @"Local\DQIXModel-" + Key(cache + key)))
             {
@@ -3190,7 +3408,7 @@ public sealed class DqixModelResources
                             for (int i = 0; i < animationMemberBytes.Count; i++)
                             {
                                 string staged = Path.Combine(pending, "anim-" + i + ".nsbca");
-                                File.WriteAllBytes(staged, animationMemberBytes[i]);
+                                DqixModelCacheTrace.Around("write-animation", staged, cache, workspace, delegate { File.WriteAllBytes(staged, animationMemberBytes[i]); });
                                 extraInputs.Add(staged);
                             }
                         }
@@ -3211,7 +3429,8 @@ public sealed class DqixModelResources
                             if (progress != null) progress(extraInputs.Count == 0
                                 ? "Converting one exact model (20-second limit; no animation inputs)..."
                                 : "Converting one exact model with " + extraInputs.Count + " same-container animations (--all-animations; 20-second limit)...");
-                            ConvertBounded(tool, copy, extraInputs, Path.Combine(pending, "converted"), token, progress);
+                            string convertedDirectory = Path.Combine(pending, "converted");
+                            DqixModelCacheTrace.Around("convert-model", convertedDirectory, cache, workspace, delegate { ConvertBounded(tool, copy, extraInputs, convertedDirectory, token, progress); });
                         }
                     }
                     string root = hit ? destination : pending;
@@ -3359,7 +3578,8 @@ public sealed class DqixModelResources
                                                     using (var decoded = DqixTextureEvidence.Decode(tex, pal))
                                                     {
                                                         path = Path.Combine(pending, fileName);
-                                                        decoded.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                                                        string savePath = path;
+                                                        DqixModelCacheTrace.Around("write-pattern-texture", savePath, cache, workspace, delegate { decoded.Save(savePath, System.Drawing.Imaging.ImageFormat.Png); });
                                                     }
                                                 }
                                                 patKey.Path = path;
@@ -3575,7 +3795,7 @@ public sealed class DqixModelResources
                                     pixels += (long)atlasWidth * atlasHeight; Check(pixels <= 4194304, "Per-model sampling memory limit.");
                                     // Model ordinal is part of the name so two models that both declare material 0 cannot collide.
                                     string texture = Path.Combine(root, "material-" + part.ModelIndex + "-" + part.MaterialIndex + ".png");
-                                    if (!hit) { if (nativeSampling) b.Pixels.Save(texture, ImageFormat.Png); else atlas.Save(texture, ImageFormat.Png); }
+                                    if (!hit) DqixModelCacheTrace.Around("write-material-texture", texture, cache, workspace, delegate { if (nativeSampling) b.Pixels.Save(texture, ImageFormat.Png); else atlas.Save(texture, ImageFormat.Png); });
                                     part.TextureSHA256 = Hash(texture, token); part.TexturePath = texture; part.BaseTexturePath = texture; part.BaseTextureSHA256 = part.TextureSHA256; part.AssetId = b.AssetId; part.HasAlpha = b.Alpha; part.NativeAlpha = b.NativeAlpha; part.BaseNativeAlpha = b.NativeAlpha; part.DoubleSided = b.DoubleSided;
                                     part.Disposition = (String.IsNullOrEmpty(b.TextureOrigin) ? "Verified native " : "Source-bound native ") +
                                         b.Address.S + " S / " + b.Address.T + " T" + (nativeSampling ? "; native texture addressing" : ""); textured++;
@@ -3612,7 +3832,9 @@ public sealed class DqixModelResources
                         token.ThrowIfCancellationRequested();
                         lock (cacheGate)
                         {
-                            Directory.Move(pending, destination);
+                            DqixModelCacheTrace.Log("promote-pending.begin", pending, "destination=" + destination);
+                            DqixModelCacheTrace.MovePendingToCache(pending, destination, cache, workspace, pendingCreatedTicks);
+                            DqixModelCacheTrace.Log("promote-pending.ok", destination, "from=" + pending);
                             AddCacheAccountingLocked(destination, entryBytes, context.NativeSHA256, animationMemberBytes.Count == 0);
                             TouchCacheDirectory(destination);
                             PinCacheDirectory(destination);
@@ -3723,7 +3945,7 @@ public sealed class DqixModelResources
                         : context.WithheldAnimations > 0 ? "withheld: container holds " + context.WithheldModels + " models" : "none";
                     if (clipMismatch) animationDisposition += "; animation merge mismatch";
                     if (unavailableClips > 0) animationDisposition += "; " + unavailableClips + " staged clip(s) unavailable (converter emitted no clip)";
-                    Directory.SetLastWriteTimeUtc(destination, DateTime.UtcNow);
+                    SetCacheDirectoryTimestampBestEffort(destination);
                     token.ThrowIfCancellationRequested();
                     // TexturedMaterials counts texture-bound parts only; FlatColorMaterials counts textureless parts
                     // resolved to their native diffuse colour. Both are honest, separate counts. Never claims DS
@@ -3741,6 +3963,11 @@ public sealed class DqixModelResources
                 finally { if (held) gate.ReleaseMutex(); }
             }
         }
+        catch (Exception error)
+        {
+            DqixModelCacheTrace.Exception("load-failed", pending, cache, workspace, error);
+            throw;
+        }
         finally
         {
             if (pinnedProcessing != null) UnpinCacheDirectory(pinnedProcessing);
@@ -3748,7 +3975,12 @@ public sealed class DqixModelResources
             if (earlyConversion != null) { try { earlyConversion.Wait(10000); } catch (Exception) { } }
             if (earlyCancel != null) { try { earlyCancel.Dispose(); } catch (Exception) { } }
             if (bindings != null) foreach (var b in bindings) if (b.Pixels != null) b.Pixels.Dispose();
-            if (Directory.Exists(pending)) { try { DqixViewerStartup.NoLinks(pending); Directory.Delete(pending, true); } catch (IOException) { } }
+            if (Directory.Exists(pending))
+            {
+                DqixModelCacheTrace.Log("delete-pending.begin", pending, "cache=" + cache);
+                try { DqixViewerStartup.NoLinks(pending); Directory.Delete(pending, true); DqixModelCacheTrace.Log("delete-pending.ok", pending, "cache=" + cache); }
+                catch (Exception error) { DqixModelCacheTrace.Exception("delete-pending.failed", pending, cache, workspace, error); if (!(error is IOException)) throw; }
+            }
         }
     }
     // Zone scene element to model resource structure (dqix-decomp commit 0a5023cb,

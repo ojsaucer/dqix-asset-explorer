@@ -206,6 +206,8 @@ namespace Dqix.Rendering
         public bool FallbackTwoSidedWhenBlank;
         public bool FallbackIgnoreAlphaWhenBlank;
         public bool FallbackTurnedYawWhenBlank;
+        // Optional reusable BGRA destination supplied by a UI presenter.
+        public byte[] ReadbackTargetBgra;
         // Fallback camera yaw in radians (same parameterisation as RenderCamera.FromOrbit).
         public double TurnedYaw = 0.0;
     }
@@ -216,6 +218,8 @@ namespace Dqix.Rendering
         public int Height;
         // RGBA8888, top row first, straight alpha. Opaque unless the frame requested transparency.
         public byte[] PixelsRgba = Array.Empty<byte>();
+        // Set when the caller supplied RenderFrameOptions.ReadbackTargetBgra. Valid until the next frame.
+        public byte[] PixelsBgra;
         public int DrawCalls;
         public int Triangles;
         public int Vertices;
@@ -223,6 +227,11 @@ namespace Dqix.Rendering
         public int PartsCulled;
         public int PartsHidden;
         public double CpuMilliseconds;
+        // Optional backend timing detail for first-frame profiling; values are milliseconds.
+        public double FrameSetupMilliseconds;
+        public double DrawMilliseconds;
+        public double ReadbackMilliseconds;
+        public double ReadbackCopyMilliseconds;
         // Slice 3: true when at least one output pixel differs from the background colour.
         public bool HasVisibleGeometry;
         // Slice 3: which blank-model fallback produced the returned frame.
@@ -310,6 +319,8 @@ namespace Dqix.Rendering
         public long IndexBufferBytes;
         public long TextureBytes;
         public double UploadMilliseconds;
+        public double TextureUploadMilliseconds;
+        public double GeometryUploadMilliseconds;
         public double TextureDecodeMilliseconds;
     }
 
