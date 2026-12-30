@@ -252,6 +252,7 @@ try {
     Write-Host ("Measured clip: {0} ({1:0.###}s)" -f $clip.Name, $clip.Duration)
 
     $phaseNames = @(
+        'LastModelSelectionMilliseconds','LastModelFilterMilliseconds','LastModelWorkerQueueWaitMilliseconds',
         'LastModelLoadWorkMilliseconds','LastModelLoadUiDispatchMilliseconds',
         'LastGpuContextCreateMilliseconds','LastGpuShaderCompileLinkMilliseconds',
         'LastGpuSceneBuildMilliseconds','LastGpuSceneUpdateMilliseconds','LastGpuTextureUploadMilliseconds',

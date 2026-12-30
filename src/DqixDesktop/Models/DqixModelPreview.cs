@@ -2808,6 +2808,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (generation != filterVersion) return;
 
+        LastModelFilterMilliseconds = filterClock.Elapsed.TotalMilliseconds;
         thumbMetrics.RecordHeartbeat(filterClock.Elapsed.TotalMilliseconds);
 
                 UpdateActionControls();
@@ -3538,6 +3539,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     {
 
+        Stopwatch selectionClock = Stopwatch.StartNew();
+
         if (index == null) throw new InvalidOperationException("Wait for model index.");
 
         var selected = index.Contexts.Single(c => c.Id == contextId);
@@ -3553,6 +3556,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (queryChanged && QueryChanged != null) QueryChanged(query.Text);
 
         Filter(selected.Id);
+
+        LastModelSelectionMilliseconds = selectionClock.Elapsed.TotalMilliseconds;
 
     }
 
@@ -3624,9 +3629,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         Interlocked.Increment(ref activeWorkers);
 
+        long modelQueuedTicks = Stopwatch.GetTimestamp();
+
         ThreadPool.QueueUserWorkItem(delegate
 
         {
+
+            double workerQueueWaitMilliseconds = (Stopwatch.GetTimestamp() - modelQueuedTicks) * 1000.0 / Stopwatch.Frequency;
 
             try
 
@@ -3643,6 +3652,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                     LastModelLoadWorkMilliseconds = modelLoadWatch.Elapsed.TotalMilliseconds;
                     LastModelLoadUiDispatchMilliseconds = (Stopwatch.GetTimestamp() - modelLoadDispatchTicks) * 1000.0 / Stopwatch.Frequency;
+                    LastModelWorkerQueueWaitMilliseconds = workerQueueWaitMilliseconds;
 
                     try
 
@@ -3995,6 +4005,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     public double LastModelLoadWorkMilliseconds { get; private set; }
     public double LastModelLoadUiDispatchMilliseconds { get; private set; }
+    public double LastModelSelectionMilliseconds { get; private set; }
+    public double LastModelFilterMilliseconds { get; private set; }
+    public double LastModelWorkerQueueWaitMilliseconds { get; private set; }
     public double LastSoftwareRasterMilliseconds { get; private set; }
     public double LastGpuPipelineMilliseconds { get; private set; }
     public double LastSurfaceConversionMilliseconds { get; private set; }
