@@ -1,13 +1,24 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][string]$Workspace,
-    [Parameter(Mandatory = $true)][string]$ApiculaPath,
+    [string]$Workspace,
+    [string]$ApiculaPath,
     [Parameter(Mandatory = $true)][string]$ArtifactDirectory,
+    [string]$RetainedNativeDirectory,
+    [string]$RetainedApiculaDirectory,
+    [switch]$CompareOnly,
     [ValidateRange(3, 3)][int]$Pairs = 3,
     [ValidateRange(250, 500)][int]$TempBudgetMb = 400
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($CompareOnly) {
+    if (!$RetainedNativeDirectory -or !$RetainedApiculaDirectory) { throw '-CompareOnly requires both retained output directories.' }
+    $compareScript = Join-Path $PSScriptRoot 'Compare-DqixCandidateOutputs.ps1'
+    & $compareScript -NativeDirectory $RetainedNativeDirectory -ApiculaDirectory $RetainedApiculaDirectory -OutputJson (Join-Path $ArtifactDirectory 'candidate-stable-identity-comparison.json')
+    if (!$?) { throw 'Stable candidate comparison failed.' }
+    exit 0
+}
+if (!$Workspace -or !$ApiculaPath) { throw 'Measurement mode requires -Workspace and -ApiculaPath. Use -CompareOnly for retained outputs.' }
 $Workspace = [IO.Path]::GetFullPath($Workspace)
 $ApiculaPath = [IO.Path]::GetFullPath($ApiculaPath)
 $ArtifactDirectory = [IO.Path]::GetFullPath($ArtifactDirectory)
@@ -70,43 +81,6 @@ try {
 } finally {
     if (Test-Path -LiteralPath $shimPath) { Remove-Item -LiteralPath $shimPath -Force }
 }
-Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
-using System;
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
-public sealed class DqixCandidatePixelResult { public bool Equal; public int DifferentPixels; }
-public static class DqixCandidatePixelComparer {
-    static Bitmap Normalize(string path) {
-        using (Bitmap source = new Bitmap(path)) {
-            Bitmap result = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
-            using (Graphics graphics = Graphics.FromImage(result)) graphics.DrawImageUnscaled(source, 0, 0);
-            return result;
-        }
-    }
-    public static DqixCandidatePixelResult Compare(string leftPath, string rightPath) {
-        using (Bitmap left = Normalize(leftPath))
-        using (Bitmap right = Normalize(rightPath)) {
-            if (left.Width != right.Width || left.Height != right.Height)
-                return new DqixCandidatePixelResult { Equal = false, DifferentPixels = -1 };
-            Rectangle rectangle = new Rectangle(0, 0, left.Width, left.Height);
-            BitmapData a = left.LockBits(rectangle, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-            BitmapData b = right.LockBits(rectangle, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-            int different = 0;
-            try {
-                byte[] ar = new byte[left.Width * 4]; byte[] br = new byte[right.Width * 4];
-                for (int y = 0; y < left.Height; y++) {
-                    Marshal.Copy(IntPtr.Add(a.Scan0, y * a.Stride), ar, 0, ar.Length);
-                    Marshal.Copy(IntPtr.Add(b.Scan0, y * b.Stride), br, 0, br.Length);
-                    for (int x = 0; x < ar.Length; x += 4)
-                        if (ar[x] != br[x] || ar[x + 1] != br[x + 1] || ar[x + 2] != br[x + 2] || ar[x + 3] != br[x + 3]) different++;
-                }
-            } finally { left.UnlockBits(a); right.UnlockBits(b); }
-            return new DqixCandidatePixelResult { Equal = different == 0, DifferentPixels = different };
-        }
-    }
-}
-'@
 [Dqix.Working.DqixRuntimeLayout]::Workspace = $Workspace
 [Dqix.Working.DqixRuntimeLayout]::ConverterPath = $ApiculaPath
 
@@ -130,21 +104,10 @@ function Get-ProductContextList {
     }
     return @($names | Sort-Object)
 }
-function Get-PngMap([string]$Root) {
-    $map = @{}
-    foreach ($file in Get-ChildItem -LiteralPath $Root -Filter '*.png' -File -Recurse) {
-        $relative = $file.FullName.Substring($Root.TrimEnd('\').Length + 1)
-        $map[$relative] = $file.FullName
-    }
-    return $map
-}
 function Get-TreeBytes([string]$Root) {
     [long]$sum = 0
     foreach ($file in Get-ChildItem -LiteralPath $Root -File -Recurse) { $sum += $file.Length }
     return $sum
-}
-function Compare-Pixel([string]$LeftPath, [string]$RightPath) {
-    return [DqixCandidatePixelComparer]::Compare($LeftPath, $RightPath)
 }
 function Invoke-CandidateStage([string]$PathMode, [string]$OutputDirectory, [string]$Order) {
     if (Test-Path -LiteralPath $OutputDirectory) { throw "Fresh stage output already exists: $OutputDirectory" }
@@ -200,24 +163,19 @@ try {
             foreach ($candidateOutput in $pairOutputs.Values) { if (Test-Path -LiteralPath $candidateOutput) { $currentPairBytes += Get-TreeBytes $candidateOutput } }
             if ($currentPairBytes -gt $peakPairBytes) { $peakPairBytes = $currentPairBytes }
         }
-        $nativeMap = Get-PngMap $pairOutputs.native
-        $apiculaMap = Get-PngMap $pairOutputs.apicula
-        $nativeNames = @($nativeMap.Keys | Sort-Object); $apiculaNames = @($apiculaMap.Keys | Sort-Object)
-        $missing = @($apiculaNames | Where-Object { !$nativeMap.ContainsKey($_) })
-        $extra = @($nativeNames | Where-Object { !$apiculaMap.ContainsKey($_) })
-        $equal = 0; $different = 0; $differentPixels = 0
-        $differentFiles = New-Object 'System.Collections.Generic.List[object]'
-        foreach ($name in @($apiculaNames | Where-Object { $nativeMap.ContainsKey($_) })) {
-            $comparison = Compare-Pixel $apiculaMap[$name] $nativeMap[$name]
-            if ($comparison.Equal) { $equal++ } else { $different++; if ($comparison.DifferentPixels -gt 0) { $differentPixels += $comparison.DifferentPixels } }
-            if (!$comparison.Equal) { $differentFiles.Add([ordered]@{ name = $name; differentPixels = $comparison.DifferentPixels }) }
-        }
+        $stableComparisonPath = Join-Path $ArtifactDirectory ("candidate-stage-pair-{0}-stable-identity.json" -f $pair)
+        & (Join-Path $PSScriptRoot 'Compare-DqixCandidateOutputs.ps1') -NativeDirectory $pairOutputs.native -ApiculaDirectory $pairOutputs.apicula -OutputJson $stableComparisonPath
+        if (!$?) { throw "Stable identity comparison failed for pair $pair." }
+        $stableComparison = Get-Content -LiteralPath $stableComparisonPath -Raw -Encoding UTF8 | ConvertFrom-Json
         $pairResults.Add([ordered]@{
             pair = $pair; nativeMilliseconds = ($runs | Where-Object { $_.order -eq "pair-$pair" -and $_.path -eq 'native' } | Select-Object -Last 1).milliseconds
             apiculaMilliseconds = ($runs | Where-Object { $_.order -eq "pair-$pair" -and $_.path -eq 'apicula' } | Select-Object -Last 1).milliseconds
-            nativePngs = $nativeNames.Count; apiculaPngs = $apiculaNames.Count; matchedNames = $equal + $different
-            pixelEqual = $equal; pixelDifferent = $different; differingPixels = $differentPixels
-            missingFromNative = $missing; extraInNative = $extra; differentFiles = $differentFiles.ToArray()
+            nativePngs = $stableComparison.counts.nativeOutputs; apiculaPngs = $stableComparison.counts.apiculaOutputs
+            matchedPairs = $stableComparison.counts.matchedPairs; pixelEqual = $stableComparison.counts.pixelEqual
+            pixelDifferent = $stableComparison.counts.pixelDifferent; nativeOnly = $stableComparison.counts.nativeOnly
+            apiculaOnly = $stableComparison.counts.apiculaOnly; reorderedPixelEqualPairs = $stableComparison.counts.reorderedPixelEqualPairs
+            firstOrderDivergence = $stableComparison.counts.firstOrderDivergence
+            classifications = $stableComparison.classification; samples = $stableComparison.samples
         })
         foreach ($candidateOutput in $pairOutputs.Values) { Remove-Item -LiteralPath $candidateOutput -Recurse -Force }
         Save-Json (Join-Path $ArtifactDirectory ("candidate-stage-pair-{0}.json" -f $pair)) $pairResults[$pairResults.Count - 1]
@@ -236,7 +194,7 @@ $result = [ordered]@{
     tempBudgetMb = $TempBudgetMb; peakPairOutputBytes = $peakPairBytes
     native = [ordered]@{ medianMilliseconds = $nativeTimes[1]; minMilliseconds = $nativeTimes[0]; maxMilliseconds = $nativeTimes[-1]; spreadMilliseconds = $nativeTimes[-1] - $nativeTimes[0] }
     apicula = [ordered]@{ medianMilliseconds = $apiculaTimes[1]; minMilliseconds = $apiculaTimes[0]; maxMilliseconds = $apiculaTimes[-1]; spreadMilliseconds = $apiculaTimes[-1] - $apiculaTimes[0] }
-    parityExact = (@($pairResults | Where-Object { $_.missingFromNative.Count -gt 0 -or $_.extraInNative.Count -gt 0 -or $_.pixelDifferent -gt 0 }).Count -eq 0)
+    parityExact = (@($pairResults | Where-Object { $_.nativeOnly -gt 0 -or $_.apiculaOnly -gt 0 -or $_.pixelDifferent -gt 0 }).Count -eq 0)
     pairs = $pairResults.ToArray(); runs = $runs.ToArray()
 }
 Save-Json (Join-Path $ArtifactDirectory 'candidate-stage-paired-summary.json') $result
