@@ -1983,6 +1983,11 @@ public sealed class MainWindowViewModel : ObservableObject
             var resourceRows = resources.Take(cap)
                 .Select(r => new DetailRow(PrettifyRole(r.Role), r.RelativePath))
                 .ToList();
+            if (record.Type == ResourceType.Monster && StringComparer.Ordinal.Equals(record.Id, "monster:0263"))
+            {
+                resourceRows.Add(new DetailRow("Related effect model (outside index)",
+                    "eb0000 · effect model identified in the supplied capture; kept separate from the verified z084b body model."));
+            }
             if (resources.Count > cap)
             {
                 resourceRows.Add(new DetailRow("More", $"{resources.Count - cap} more relationships are recorded in the semantic index."));
