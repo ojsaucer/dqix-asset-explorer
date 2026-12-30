@@ -17,7 +17,7 @@ Assert (Test-Path -LiteralPath $registryPath -PathType Leaf) 'Test registry is m
 $registry=Get-Content -LiteralPath $registryPath -Raw -Encoding UTF8 | ConvertFrom-Json
 Assert ($registry.SchemaVersion -eq 1 -and $registry.Kind -ceq 'dqix-test-registry') 'Test registry header is not schema 1 dqix-test-registry.'
 $allowedClassification=@('rom-free','fixture-only','real-checkpoint','fresh-rom','ui-manual','dependency-blocked','retired','unverified')
-$allowedArea=@('archive','audio','coverage','export','fonts','general','graphics','maps','model','player','release','research','shell','symbols','text','validation','video','workspace')
+$allowedArea=@('archive','audio','coverage','export','fonts','general','graphics','maps','model','player','preparation','release','research','shell','symbols','text','validation','video','workspace')
 $entries=@($registry.Tests)
 Assert ($entries.Count -ge 150) "Registry covers only $($entries.Count) scripts."
 function Resolve-TestPath([string]$Name){
