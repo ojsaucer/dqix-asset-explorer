@@ -18,7 +18,7 @@ namespace Dqix.Bootstrap
     static class Program
     {
         const string Payload = "DqixPayload.zip";
-        const string AppExe = "DQIXAssetExplorer.exe";
+        const string AppExe = "DQIXAssetExplorer.Avalonia.exe";
         // Tools that live in the workspace Runtime\tools folder rather than beside the application.
         static readonly string[] RuntimeTools = new string[]
         {
@@ -119,12 +119,20 @@ namespace Dqix.Bootstrap
 
         static int Main(string[] args)
         {
+            if (args.Length == 1 && (String.Equals(args[0], "-Version", StringComparison.OrdinalIgnoreCase)
+                || String.Equals(args[0], "--version", StringComparison.OrdinalIgnoreCase)))
+            {
+                Console.WriteLine("0.8.0");
+                return 0;
+            }
+
             // A console run keeps its output: the launcher passes straight through to the application.
             try { attached = AttachConsole(-1); } catch (Exception) { }
 
+            string workspace = null;
             try
             {
-                string workspace = Workspace(args);
+                workspace = Workspace(args);
                 if (String.IsNullOrEmpty(workspace))
                 {
                     Say("No workspace was chosen, so nothing was started.", true);
@@ -133,16 +141,19 @@ namespace Dqix.Bootstrap
                 workspace = Path.GetFullPath(workspace);
                 Directory.CreateDirectory(workspace);
 
-                string app = Materialise(workspace);
-                string temp = Path.Combine(Path.Combine(workspace, "Staging"), "tmp");
-                string bundle = Path.Combine(Path.Combine(workspace, "Runtime"), "bundle");
+                string runtimeRoot;
+                string app = Materialise(workspace, out runtimeRoot);
+                string temp = Path.GetFullPath(runtimeRoot).Equals(Path.GetFullPath(Path.Combine(workspace, "Runtime")), StringComparison.OrdinalIgnoreCase)
+                    ? Path.Combine(Path.Combine(workspace, "Staging"), "tmp")
+                    : Path.Combine(runtimeRoot, "temp");
+                string bundle = Path.Combine(runtimeRoot, "bundle");
                 Directory.CreateDirectory(temp);
                 Directory.CreateDirectory(bundle);
 
-                ProcessStartInfo start = new ProcessStartInfo(app, CommandLine(args));
+                ProcessStartInfo start = new ProcessStartInfo(app, CommandLine(args, workspace));
                 start.UseShellExecute = false;
-                start.WorkingDirectory = Path.Combine(workspace, "Runtime");
-                // The three folders the child may use for temporary work all live in the workspace.
+                start.WorkingDirectory = runtimeRoot;
+                // The child work folders use the selected workspace when it is writable, or the fallback cache otherwise.
                 start.Environment["DOTNET_BUNDLE_EXTRACT_BASE_DIR"] = bundle;
                 start.Environment["TEMP"] = temp;
                 start.Environment["TMP"] = temp;
@@ -164,18 +175,21 @@ namespace Dqix.Bootstrap
 
         // The arguments, with -Workspace and its folder removed when the launcher already resolved it,
         // so the application never sees two answers. The workspace reaches it as DQIX_WORKSPACE.
-        static string CommandLine(string[] args)
+        static string CommandLine(string[] args, string workspace)
         {
-            StringBuilder line = new StringBuilder();
+            StringBuilder line = new StringBuilder("--workspace=\"");
+            line.Append(workspace.Replace("\"", "\\\"")).Append('"');
             for (int i = 0; i < args.Length; i++)
             {
                 string arg = args[i];
-                if (String.Equals(arg, "-Workspace", StringComparison.OrdinalIgnoreCase))
+                if (String.Equals(arg, "-Workspace", StringComparison.OrdinalIgnoreCase)
+                    || String.Equals(arg, "--workspace", StringComparison.OrdinalIgnoreCase))
                 {
                     i++;
                     continue;
                 }
-                if (arg.StartsWith("-Workspace=", StringComparison.OrdinalIgnoreCase)) continue;
+                if (arg.StartsWith("-Workspace=", StringComparison.OrdinalIgnoreCase)
+                    || arg.StartsWith("--workspace=", StringComparison.OrdinalIgnoreCase)) continue;
                 if (line.Length > 0) line.Append(' ');
                 line.Append('"').Append(arg.Replace("\"", "\\\"")).Append('"');
             }
@@ -186,10 +200,13 @@ namespace Dqix.Bootstrap
         {
             for (int i = 0; i < args.Length; i++)
             {
-                if (String.Equals(args[i], "-Workspace", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                if ((String.Equals(args[i], "-Workspace", StringComparison.OrdinalIgnoreCase)
+                    || String.Equals(args[i], "--workspace", StringComparison.OrdinalIgnoreCase)) && i + 1 < args.Length)
                     return args[i + 1];
                 if (args[i].StartsWith("-Workspace=", StringComparison.OrdinalIgnoreCase))
                     return args[i].Substring("-Workspace=".Length);
+                if (args[i].StartsWith("--workspace=", StringComparison.OrdinalIgnoreCase))
+                    return args[i].Substring("--workspace=".Length);
             }
             string named = Environment.GetEnvironmentVariable("DQIX_WORKSPACE");
             if (String.IsNullOrEmpty(named)) named = Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE");
@@ -229,18 +246,76 @@ namespace Dqix.Bootstrap
         // a moved or updated file never reuses another build's folder. A crash in the middle leaves a
         // half folder, never a folder that looks complete: the hash file is written before the folder
         // moves into place.
-        static string Materialise(string workspace)
+        static string Materialise(string workspace, out string runtimeRoot)
         {
-            string runtime = Path.Combine(workspace, "Runtime");
+            runtimeRoot = Path.Combine(workspace, "Runtime");
+            string workspaceApps = Path.Combine(runtimeRoot, "app");
+            if (!CanMoveInto(workspaceApps))
+            {
+                string fallback = Path.Combine(Path.GetTempPath(), "DQIXAssetExplorer");
+                runtimeRoot = Path.Combine(fallback, "Runtime");
+                return MaterialiseAt(fallback);
+            }
+
+            try
+            {
+                return MaterialiseAt(workspace);
+            }
+            catch (Exception error)
+            {
+                if (!IsAccessDenied(error)) throw;
+                // A prepared build may be intentionally read-only. Keep the same hash-scoped,
+                // atomic cache behavior in this per-user temp root, while the child still reads
+                // catalogs and textures from the selected workspace.
+                string fallback = Path.Combine(Path.GetTempPath(), "DQIXAssetExplorer");
+                runtimeRoot = Path.Combine(fallback, "Runtime");
+                return MaterialiseAt(fallback);
+            }
+        }
+
+        // A prepared workspace can permit file creation but deny the directory rename used by the
+        // atomic install below. Probe that exact operation before writing the much larger payload.
+        static bool CanMoveInto(string apps)
+        {
+            string source = Path.Combine(apps, ".incoming-probe-" + Guid.NewGuid().ToString("N"));
+            string target = source + "-moved";
+            try
+            {
+                Directory.CreateDirectory(apps);
+                Directory.CreateDirectory(source);
+                Directory.Move(source, target);
+                Directory.Delete(target);
+                return true;
+            }
+            catch (Exception error)
+            {
+                if (!IsAccessDenied(error)) throw;
+                return false;
+            }
+            finally
+            {
+                try { if (Directory.Exists(source)) Directory.Delete(source, true); } catch (Exception) { }
+                try { if (Directory.Exists(target)) Directory.Delete(target, true); } catch (Exception) { }
+            }
+        }
+
+        static bool IsAccessDenied(Exception error)
+        {
+            return error is UnauthorizedAccessException || (error is IOException && (error.HResult & 0xFFFF) == 5);
+        }
+
+        static string MaterialiseAt(string storageRoot)
+        {
+            string runtime = Path.Combine(storageRoot, "Runtime");
             string apps = Path.Combine(runtime, "app");
             Directory.CreateDirectory(apps);
-            Sweep(workspace);
+            Sweep(storageRoot);
 
             Assembly assembly = typeof(Program).Assembly;
             using (Stream payload = assembly.GetManifestResourceStream(Payload))
             {
                 if (payload == null) throw new InvalidOperationException("This launcher carries no application payload.");
-                string zip = Path.Combine(Path.Combine(Path.Combine(workspace, "Staging"), "bootstrap"), "payload.zip");
+                string zip = Path.Combine(Path.Combine(Path.Combine(storageRoot, "Staging"), "bootstrap"), "payload.zip");
                 Directory.CreateDirectory(Path.GetDirectoryName(zip));
                 string hash;
                 using (FileStream copy = new FileStream(zip, FileMode.Create, FileAccess.Write, FileShare.None))
@@ -264,7 +339,7 @@ namespace Dqix.Bootstrap
                 if (File.Exists(exe) && File.Exists(stamp) && File.ReadAllText(stamp).Trim() == hash)
                 {
                     File.Delete(zip);
-                    InstallTools(target, workspace);
+                    InstallTools(target, storageRoot);
                     return exe;
                 }
                 string incoming = Path.Combine(apps, ".incoming-" + Guid.NewGuid().ToString("N"));
@@ -280,7 +355,7 @@ namespace Dqix.Bootstrap
                     if (Directory.Exists(incoming)) { try { Directory.Delete(incoming, true); } catch (Exception) { } }
                     if (File.Exists(zip)) { try { File.Delete(zip); } catch (Exception) { } }
                 }
-                InstallTools(target, workspace);
+                InstallTools(target, storageRoot);
                 return exe;
             }
         }
@@ -371,7 +446,7 @@ namespace Dqix.Bootstrap
             {
                 procedure = delegate (IntPtr window, uint id, IntPtr w, IntPtr l) { return IntPtr.Zero; };
                 WindowClass type = new WindowClass();
-                type.Size = (uint)Marshal.SizeOf(typeof(WindowClass));
+                type.Size = (uint)Marshal.SizeOf<WindowClass>();
                 type.Name = "DqixBootstrapProgress";
                 type.Procedure = Marshal.GetFunctionPointerForDelegate(procedure);
                 type.Instance = GetModuleHandleW(null);

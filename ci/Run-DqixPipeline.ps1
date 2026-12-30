@@ -55,11 +55,12 @@ $script:Pin = @{
     FfmpegPath         = 'tools/ffmpeg/ffmpeg.exe'
     FfmpegSha256       = '6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d'
     # ExpectedSuiteCount is the number of suites that must PASS on a full run. Skipped suites are
-    # counted separately and never count as passed. On 2026-12-28 the gate lists 156 suites;
+    # counted separately and never count as passed. On 2026-12-29 the gate lists 157 suites;
     # 12 ROM-free suites are on the explicit skip allowlist in scripts/Test-DqixPublicReadiness.ps1
-    # and must stay skipped, so the passed pin is 144 (156 total - 12 allowlisted skips).
+    # and must stay skipped, so the passed pin is 145 (157 total - 12 allowlisted skips).
     # History: 156 total suites on 2026-12-28 after rebasing Agent 1's branch onto release:
     # Agent 1 added Test-DqixNativeThumbnailGenerator.ps1 (155->156 total, 143->144 passed).
+    # Agent 3 added Test-DqixClipPartAlphaFallback.ps1 (156->157 total, 144->145 passed).
     # Before that: 155 total suites on 2026-12-28 after Agent 3 added
     # tests/agent3/Test-DqixThumbnailScheduler.ps1 (143 passed / 12 skipped).
     # Before that: 154 total suites on 2026-12-28 after Agent 2 added
@@ -69,8 +70,8 @@ $script:Pin = @{
     # Test-DqixPlayerStage0Assembly.ps1, then Test-DqixPackageExport.ps1 and
     # Test-DqixTestOutputHygiene.ps1 / Test-DqixDataTableExport.ps1 before them. Every change to
     # this number needs a reason written here.
-    ExpectedSuiteCount = 144
-    ExpectedTotalSuiteCount = 156
+    ExpectedSuiteCount = 145
+    ExpectedTotalSuiteCount = 157
     ExpectedSkippedSuiteCount = 12
     # The reviewed 48-column coverage ledger is 60,116,097 bytes (104,031 rows), so the
     # tracked metadata guard is 64 MiB. ROMs, extracted assets and third-party binaries

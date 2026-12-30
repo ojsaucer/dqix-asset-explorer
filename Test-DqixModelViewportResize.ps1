@@ -114,7 +114,7 @@ try {
         $tex.SetPixel(0,1,[Drawing.Color]::FromArgb(0,0,255));$tex.SetPixel(1,1,[Drawing.Color]::FromArgb(255,255,0))
         $tex.Save($texPath,[Drawing.Imaging.ImageFormat]::Png)
     } finally { $tex.Dispose() }
-    $part=[DqixModelPart]::new();$part.MaterialIndex=0;$part.MaterialName='synthetic';$part.HasFlatColor=$true;$part.FlatR=240;$part.FlatG=120;$part.FlatB=40;$part.DoubleSided=$true
+    $part=[DqixModelPart]::new();$part.MaterialIndex=0;$part.MaterialName='synthetic';$part.HasFlatColor=$false;$part.FlatR=240;$part.FlatG=120;$part.FlatB=40;$part.DoubleSided=$true
     $part.Disposition='synthetic-texture';$part.Reason='Synthetic test texture.'
     $points=@(
         [Windows.Media.Media3D.Point3D]::new(-1,-1,-1),[Windows.Media.Media3D.Point3D]::new(1,-1,-1),
@@ -130,7 +130,12 @@ try {
     $browser.GetType().GetProperty('CurrentResult',[Reflection.BindingFlags]'Instance,Public,NonPublic').SetValue($browser,$result)
     InvokePrivate $browser 'Present' @($result)|Out-Null
     Pump
-    Assert 'Synthetic model presents through the software renderer' ($browser.RendererName -eq 'software' -and $browser.SceneTriangleCount -eq 12)
+    $actualBackendStatus=$browser.GpuStatus
+    Write-Host ('Actual frame backend: ' + $actualBackendStatus)
+    Write-Host ('Legacy RendererName diagnostic: ' + $browser.RendererName)
+    $reportsDrawnBackend=$actualBackendStatus -match '(?i)(GPU|software) drew:'
+    $reportsExplicitSoftwareOverride=($env:DQIX_RENDER_BACKEND -eq 'software' -and $actualBackendStatus -match '(?i)override')
+    Assert 'Synthetic model reports the backend that drew the frame or the explicit software override' (($reportsDrawnBackend -or $reportsExplicitSoftwareOverride) -and $browser.SceneTriangleCount -eq 12)
 
     # The real PictureBox cannot be resized from this host harness; substitute an equivalent
     # viewport control and drive the production RelayoutSurface path explicitly.

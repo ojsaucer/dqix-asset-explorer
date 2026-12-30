@@ -241,6 +241,7 @@
         "Populate-DqixAssetCoverageMatrix.ps1": "A2",
         "Prepare-DqixPlayerPreviewSamples.ps1": "A3",
         "Prepare-DqixWorkspace.ps1": "A1",
+        "Publish-DqixAvaloniaPortable.ps1": "A3",
         "Publish-DqixSingleFile.ps1": "A1",
         "README.md": "A1",
         "Recover-DqixWrappedNitro.ps1": "A1",

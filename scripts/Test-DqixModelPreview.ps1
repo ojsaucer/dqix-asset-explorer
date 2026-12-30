@@ -436,7 +436,7 @@ try{
     Assert "Flat material keeps its truthful native reason and disposition [reason '$($grey.Reason)' disposition '$($grey.Disposition)']" ($grey.Reason -ceq 'material-has-no-texture-list-reference' -and $grey.Disposition -match 'flat material colour')
     Assert "Flat result disposition records the native flat wording [disposition '$($flatResult.Disposition)']" ($flatResult.Disposition -match 'flat material colour')
     Assert "Flat-material provenance records the native colour word and no DS equivalence claim [$( @($flatResult.Provenance -split "`n" | Where-Object {$_ -match 'flat material colour'}).Count ) flat lines]" ($flatResult.Provenance.Contains('Native DIF_AMB') -and $flatResult.Provenance.Contains('no DS lighting/alpha/culling equivalence'))
-    if($browser.RendererName -eq 'software'){
+    if($browser.GpuStatus -match '(?i)(GPU|software) drew:'){
         # Prove the flat colour reached the raster: no magenta-pink fallback pixels, and neutral grey pixels present.
         $shot=$browser.CapturePreview('flat-native-colour.png')
         $image=[Drawing.Bitmap]::new($shot);$pink=$false;$greyPixels=0
@@ -641,7 +641,7 @@ try{
     try{
         $displayed=Preview $exception
         Assert 'Actual UI labels missing original textures plainly and retains exact binding limitations in Details' ($displayed.TexturedMaterials -eq 0 -and $browser.ProvenanceText.Contains('visibly untextured') -and $browser.StatusText.Contains('Some textures unavailable') -and $browser.StatusText.Contains('no verified original texture'))
-        if($browser.RendererName -eq 'software'){
+        if($browser.GpuStatus -match '(?i)(GPU|software) drew:'){
             $shot=$browser.CapturePreview('missing-native-binding.png')
             $image=[Drawing.Bitmap]::new($shot);$pink=$false
             try{for($y=0;$y -lt $image.Height -and !$pink;$y++){for($x=0;$x -lt $image.Width;$x++){

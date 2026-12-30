@@ -3101,7 +3101,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
         layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
         layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-        Forms.FlowLayoutPanel toolbar = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, WrapContents = false };
+        Forms.FlowLayoutPanel toolbar = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, WrapContents = true };
         toolbar.Controls.Add(new Forms.Label { Text = "Map", AutoSize = true, Margin = new Forms.Padding(4, 9, 2, 4) });
         picker.Width = 150; picker.DropDownStyle = Forms.ComboBoxStyle.DropDownList; picker.Name = "MapId";
         picker.AccessibleName = "Map id";
@@ -3551,10 +3551,8 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         SyncExportChoices(ready);
         fitButton.Enabled = true; focusButton.Enabled = false;
         SelectedPlacement = null; SelectedMissing = null;
-        Rect3D bounds = ready.Bounds;
-        camera.Center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
-        double radius = Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ) / 2;
-        camera.Radius = radius > 0.0001 ? radius : 1; camera.Yaw = 0.5; camera.Pitch = 0.15;
+        SetCameraBounds(CameraBounds(phase));
+        camera.Yaw = 0.5; camera.Pitch = 0.15;
         camera.Fit(Aspect());
         statusBase = DescribeScene(ready, phase, milliseconds);
         UpdateStatus();
@@ -3744,13 +3742,35 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     public void FitView()
     {
         if (scene == null) return;
-        Rect3D bounds = scene.Bounds;
-        camera.Center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
-        double radius = Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ) / 2;
-        camera.Radius = radius > 0.0001 ? radius : 1;
+        SetCameraBounds(CameraBounds(Math.Max(0, time.SelectedIndex)));
         camera.Yaw = 0.5; camera.Pitch = 0.15;
         camera.Fit(Aspect());
         RequestRender(false);
+    }
+
+    Rect3D CameraBounds(int phase)
+    {
+        if (scene == null) return Rect3D.Empty;
+        List<Point3D> points = new List<Point3D>();
+        foreach (DqixAreaScenes.PartState state in scene.States)
+        {
+            DqixModelPart part = state.Part;
+            if ((state.Flags & 0x10) != 0 || (state.Flags & (1 << phase)) == 0 || part == null ||
+                part.Positions == null || part.Positions.Count == 0 || part.Indices == null || part.Indices.Count < 3) continue;
+            points.AddRange(part.Positions);
+        }
+        points = DqixModelCameraBounds.WithoutOutliers(points);
+        Rect3D bounds = Rect3D.Empty;
+        foreach (Point3D point in points) bounds.Union(point);
+        return bounds.IsEmpty ? scene.Bounds : bounds;
+    }
+
+    void SetCameraBounds(Rect3D bounds)
+    {
+        if (bounds.IsEmpty) return;
+        camera.Center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
+        double radius = Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ) / 2;
+        camera.Radius = radius > 0.0001 ? radius : 1;
     }
 
     public void OrbitView(double horizontal, double vertical)

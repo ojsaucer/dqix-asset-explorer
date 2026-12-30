@@ -3262,6 +3262,8 @@ public sealed class DqixModelResources
         if (progress != null) progress("Verifying exact native source/member identity...");
         byte[] native = VerifyNative(context, token);
         string pending = LocalPath(cache, "pending-" + Guid.NewGuid().ToString("N"));
+        // Give each staging directory the same explicit private-folder rule as the cache root. Some
+        // prepared workspaces do not reliably propagate the root's inherited rule to new children.
         DqixModelCacheTrace.Around("create-pending", pending, cache, workspace, delegate
         {
             if (!DqixViewerStartup.PrivateWorkspaceFolder(pending))

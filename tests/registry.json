@@ -1991,6 +1991,28 @@
                       "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
                   },
                   {
+                      "Name":  "Test-DqixClipPartAlphaFallback.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixClipPartAlphaFallback.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-29",
+                                       "DurationSeconds":  31.7
+                                   },
+                      "Note":  "Synthetic headless check for per-part alpha fallback while a model clip is active."
+                  },
+                  {
                       "Name":  "Test-DqixModelAutoLoad.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",

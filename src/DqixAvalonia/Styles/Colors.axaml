@@ -1,0 +1,81 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Dark navy and charcoal surfaces with a restrained mint accent. -->
+  <Color x:Key="BgNavyColor">#0B1118</Color>
+  <Color x:Key="BgPanelColor">#0F1720</Color>
+  <Color x:Key="BgPanelAltColor">#121C26</Color>
+  <Color x:Key="BgRaisedColor">#16222D</Color>
+  <Color x:Key="BgHoverColor">#192834</Color>
+  <Color x:Key="BgSelectedColor">#17312D</Color>
+  <Color x:Key="BgStageColor">#090F15</Color>
+  <Color x:Key="BorderColor">#1D2A36</Color>
+  <Color x:Key="BorderSoftColor">#16222C</Color>
+  <Color x:Key="TextPrimaryColor">#E8F0F6</Color>
+  <Color x:Key="TextSecondaryColor">#A6B6C6</Color>
+  <Color x:Key="TextMutedColor">#74889B</Color>
+  <Color x:Key="AccentColor">#6FE3B4</Color>
+  <Color x:Key="AccentStrongColor">#8BF0C8</Color>
+  <Color x:Key="AccentDimColor">#2A5C4C</Color>
+  <Color x:Key="WarnColor">#E8C27A</Color>
+
+  <SolidColorBrush x:Key="BgNavy" Color="{StaticResource BgNavyColor}" />
+  <SolidColorBrush x:Key="BgPanel" Color="{StaticResource BgPanelColor}" />
+  <SolidColorBrush x:Key="BgPanelAlt" Color="{StaticResource BgPanelAltColor}" />
+  <SolidColorBrush x:Key="BgRaised" Color="{StaticResource BgRaisedColor}" />
+  <SolidColorBrush x:Key="BgHover" Color="{StaticResource BgHoverColor}" />
+  <SolidColorBrush x:Key="BgSelected" Color="{StaticResource BgSelectedColor}" />
+  <SolidColorBrush x:Key="BgStage" Color="{StaticResource BgStageColor}" />
+  <SolidColorBrush x:Key="Border" Color="{StaticResource BorderColor}" />
+  <SolidColorBrush x:Key="BorderSoft" Color="{StaticResource BorderSoftColor}" />
+  <SolidColorBrush x:Key="TextPrimary" Color="{StaticResource TextPrimaryColor}" />
+  <SolidColorBrush x:Key="TextSecondary" Color="{StaticResource TextSecondaryColor}" />
+  <SolidColorBrush x:Key="TextMuted" Color="{StaticResource TextMutedColor}" />
+  <SolidColorBrush x:Key="Accent" Color="{StaticResource AccentColor}" />
+  <SolidColorBrush x:Key="AccentStrong" Color="{StaticResource AccentStrongColor}" />
+  <SolidColorBrush x:Key="AccentDim" Color="{StaticResource AccentDimColor}" />
+  <SolidColorBrush x:Key="Warn" Color="{StaticResource WarnColor}" />
+
+  <StreamGeometry x:Key="IconSearch">M15.5,14h-0.79l-0.28-0.27C15.41,12.59,16,11.11,16,9.5C16,5.91,13.09,3,9.5,3S3,5.91,3,9.5S5.91,16,9.5,16c1.61,0,3.09-0.59,4.23-1.57l0.27,0.28v0.79l5,4.99L20.49,19L15.5,14z M9.5,14C7.01,14,5,11.99,5,9.5S7.01,5,9.5,5S14,7.01,14,9.5S11.99,14,9.5,14z</StreamGeometry>
+  <StreamGeometry x:Key="IconBack">M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z</StreamGeometry>
+  <StreamGeometry x:Key="IconForward">M12,4l-1.41,1.41L16.17,11H4v2h12.17l-5.58,5.59L12,20l8,-8z</StreamGeometry>
+  <StreamGeometry x:Key="IconPanelLeft">M3,3h18v18H3V3z M5,5v14h5V5H5z M12,5v14h7V5H12z</StreamGeometry>
+  <StreamGeometry x:Key="IconPanelRight">M3,3h18v18H3V3z M5,5v14h5V5H5z M12,5v14h7V5H12z</StreamGeometry>
+  <StreamGeometry x:Key="IconChevronLeft">M15.41,7.41L14,6l-6,6 6,6 1.41,-1.41L10.83,12z</StreamGeometry>
+  <StreamGeometry x:Key="IconImage">M21,19V5c0,-1.1 -0.9,-2 -2,-2H5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2zM8.5,13.5l2.5,3.01L14.5,12l4.5,6H5l3.5,-4.5z</StreamGeometry>
+  <StreamGeometry x:Key="IconStar">M12,17.27L18.18,21l-1.64,-7.03L22,9.24l-7.19,-0.61L12,2 9.19,8.63 2,9.24l5.46,4.73L5.82,21z</StreamGeometry>
+  <StreamGeometry x:Key="IconClock">M11.99,2C6.47,2 2,6.48 2,12s4.47,10 9.99,10C17.52,22 22,17.52 22,12S17.52,2 11.99,2zM12,20c-4.42,0 -8,-3.58 -8,-8s3.58,-8 8,-8 8,3.58 8,8 -3.58,8 -8,8zM12.5,7H11v6l5.25,3.15 0.75,-1.23 -4.5,-2.67z</StreamGeometry>
+  <StreamGeometry x:Key="IconSettings">M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94c0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61L19.14,12.94zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6s3.6,1.62 3.6,3.6S13.98,15.6 12,15.6z</StreamGeometry>
+  <StreamGeometry x:Key="IconLayers">M11.99,18.54l-7.37,-5.73L3,14.07l9,7 9,-7 -1.63,-1.27 -7.38,5.74zM12,16l7.36,-5.73L21,9l-9,-7 -9,7 1.63,1.27L12,16z</StreamGeometry>
+  <StreamGeometry x:Key="IconFolder">M10,4H4c-1.1,0 -1.99,0.9 -1.99,2L2,18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V8c0,-1.1 -0.9,-2 -2,-2h-8l-2,-2z</StreamGeometry>
+  <StreamGeometry x:Key="IconChevronDown">M7.41,8.59L12,13.17l4.59,-4.58L18,10l-6,6 -6,-6 1.41,-1.41z</StreamGeometry>
+  <StreamGeometry x:Key="IconChevronRight">M8.59,16.59L13.17,12 8.59,7.41 10,6l6,6 -6,6 -1.41,-1.41z</StreamGeometry>
+  <StreamGeometry x:Key="IconDownload">M19,9h-4V3H9v6H5l7,7 7,-7zM5,18v2h14v-2H5z</StreamGeometry>
+  <StreamGeometry x:Key="IconFilter">M4.25,5.61C6.27,8.2 10,13 10,13v6c0,0.55 0.45,1 1,1h2c0.55,0 1,-0.45 1,-1v-6c0,0 3.72,-4.8 5.74,-7.39C20.25,4.95 19.78,4 18.95,4H5.04C4.21,4 3.74,4.95 4.25,5.61z</StreamGeometry>
+  <StreamGeometry x:Key="IconSort">M3,18h6v-2H3v2zM3,6v2h18V6H3zM3,13h12v-2H3v2z</StreamGeometry>
+  <StreamGeometry x:Key="IconPaw">M12,10c-1.5,0 -2.8,1.3 -2.8,3 0,1.7 1.3,3.2 2.8,3.2s2.8 -1.5 2.8 -3.2c0,-1.7 -1.3,-3 -2.8,-3zM6.5,9.2c-1,0 -1.9,1 -1.9,2.3s0.9,2.3 1.9,2.3 1.9,-1 1.9,-2.3 -0.9,-2.3 -1.9,-2.3zM17.5,9.2c-1,0 -1.9,1 -1.9,2.3s0.9,2.3 1.9,2.3 1.9,-1 1.9,-2.3 -0.9,-2.3 -1.9,-2.3zM3.8,14.2c-0.9,0 -1.6,0.9 -1.6,2s0.7,2 1.6,2 1.6,-0.9 1.6,-2 -0.7,-2 -1.6,-2zM20.2,14.2c-0.9,0 -1.6,0.9 -1.6,2s0.7,2 1.6,2 1.6,-0.9 1.6,-2 -0.7,-2 -1.6,-2z</StreamGeometry>
+  <StreamGeometry x:Key="IconCharacter">M12,12c2.21,0 4,-1.79 4,-4s-1.79,-4 -4,-4 -4,1.79 -4,4 1.79,4 4,4zM12,14c-2.67,0 -8,1.34 -8,4v2h16v-2c0,-2.66 -5.33,-4 -8,-4z</StreamGeometry>
+  <StreamGeometry x:Key="IconShield">M12,2L4,5v6c0,5.5 3.4,10.7 8,12 4.6,-1.3 8,-6.5 8,-12V5l-8,-3zM12,11h6c-0.47,4.01 -2.79,7.61 -6,8.93V11z</StreamGeometry>
+  <StreamGeometry x:Key="IconBag">M19,6h-2c0,-2.76 -2.24,-5 -5,-5S7,3.24 7,6H5c-1.1,0 -2,0.9 -2,2v12c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V8c0,-1.1 -0.9,-2 -2,-2zM12,3c1.66,0 3,1.34 3,3H9c0,-1.66 1.34,-3 3,-3zM19,20H5V8h14v12z</StreamGeometry>
+  <StreamGeometry x:Key="IconMap">M20.5,3l-0.16,0.03L15,5.1 9,3 3.36,4.9c-0.21,0.07 -0.36,0.25 -0.36,0.48V20.5c0,0.28 0.22,0.5 0.5,0.5l0.16,-0.03L9,18.9l6,2.1 5.64,-1.9c0.21,-0.07 0.36,-0.25 0.36,-0.48V3.5c0,-0.28 -0.22,-0.5 -0.5,-0.5zM15,19l-6,-2.11V5l6,2.11V19z</StreamGeometry>
+  <StreamGeometry x:Key="IconBolt">M7,2v11h3v9l7,-12h-4l4,-8z</StreamGeometry>
+  <StreamGeometry x:Key="IconSparkle">M12,2l1.9,5.4L19.5,9l-5.6,1.6L12,16l-1.9,-5.4L4.5,9l5.6,-1.6L12,2zM19,14l0.9,2.4L22.5,17l-2.6,0.6L19,20l-0.9,-2.4L15.5,17l2.6,-0.6L19,14z</StreamGeometry>
+  <StreamGeometry x:Key="IconCube">M20.5,7.4l-8,-4.3c-0.3,-0.2 -0.7,-0.2 -1,0l-8,4.3C3.2,7.6 3,7.9 3,8.3v7.4c0,0.4 0.2,0.7 0.5,0.9l8,4.3c0.3,0.2 0.7,0.2 1,0l8,-4.3c0.3,-0.2 0.5,-0.5 0.5,-0.9V8.3c0,-0.4 -0.2,-0.7 -0.5,-0.9zM12,4.5l6.1,3.3L12,11.1 5.9,7.8 12,4.5zM5,9.6l6,3.2v6.7l-6,-3.2V9.6zM13,19.5v-6.7l6,-3.2v6.7l-6,3.2z</StreamGeometry>
+  <StreamGeometry x:Key="IconPlayCircle">M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM10,16.5v-9l6,4.5 -6,4.5z</StreamGeometry>
+  <StreamGeometry x:Key="IconTexture">M4,3h16c1.1,0 2,0.9 2,2v14c0,1.1 -0.9,2 -2,2H4c-1.1,0 -2,-0.9 -2,-2V5c0,-1.1 0.9,-2 2,-2zM4,5v5h5V5H4zM11,5v5h9V5h-9zM4,12v7h5v-7H4zM11,12v7h9v-7h-9z</StreamGeometry>
+  <StreamGeometry x:Key="IconVolume">M3,9v6h4l5,5V4L7,9H3zM16.5,12c0,-1.77 -1.02,-3.29 -2.5,-4.03v8.05c1.48,-0.73 2.5,-2.25 2.5,-4.02zM14,3.23v2.06c2.89,0.86 5,3.54 5,6.71s-2.11,5.85 -5,6.71v2.06c4.01,-0.91 7,-4.49 7,-8.77s-2.99,-7.86 -7,-8.77z</StreamGeometry>
+  <StreamGeometry x:Key="IconMovie">M18,3H6C4.9,3 4,3.9 4,5v14c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V5c0,-1.1 -0.9,-2 -2,-2zM8,19H6v-2h2v2zM8,15H6v-2h2v2zM8,11H6V9h2v2zM8,7H6V5h2v2zM13,19h-2v-2h2v2zM13,15h-2v-2h2v2zM13,11h-2V9h2v2zM13,7h-2V5h2v2zM18,19h-2v-2h2v2zM18,15h-2v-2h2v2zM18,11h-2V9h2v2zM18,7h-2V5h2v2z</StreamGeometry>
+  <StreamGeometry x:Key="IconFont">M9.6,3L5,21h2.3l1,-4h5.4l1,4H17L12.4,3H9.6zM9,15l2,-8 2,8H9z</StreamGeometry>
+  <StreamGeometry x:Key="IconText">M4,6h16v2H4V6zM4,11h16v2H4v-2zM4,16h10v2H4v-2z</StreamGeometry>
+  <StreamGeometry x:Key="IconCode">M9.4,16.6L4.8,12l4.6,-4.6L8,6l-6,6 6,6 1.4,-1.4zM14.6,16.6l4.6,-4.6 -4.6,-4.6L16,6l6,6 -6,6 -1.4,-1.4z</StreamGeometry>
+  <StreamGeometry x:Key="IconTable">M20,4H4C2.9,4 2,4.9 2,6v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V6c0,-1.1 -0.9,-2 -2,-2zM8,18H4v-3h4v3zM8,13H4v-3h4v3zM8,8H4V6h4v2zM14,18h-4v-3h4v3zM14,13h-4v-3h4v3zM14,8h-4V6h4v2zM20,18h-4v-3h4v3zM20,13h-4v-3h4v3zM20,8h-4V6h4v2z</StreamGeometry>
+  <StreamGeometry x:Key="IconFit">M7,14H5v5h5v-2H7v-3zM5,10h2V7h3V5H5v5zM17,17h-3v2h5v-5h-2v3zM14,5v2h3v3h2V5h-5z</StreamGeometry>
+  <StreamGeometry x:Key="IconCamera">M9,2L7.17,4H4C2.9,4 2,4.9 2,6v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V6c0,-1.1 -0.9,-2 -2,-2h-3.17L15,2H9zM12,17c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5 5,2.24 5,5 -2.24,5 -5,5zM12,9c-1.66,0 -3,1.34 -3,3s1.34,3 3,3 3,-1.34 3,-3 -1.34,-3 -3,-3z</StreamGeometry>
+  <StreamGeometry x:Key="IconExpand">M5,5h5V3H3v7h2V5zM19,19h-5v2h7v-7h-2v5zM14,3v2h5v5h2V3h-7zM5,14H3v7h7v-2H5v-5z</StreamGeometry>
+  <StreamGeometry x:Key="IconGrid">M3,3h8v8H3V3zM13,3h8v8h-8V3zM3,13h8v8H3v-8zM13,13h8v8h-8v-8z</StreamGeometry>
+  <StreamGeometry x:Key="IconPrev">M6,6h2v12H6zM9.5,12l8.5,6V6z</StreamGeometry>
+  <StreamGeometry x:Key="IconNext">M16,6h2v12h-2zM14.5,12L6,6v12z</StreamGeometry>
+  <StreamGeometry x:Key="IconPlay">M8,5v14l11,-7z</StreamGeometry>
+  <StreamGeometry x:Key="IconPause">M6,5h4v14H6zM14,5h4v14h-4z</StreamGeometry>
+  <StreamGeometry x:Key="IconClose">M18.3,5.71L12,12l6.3,6.29 -1.41,1.42L10.59,13.41 4.29,19.71 2.88,18.29 9.17,12 2.88,5.71 4.29,4.29 10.59,10.59 16.89,4.29z</StreamGeometry>
+  <StreamGeometry x:Key="IconLoop">M7,7h10v3l4,-4 -4,-4v3H5v6h2V7zM17,17H7v-3l-4,4 4,4v-3h12v-6h-2v4z</StreamGeometry>
+</ResourceDictionary>
