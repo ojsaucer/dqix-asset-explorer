@@ -394,7 +394,9 @@ public static class DqixExportMaterialAlpha
 public sealed class DqixModelExportTexture : IDisposable
 {
     public int Model = -1, Material = -1;
+    public int BindingCandidateCount;
     public string MaterialName, TextureName, PaletteName, AssetId, Provenance, ContentSHA256, Reason, Disposition;
+    public string ChosenBankIdentity;
     public bool Textured, Alpha, NativeTexture, FlatColor, DoubleSided;
     public int FlatR, FlatG, FlatB, NativeAlpha = 31;
     public int Width, Height;
@@ -405,7 +407,7 @@ public sealed class DqixModelExportTexture : IDisposable
 
 public sealed class DqixModelResources
 {
-    public const string Version = "dqix-model-cache-12-partial-single-frame-clips";
+    public const string Version = "dqix-model-cache-13-proved-same-container-banks";
     public const string ConverterSHA256 = "b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8";
     public const string Limitations = "STATIC/REST DEFAULT with same-container skeletal clips and same-container material (BTA0) UV SRT / pattern (BTP0) frame animation: bind-neutral rest pose, geometric normals, diffuse lighting, two-sided surfaces. " +
         "Attached clips are same-container evidence only (including compressed character/battle-motion archives within one monster .mon package; apicula --all-animations for skeletal; native decode for material/pattern), sampled at source rate with smooth SRT interpolation by default for skeletal (stepped mode optional), not certified game-time assignment. " +
@@ -462,12 +464,12 @@ public sealed class DqixModelResources
     }
     private sealed class Binding
     {
-        public int Material;
+        public int Material, BindingCandidateCount;
         // Global ordinal of the native model within this resource (0 for single-model files). -1 when only
         // ordinal geometry exists and no native model ordinal could be proven.
         public int Model;
         public string ModelName;
-        public string AssetId, PNGPath, PNGHash, Reason, TextureName, PaletteName;
+        public string AssetId, PNGPath, PNGHash, Reason, TextureName, PaletteName, ChosenBankIdentity;
         // Set when the texels came from another archive in the build, found by unique name. The part
         // stays textured and the report says which bank supplied the pixels.
         public string ExternalBank;
@@ -1637,8 +1639,132 @@ public sealed class DqixModelResources
     // binding evidence. Own TEX0 first (exact raw name and palette), then a sibling NSBTX, then the
     // proved area zone chain, then the gated build-wide identical-copy rule. Ambiguity, a missing
     // palette name and a refused transform give a verdict and leave the material untextured.
+    static SameContainerArchiveSnapshot SameContainerArchive(string workspace, string source, string expectedNativeSHA256, CancellationToken token, out string memberName)
+    {
+        memberName = null;
+        if (String.IsNullOrWhiteSpace(source)) return null;
+        int separator = source.IndexOf('>');
+        if (separator < 0) return null;
+        string archiveRelative = source.Substring(0, separator).Trim().Replace('/', '\\');
+        memberName = source.Substring(separator + 1).Trim();
+        if (archiveRelative.Length == 0 || memberName.Length == 0) return null;
+        string archivePath = LocalPath(workspace, Path.Combine("UNPACKED", "data", archiveRelative));
+        DqixViewerStartup.NoLinks(archivePath);
+        FileInfo info = new FileInfo(archivePath);
+        Check(info.Exists && info.Length > 0 && info.Length <= 128L * 1024L * 1024L, "The model's source GP2 container is unavailable or exceeds the bounded size.");
+        SameContainerArchiveSnapshot archiveSnapshot;
+        lock (sameContainerArchiveGate)
+        {
+            SameContainerArchiveSnapshot snapshot;
+            if (sameContainerArchives.TryGetValue(archivePath, out snapshot) && snapshot.Length == info.Length && snapshot.LastWriteTicks == info.LastWriteTimeUtc.Ticks)
+                archiveSnapshot = snapshot;
+            else
+            {
+                token.ThrowIfCancellationRequested();
+                byte[] bytes = ReadBytes(archivePath, 128 * 1024 * 1024, token);
+                if (sameContainerArchives.Count >= 8) sameContainerArchives.Clear();
+                archiveSnapshot = new SameContainerArchiveSnapshot { Length = info.Length, LastWriteTicks = info.LastWriteTimeUtc.Ticks, Archive = DqixGpcVerifier.Read(bytes) };
+                sameContainerArchives[archivePath] = archiveSnapshot;
+            }
+        }
+        string resolvedMemberName = memberName;
+        DqixGpcVerifier.Member[] modelMembers = archiveSnapshot.Archive.Members.Where(m => String.Equals(m.Name, resolvedMemberName, StringComparison.Ordinal) && Same(m.SHA256, expectedNativeSHA256)).ToArray();
+        if (modelMembers.Length != 1) return null;
+        if (!archiveSnapshot.TextureBanksBuilt)
+        {
+            lock (sameContainerArchiveGate)
+            {
+                if (!archiveSnapshot.TextureBanksBuilt)
+                {
+                    archiveSnapshot.TextureBanks = new Dictionary<string, List<DqixGpcVerifier.Member>>(StringComparer.Ordinal);
+                    foreach (DqixGpcVerifier.Member bank in archiveSnapshot.Archive.Members.Where(m => m.Name.EndsWith(".nsbtx", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        string bankIdentity = source.Substring(0, source.IndexOf('>')).Trim() + "!" + bank.Name + "[index=" + bank.Index.ToString(CultureInfo.InvariantCulture) + ";sha256=" + bank.SHA256 + "]";
+                        DqixNsbtxBankCache.Parsed parsed;
+                        try { parsed = DqixNsbtxBankCache.ParsedFor(bank.Data, bankIdentity, bank.Data.Length); }
+                        catch (Exception error) { if (error is OperationCanceledException) throw; continue; }
+                        foreach (string name in parsed.Textures.Select(t => t.Name).Where(n => !String.IsNullOrEmpty(n)).Distinct(StringComparer.Ordinal))
+                        {
+                            List<DqixGpcVerifier.Member> members;
+                            if (!archiveSnapshot.TextureBanks.TryGetValue(name, out members)) archiveSnapshot.TextureBanks[name] = members = new List<DqixGpcVerifier.Member>();
+                            members.Add(bank);
+                        }
+                    }
+                    archiveSnapshot.TextureBanksBuilt = true;
+                }
+            }
+        }
+        return archiveSnapshot;
+    }
+
+    static bool TrySameContainerTexture(string workspace, string source, string expectedNativeSHA256, Binding binding,
+        DqixTextureEvidence.StaticMaterialBinding pair, DqixNsbmdModel probe, CancellationToken token, out string verdict)
+    {
+        verdict = "";
+        if (pair.PaletteNameBytes == null)
+        { verdict = "same-container rule requires the material's exact texture and palette names"; return false; }
+        string textureName = DqixTextureEvidence.DisplayName(pair.TextureNameBytes);
+        string paletteName = DqixTextureEvidence.DisplayName(pair.PaletteNameBytes);
+        if (String.IsNullOrEmpty(textureName) || textureName.StartsWith("raw16:", StringComparison.Ordinal) ||
+            String.IsNullOrEmpty(paletteName) || paletteName.StartsWith("raw16:", StringComparison.Ordinal))
+        { verdict = "same-container rule requires printable exact texture and palette names"; return false; }
+        string memberName;
+        SameContainerArchiveSnapshot archiveSnapshot;
+        try { archiveSnapshot = SameContainerArchive(workspace, source, expectedNativeSHA256, token, out memberName); }
+        catch (Exception error)
+        {
+            if (error is OperationCanceledException) throw;
+            verdict = "the source GP2 container could not be read for same-container binding: " + error.Message;
+            return false;
+        }
+        if (archiveSnapshot == null) { verdict = "the exact model member/hash was not proved in its source GP2 container"; return false; }
+        int suffix = textureName.LastIndexOf('_');
+        string textureStem = suffix > 0 && suffix < textureName.Length - 1 ? textureName.Substring(0, suffix) : textureName;
+        var exactBanks = new List<KeyValuePair<DqixGpcVerifier.Member, DqixNsbtxBankCache.Parsed>>();
+        List<DqixGpcVerifier.Member> banksForTexture;
+        if (!archiveSnapshot.TextureBanks.TryGetValue(textureName, out banksForTexture)) banksForTexture = new List<DqixGpcVerifier.Member>();
+        foreach (DqixGpcVerifier.Member bank in banksForTexture)
+        {
+            token.ThrowIfCancellationRequested();
+            string bankIdentity = source.Substring(0, source.IndexOf('>')).Trim() + "!" + bank.Name + "[index=" + bank.Index.ToString(CultureInfo.InvariantCulture) + ";sha256=" + bank.SHA256 + "]";
+            DqixNsbtxBankCache.Parsed parsed;
+            try { parsed = DqixNsbtxBankCache.ParsedFor(bank.Data, bankIdentity, bank.Data.Length); }
+            catch (Exception error) { if (error is OperationCanceledException) throw; continue; }
+            int textureMatches = parsed.Textures.Count(t => String.Equals(t.Name, textureName, StringComparison.Ordinal));
+            int paletteMatches = parsed.PaletteNames.Count(p => String.Equals(p, paletteName, StringComparison.Ordinal));
+            if (textureMatches == 1 && paletteMatches == 1) exactBanks.Add(new KeyValuePair<DqixGpcVerifier.Member, DqixNsbtxBankCache.Parsed>(bank, parsed));
+        }
+        binding.BindingCandidateCount = exactBanks.Count;
+        var stemBanks = exactBanks.Where(candidate => String.Equals(Path.GetFileNameWithoutExtension(candidate.Key.Name), textureStem, StringComparison.Ordinal)).ToArray();
+        if (stemBanks.Length != 1)
+        { verdict = "same-container exact texture/palette candidates=" + exactBanks.Count.ToString(CultureInfo.InvariantCulture) + "; matching bank stems=" + stemBanks.Length.ToString(CultureInfo.InvariantCulture) + "; exactly one stem match is required"; return false; }
+        DqixGpcVerifier.Member chosenBank = stemBanks[0].Key;
+        DqixNsbtxBankCache.Parsed chosenParsed = stemBanks[0].Value;
+        string chosenIdentity = source.Substring(0, source.IndexOf('>')).Trim() + "!" + chosenBank.Name + "[index=" + chosenBank.Index.ToString(CultureInfo.InvariantCulture) + ";sha256=" + chosenBank.SHA256 + "]";
+        binding.ChosenBankIdentity = chosenIdentity;
+        DqixNsbmdTexture texture = chosenParsed.Find(textureName);
+        int paletteIndex = -1;
+        for (int i = 0; i < chosenParsed.PaletteNames.Count; i++)
+            if (String.Equals(chosenParsed.PaletteNames[i], paletteName, StringComparison.Ordinal)) { paletteIndex = i; break; }
+        if (texture == null || paletteIndex < 0) { verdict = "the unique stem-matching bank lost its exact texture/palette during decode"; return false; }
+        byte[] rgba = DqixNsbtxBankCache.Decode(chosenParsed, texture, paletteIndex);
+        if (rgba == null) { verdict = "the unique stem-matching bank did not decode pixels"; return false; }
+        string provenance = "rule-chosen same-container GP2 bank; candidates=" + exactBanks.Count.ToString(CultureInfo.InvariantCulture) + "; chosen=" + chosenIdentity;
+        DqixNsbmdTexture chosenTexture = DqixNsbtxBankCache.Copy(texture, rgba, paletteIndex, chosenParsed.Palettes.Count, chosenIdentity, provenance);
+        chosenTexture.BindingCandidateCount = exactBanks.Count;
+        chosenTexture.ChosenBankIdentity = chosenIdentity;
+        probe.Textures.Add(chosenTexture);
+        probe.Palettes.AddRange(chosenParsed.Palettes);
+        probe.PaletteNames.AddRange(chosenParsed.PaletteNames);
+        if (!AcceptGameRuleTexture(binding, pair, probe, chosenTexture, provenance, token, out verdict)) return false;
+        binding.BindingCandidateCount = exactBanks.Count;
+        binding.ChosenBankIdentity = chosenIdentity;
+        return true;
+    }
+
     static bool TryGameRuleTexture(string workspace, Binding binding, DqixTextureEvidence.StaticMaterialBinding pair,
-        byte[] native, string nativePath, DqixTextureEvidence.Resource ownResource,
+        byte[] native, string nativePath, string source, string expectedNativeSHA256, DqixTextureEvidence.Resource ownResource,
         GameRuleCache cache, CancellationToken token, out string verdict)
     {
         verdict = "";
@@ -1648,6 +1774,11 @@ public sealed class DqixModelResources
         string texName = DqixTextureEvidence.DisplayName(pair.TextureNameBytes);
         string palName = pair.PaletteNameBytes == null ? null : DqixTextureEvidence.DisplayName(pair.PaletteNameBytes);
         bool directColour = pair.PaletteNameBytes == null;
+        DqixNsbmdModel probe = new DqixNsbmdModel();
+        probe.ModelName = Path.GetFileNameWithoutExtension(nativePath);
+        DqixNsbmdMaterial synthetic = new DqixNsbmdMaterial();
+        synthetic.Name = "fallback"; synthetic.TextureName = texName; synthetic.PaletteName = palName;
+        probe.Materials.Add(synthetic);
         token.ThrowIfCancellationRequested();
 
         // 1. Own TEX0 from the verified decoded native copy. Own texels are primary: when the
@@ -1698,18 +1829,6 @@ public sealed class DqixModelResources
             }
         }
 
-        // Bank name lookup uses the parsed printable names; the model's own TEX0 above already
-        // matched the exact raw 16 bytes, so a non-printable name that the model itself carries is
-        // already bound.
-        if (texName.StartsWith("raw16:", StringComparison.Ordinal))
-        { verdict = "the texture name is not printable ASCII"; return false; }
-        if (palName != null && palName.StartsWith("raw16:", StringComparison.Ordinal))
-        { verdict = "the palette name is not printable ASCII"; return false; }
-        if (texName.Trim().Length == 0) { verdict = "the material names an empty texture"; return false; }
-
-        // 2. Game banks, in the same order as the export reader: sibling NSBTX file, proved area
-        // zone chain, then the gated build-wide identical-copy rule. The one-material probe model
-        // keeps this binding's exact texture and palette names.
         DqixNsbmdModel resolved = cache.Resolved;
         if (!cache.Attempted)
         {
@@ -1722,12 +1841,31 @@ public sealed class DqixModelResources
             }
         }
         if (resolved == null) { verdict = cache.Error ?? "the native model did not read for texture lookup"; return false; }
-        DqixNsbmdModel probe = new DqixNsbmdModel();
         probe.ModelName = resolved.ModelName;
-        DqixNsbmdMaterial synthetic = new DqixNsbmdMaterial();
-        synthetic.Name = "fallback"; synthetic.TextureName = texName; synthetic.PaletteName = palName;
-        probe.Materials.Add(synthetic);
 
+        // A model with no own TEX0 can use a rule-chosen bank only when its exact source GP2 member,
+        // exact texture/palette pair, and one unique texture-stem bank member all agree.
+        int sourceSeparator = source == null ? -1 : source.IndexOf('>');
+        string sourceContainerExtension = sourceSeparator > 0 ? Path.GetExtension(source.Substring(0, sourceSeparator).Trim()) : "";
+        if (ownResource != null && ownResource.Textures.Count == 0 && String.Equals(sourceContainerExtension, ".gp2", StringComparison.OrdinalIgnoreCase))
+        {
+            string sameContainerVerdict;
+            if (TrySameContainerTexture(workspace, source, expectedNativeSHA256, binding, pair, probe, token, out sameContainerVerdict)) return true;
+            if (!String.IsNullOrEmpty(sameContainerVerdict)) verdict = sameContainerVerdict;
+        }
+
+        // Bank name lookup uses the parsed printable names; the model's own TEX0 above already
+        // matched the exact raw 16 bytes, so a non-printable name that the model itself carries is
+        // already bound.
+        if (texName.StartsWith("raw16:", StringComparison.Ordinal))
+        { verdict = "the texture name is not printable ASCII"; return false; }
+        if (palName != null && palName.StartsWith("raw16:", StringComparison.Ordinal))
+        { verdict = "the palette name is not printable ASCII"; return false; }
+        if (texName.Trim().Length == 0) { verdict = "the material names an empty texture"; return false; }
+
+        // 2. Game banks, in the same order as the export reader: sibling NSBTX file, proved area
+        // zone chain, then the gated build-wide identical-copy rule. The one-material probe model
+        // keeps this binding's exact texture and palette names.
         string directory = Path.GetDirectoryName(nativePath);
         if (!String.IsNullOrEmpty(directory) && Directory.Exists(directory))
         {
@@ -2041,7 +2179,10 @@ public sealed class DqixModelResources
                 Binding binding = new Binding { Model = exported.Model, Material = exported.Material, ModelName = address.ModelName, Address = address,
                     NativeAlpha = exported.NativeAlpha, DoubleSided = exported.DoubleSided };
                 string verdict;
-                if (TryGameRuleTexture(workspace, binding, pair, native, nativePath, resource, gameRuleCache, token, out verdict))
+                bool gameRuleBound = TryGameRuleTexture(workspace, binding, pair, native, nativePath, null, null, resource, gameRuleCache, token, out verdict);
+                exported.BindingCandidateCount = binding.BindingCandidateCount;
+                exported.ChosenBankIdentity = binding.ChosenBankIdentity;
+                if (gameRuleBound)
                 {
                     exported.Pixels = binding.Pixels; binding.Pixels = null;
                     exported.Textured = exported.Pixels != null;
@@ -2105,6 +2246,7 @@ public sealed class DqixModelResources
                     Address = binding.Address, NativeAlpha = binding.NativeAlpha, DoubleSided = binding.DoubleSided,
                     FlatColor = binding.FlatColor, FlatR = binding.FlatR, FlatG = binding.FlatG, FlatB = binding.FlatB,
                     AssetId = binding.AssetId, Alpha = binding.Alpha, NativeTexture = binding.NativeTexture,
+                    BindingCandidateCount = binding.BindingCandidateCount, ChosenBankIdentity = binding.ChosenBankIdentity,
                     Reason = binding.Reason, Disposition = binding.FlatColor ? "native flat material colour (no texture)" : null
                 };
                 if (binding.Pixels != null)
@@ -2134,6 +2276,8 @@ public sealed class DqixModelResources
     {
         public int Material, Model, FlatR, FlatG, FlatB, NativeAlpha = 31;
         public string ModelName, AssetId, PNGPath, PNGHash, Reason, TextureName, PaletteName, ExternalBank;
+        public string ChosenBankIdentity;
+        public int BindingCandidateCount;
         public string TextureOrigin, TextureContentHash, PixelKey;
         public bool Alpha, FlatColor, DoubleSided, NativeTexture;
         public Addressing Address;
@@ -2146,6 +2290,15 @@ public sealed class DqixModelResources
     const int BindingListCacheLimit = 64;
     const int DecodedPixelsCacheLimit = 256;
     const long DecodedPixelsMaxBytes = 64L * 1024L * 1024L;
+    sealed class SameContainerArchiveSnapshot
+    {
+        public long Length, LastWriteTicks;
+        public DqixGpcVerifier.Archive Archive;
+        public bool TextureBanksBuilt;
+        public Dictionary<string, List<DqixGpcVerifier.Member>> TextureBanks;
+    }
+    static readonly Dictionary<string, SameContainerArchiveSnapshot> sameContainerArchives = new Dictionary<string, SameContainerArchiveSnapshot>(StringComparer.OrdinalIgnoreCase);
+    static readonly object sameContainerArchiveGate = new object();
     // Cached bindings must behave like fresh resolutions: callers own their Addressing and the
     // material animation (DqixModelSkin.ApplyMaterialAnimation) mutates it in place. Copy it both
     // into and out of the shared cache so one caller's animated UV transform cannot leak into the
@@ -2217,6 +2370,7 @@ public sealed class DqixModelResources
                         Material = snapshot.Material, Model = snapshot.Model, ModelName = snapshot.ModelName,
                         AssetId = snapshot.AssetId, PNGPath = snapshot.PNGPath, PNGHash = snapshot.PNGHash, Reason = snapshot.Reason,
                         TextureName = snapshot.TextureName, PaletteName = snapshot.PaletteName, ExternalBank = snapshot.ExternalBank,
+                        BindingCandidateCount = snapshot.BindingCandidateCount, ChosenBankIdentity = snapshot.ChosenBankIdentity,
                         Alpha = snapshot.Alpha, FlatColor = snapshot.FlatColor, DoubleSided = snapshot.DoubleSided, NativeTexture = snapshot.NativeTexture,
                         TextureOrigin = snapshot.TextureOrigin, TextureContentHash = snapshot.TextureContentHash,
                         FlatR = snapshot.FlatR, FlatG = snapshot.FlatG, FlatB = snapshot.FlatB, NativeAlpha = snapshot.NativeAlpha,
@@ -2271,6 +2425,7 @@ public sealed class DqixModelResources
                     Material = binding.Material, Model = binding.Model, ModelName = binding.ModelName, AssetId = binding.AssetId,
                     PNGPath = binding.PNGPath, PNGHash = binding.PNGHash, Reason = binding.Reason, TextureName = binding.TextureName,
                     PaletteName = binding.PaletteName, ExternalBank = binding.ExternalBank, Alpha = binding.Alpha,
+                    BindingCandidateCount = binding.BindingCandidateCount, ChosenBankIdentity = binding.ChosenBankIdentity,
                     FlatColor = binding.FlatColor, DoubleSided = binding.DoubleSided, NativeTexture = binding.NativeTexture,
                     TextureOrigin = binding.TextureOrigin, TextureContentHash = binding.TextureContentHash,
                     FlatR = binding.FlatR, FlatG = binding.FlatG, FlatB = binding.FlatB, NativeAlpha = binding.NativeAlpha,
@@ -2475,7 +2630,7 @@ public sealed class DqixModelResources
                     if (binding.Reason.StartsWith("Missing same-source admitted native binding", StringComparison.Ordinal))
                     {
                         string verdict;
-                        if (TryGameRuleTexture(workspace, binding, pair, native, context.NativePath, resource, gameRuleCache, token, out verdict))
+                        if (TryGameRuleTexture(workspace, binding, pair, native, context.NativePath, context.Source, context.NativeSHA256, resource, gameRuleCache, token, out verdict))
                             binding.Reason = null;
                         else
                         {
@@ -5485,6 +5640,7 @@ public sealed class DqixNsbmdNode
 public sealed class DqixNsbmdTexture
 {
     public int Index;
+    public int BindingCandidateCount;
     public string Name;
     public int Format, Width, Height;
     public int DataOffset;
@@ -5499,6 +5655,7 @@ public sealed class DqixNsbmdTexture
     // Provenance of the texels: the container that supplied this image, empty when the model's
     // own TEX0 carried it. Kept on the texture so a report can name the bank per name.
     public string Bank;
+    public string ChosenBankIdentity;
     // The rule that chose those texels: "model TEX0", "sibling bank <file>", "area chain <BANK>"
     // or "unique-name fallback". The last one is a name search, not a proved binding, and the app
     // shows it as such.
