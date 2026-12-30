@@ -494,6 +494,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     {
         if (frame is null) return;
         FlowDiagnostic("monster-frame-result", $"width={frame.Width}; height={frame.Height}; backend={backend}; reason={reason}; context={_modelBrowser.CurrentContext?.Id}; native={_modelBrowser.CurrentContext?.NativePath}");
+        FlowDiagnostic("monster-frame-presenter", $"hostVisible={IsVisible}; hostBounds={Bounds}; viewportVisible={_viewport.IsVisible}; viewportBounds={_viewport.Bounds}; viewportParent={_viewport.Parent?.GetType().Name}");
         var pixels = frame.Pixels.ToArray();
         Dispatch(() =>
         {

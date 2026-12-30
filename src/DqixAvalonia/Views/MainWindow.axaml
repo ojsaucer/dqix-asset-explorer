@@ -459,12 +459,10 @@
                            TextWrapping="Wrap" LineHeight="15" Margin="4,7,4,0" IsVisible="{Binding HasPreviewNote}" />
               </Grid>
 
-              <Grid IsVisible="{Binding ShowModelWorkspace}" RowDefinitions="*">
-                <Grid x:Name="ModelWorkflowContainer" Grid.Row="0" ClipToBounds="True"
-                      AutomationProperties.AutomationId="ModelWorkflowContainer" />
-              </Grid>
+              <Grid x:Name="ModelWorkflowContainer" Grid.Row="0" ClipToBounds="True"
+                    AutomationProperties.AutomationId="ModelWorkflowContainer" />
 
-              <Grid IsVisible="{Binding ShowMapBrowser}" RowDefinitions="Auto,*" RowSpacing="8">
+              <Grid x:Name="MapScenePage" Grid.Row="0" RowDefinitions="Auto,*" RowSpacing="8">
                 <TextBlock x:Name="MapViewSummaryText" Grid.Row="0" Text="Loading the verified map scene view..."
                            FontSize="11.5" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap"
                            AutomationProperties.AutomationId="MapViewSummary" />

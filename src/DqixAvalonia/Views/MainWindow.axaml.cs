@@ -256,6 +256,8 @@ public partial class MainWindow : Window
             or nameof(MainWindowViewModel.ActiveTab)
             or nameof(MainWindowViewModel.ShowModelWorkspace))
         {
+            ModelWorkflowContainer.IsVisible = _vm.ShowModelWorkspace;
+            MapScenePage.IsVisible = _vm.IsMapsPage;
             if (_vm.IsModelWorkspacePage) _ = InitializeModelBrowserAsync();
             if (_monsterWorkflowHost is not null)
             {
@@ -268,6 +270,7 @@ public partial class MainWindow : Window
         if (e.PropertyName is nameof(MainWindowViewModel.ShowMapBrowser) or nameof(MainWindowViewModel.IsMapsPage))
         {
             if (_vm.IsMapsPage) _ = InitializeMapSceneAsync();
+            MapScenePage.IsVisible = _vm.IsMapsPage;
             if (_mapSceneView is not null) _mapSceneView.IsVisible = _vm.IsMapsPage;
         }
         if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset) && _vm.IsMonstersPage)
@@ -321,8 +324,16 @@ public partial class MainWindow : Window
             _monsterWorkflowHost.ShowAnimationList(_vm.ActiveTab?.Kind == TabKind.Animations);
             if (_vm.IsMonstersPage) _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
             else if (_vm.IsModelsPage) _monsterWorkflowHost.SelectModelCode(SelectedModelCode());
+            ModelWorkflowContainer.IsVisible = _vm.ShowModelWorkspace;
             ModelWorkflowContainer.Children.Add(_monsterWorkflowHost);
             _modelBrowser.Activate(null);
+            WriteFlowDiagnostic("model-host-attached", $"category={_vm.SelectedAsset?.Record.CategoryId}; tab={_vm.ActiveTab?.Label}; showModelWorkspace={_vm.ShowModelWorkspace}; hostVisible={_monsterWorkflowHost.IsVisible}; hostBounds={_monsterWorkflowHost.Bounds}; containerVisible={ModelWorkflowContainer.IsVisible}; containerBounds={ModelWorkflowContainer.Bounds}");
+            DispatcherTimer.RunOnce(() =>
+            {
+                var parent = ModelWorkflowContainer.Parent as Control;
+                var grandparent = parent?.Parent as Control;
+                WriteFlowDiagnostic("model-host-layout", $"hostVisible={_monsterWorkflowHost?.IsVisible}; hostBounds={_monsterWorkflowHost?.Bounds}; containerVisible={ModelWorkflowContainer.IsVisible}; containerBounds={ModelWorkflowContainer.Bounds}; parent={parent?.GetType().Name}:{parent?.Bounds}:{parent?.IsVisible}; grandparent={grandparent?.GetType().Name}:{grandparent?.Bounds}:{grandparent?.IsVisible}");
+            }, TimeSpan.FromMilliseconds(500));
         }
         catch (Exception error)
         {
@@ -334,6 +345,14 @@ public partial class MainWindow : Window
                 Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#A7B4C2"))
             });
         }
+    }
+
+    private static void WriteFlowDiagnostic(string stage, string detail)
+    {
+        var path = Environment.GetEnvironmentVariable("DQIX_AVALONIA_FLOW_DIAGNOSTICS");
+        if (string.IsNullOrWhiteSpace(path)) return;
+        try { File.AppendAllText(path, DateTime.UtcNow.ToString("O") + "\t" + stage + "\t" + detail + Environment.NewLine); }
+        catch { }
     }
 
     private string SelectedModelCode()
@@ -371,6 +390,7 @@ public partial class MainWindow : Window
             var options = startup.Library.ModelOptions
                 ?? throw new InvalidDataException("The prepared workspace did not provide map scene options.");
             var mapRoot = DqixAreaScenes.MapFolder(options.Workspace);
+            MapScenePage.IsVisible = _vm.IsMapsPage;
             _mapSceneView = new MapSceneAvaloniaView(options, mapRoot) { IsVisible = _vm.IsMapsPage };
             _mapSceneView.StatusChanged += message => MapViewSummaryText.Text = message;
             MapViewContainer.Children.Add(_mapSceneView);
