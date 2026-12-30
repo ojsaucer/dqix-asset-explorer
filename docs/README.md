@@ -4,6 +4,7 @@ This is the index for project documents. The user front page is [README.md](../R
 
 ## Start here
 
+- Governing files: [AGENTS.md](../AGENTS.md), [ARCHITECTURE.md](../ARCHITECTURE.md), [ACCEPTANCE.md](../ACCEPTANCE.md), [CURRENT_MILESTONE.md](../CURRENT_MILESTONE.md), [LOCAL_ENVIRONMENT.md](../LOCAL_ENVIRONMENT.md).
 - [docs/user/RELEASE_NOTES.md](user/RELEASE_NOTES.md) — what the app does, how to start, and known limits.
 - [docs/workbench/release-notes-suggested.md](workbench/release-notes-suggested.md) — draft release wording for the GitLab release page.
 - [DEPENDENCIES.md](../DEPENDENCIES.md) — build tools and versions.
