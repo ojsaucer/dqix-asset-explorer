@@ -3966,18 +3966,14 @@ public sealed class DqixModelBrowser : Forms.UserControl
             return requested == Dqix.Rendering.RenderBackendKind.OpenGL;
         }
 
-        if (animating) { reason = "software selected: animation playback is active"; return false; }
-        if (mesh != null && mesh.Parts != null && mesh.Parts.Count >= 5 && mesh.Triangles >= 300)
+        if (mesh != null && mesh.Parts != null && mesh.Parts.Count > 0 && mesh.Triangles > 0)
         {
-            reason = "GPU selected: large complex static preview (" + mesh.Triangles + " triangles, " + mesh.Parts.Count + " parts)";
+            reason = (animating ? "GPU selected: animated model preview (" : "GPU selected: model preview (")
+                + mesh.Triangles + " triangles, " + mesh.Parts.Count + " parts)";
             return true;
         }
-        if (mesh != null && mesh.Parts != null && mesh.Parts.Count >= 4 && mesh.Triangles >= 200)
-        {
-            reason = "GPU selected: static multi-part preview (" + mesh.Triangles + " triangles, " + mesh.Parts.Count + " parts)";
-            return true;
-        }
-        reason = mesh == null ? "software selected: no decoded model" : "software selected: static preview below GPU size threshold (" + mesh.Triangles + " triangles, " + mesh.Parts.Count + " parts)";
+        reason = mesh == null || mesh.Parts == null ? "software selected: no decoded model"
+            : "software selected: model has no drawable triangles (" + mesh.Triangles + " triangles, " + mesh.Parts.Count + " parts)";
         return false;
     }
 
