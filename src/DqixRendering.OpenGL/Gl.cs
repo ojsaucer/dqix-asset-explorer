@@ -85,6 +85,8 @@ namespace Dqix.Rendering.OpenGL
         public static extern void glCullFace(uint mode);
         [DllImport("opengl32.dll", EntryPoint = "glFrontFace")]
         public static extern void glFrontFace(uint mode);
+        [DllImport("opengl32.dll", EntryPoint = "glPolygonMode")]
+        public static extern void glPolygonMode(uint face, uint mode);
         [DllImport("opengl32.dll", EntryPoint = "glDepthFunc")]
         public static extern void glDepthFunc(uint func);
         [DllImport("opengl32.dll", EntryPoint = "glDepthMask")]

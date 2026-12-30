@@ -198,6 +198,15 @@ namespace Dqix.Rendering
         // Background as bytes 0..255, matching the software rasterizer default (28, 32, 42).
         public byte BackgroundR = 28, BackgroundG = 32, BackgroundB = 42;
         public bool DrawTextured = true;
+        // Optional viewport lighting. Disabled by default to preserve the existing unlit frame.
+        public bool Lighting;
+        public Vector3 LightDirection = new Vector3(-1f, -2f, -3f);
+        public float Ambient = 150f / 255f;
+        public Vector3 FillDirection = new Vector3(1f, 2f, 3f);
+        public float Fill = 0.25f;
+        public int HighlightPart = -1;
+        public Vector3 HighlightColor = new Vector3(1f, 230f / 255f, 90f / 255f);
+        public bool Wireframe;
         public bool HonorDoubleSided = true;
         // When true, straight-alpha parts (partial alpha, animated opacity, cut-out masks) blend.
         public bool AlphaBlending = true;

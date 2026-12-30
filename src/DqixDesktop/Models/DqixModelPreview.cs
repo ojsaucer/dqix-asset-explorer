@@ -7821,6 +7821,14 @@ public sealed class DqixGpuViewport : IDisposable
         options.BackgroundG = (byte)raster.BackgroundG;
         options.BackgroundB = (byte)raster.BackgroundB;
         options.DrawTextured = raster.DrawTextured;
+        options.Lighting = raster.Lighting;
+        options.LightDirection = new System.Numerics.Vector3((float)raster.LightDirection.X, (float)raster.LightDirection.Y, (float)raster.LightDirection.Z);
+        options.Ambient = (float)raster.Ambient;
+        options.FillDirection = new System.Numerics.Vector3((float)raster.FillDirection.X, (float)raster.FillDirection.Y, (float)raster.FillDirection.Z);
+        options.Fill = (float)raster.Fill;
+        options.HighlightPart = raster.HighlightPart;
+        options.HighlightColor = new System.Numerics.Vector3(raster.HighlightR / 255f, raster.HighlightG / 255f, raster.HighlightB / 255f);
+        options.Wireframe = raster.Wireframe;
         options.HonorDoubleSided = raster.HonorDoubleSided;
         options.AlphaBlending = true;
         // Match DqixModelRasterizer.RenderChain inside the backend. The preview keeps ownership of

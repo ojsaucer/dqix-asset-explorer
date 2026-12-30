@@ -2341,7 +2341,17 @@ public sealed class DqixModelResources
     }
     private List<Binding> ResolveBindings(DqixModelContext context, byte[] native, string copy, Dictionary<string, string> paletteHashes, CancellationToken token)
     {
+        var canonicalIdentity = new StringBuilder();
+        foreach (string id in context.AssetIds.OrderBy(value => value, StringComparer.Ordinal))
+        {
+            DqixViewerAsset asset;
+            canonicalIdentity.Append(id).Append('|');
+            if (library.ById.TryGetValue(id, out asset))
+                canonicalIdentity.Append(asset.Path ?? "").Append('|').Append(asset.PixelHash ?? "");
+            canonicalIdentity.Append('\n');
+        }
         string bindingKey = workspace + "|" + context.Id + "|" + context.SourceSHA256 + "|" + context.NativeSHA256 + "|" +
+            OccurrenceIdentity(context) + "|" + Key(canonicalIdentity.ToString()) + "|" +
             (library.Catalog == null ? "explicit-test-library" : library.Catalog.Fingerprint) + "|" + codeIdentity;
         List<Binding> remembered = TryHydrateBindings(bindingKey, token);
         if (remembered != null) return remembered;

@@ -40,6 +40,8 @@ uniform int uSkinned;
 uniform int uBoneCount;
 out vec2 vUv;
 out vec4 vColor;
+out vec3 vNormal;
+out vec3 vPosition;
 void main() {
     vec4 position = vec4(aPos, 1.0);
     if (uSkinned != 0) {
@@ -72,12 +74,17 @@ void main() {
     }
     vUv = vec2(aUv.x * uUvTransform.x + uUvTransform.z, aUv.y * uUvTransform.y + uUvTransform.w);
     vColor = aColor;
-    gl_Position = uMvp * (uModel * position);
+    vNormal = aNormal;
+    vec4 modelPosition = uModel * position;
+    vPosition = modelPosition.xyz;
+    gl_Position = uMvp * modelPosition;
 }";
 
         const string FragmentShaderSource = @"#version 330 core
 in vec2 vUv;
 in vec4 vColor;
+in vec3 vNormal;
+in vec3 vPosition;
 uniform sampler2D uTexture;
 uniform int uUseTexture;
 uniform vec4 uColor;
@@ -92,6 +99,10 @@ uniform vec4 uSpecular;
 uniform int uApplyNativeOpacity;
 uniform int uNativeAlpha;
 uniform int uIgnoreAlpha;
+uniform vec4 uLighting; // enabled, ambient, fill strength, reserved
+uniform vec4 uLightDirection;
+uniform vec4 uFillDirection;
+uniform vec4 uHighlight;
 out vec4 fragColor;
 int byteOf(float value) { return int(clamp(value, 0.0, 1.0) * 255.0 + 0.5); }
 void main() {
@@ -127,6 +138,20 @@ void main() {
         r = min(255, r + byteOf(uEmission.r) + specR);
         g = min(255, g + byteOf(uEmission.g) + specG);
         b = min(255, b + byteOf(uEmission.b) + specB);
+    }
+    if (uLighting.x > 0.5) {
+        vec3 n = length(vNormal) > 0.000001 ? normalize(vNormal) : normalize(cross(dFdx(vPosition), dFdy(vPosition)));
+        float direct = max(dot(n, normalize(uLightDirection.xyz)), 0.0);
+        float fill = max(dot(n, normalize(uFillDirection.xyz)), 0.0) * uLighting.z;
+        float shade = min(1.0, uLighting.y + direct + fill);
+        r = int(float(r) * shade + 0.5);
+        g = int(float(g) * shade + 0.5);
+        b = int(float(b) * shade + 0.5);
+    }
+    if (uHighlight.w > 0.5) {
+        r = (r + byteOf(uHighlight.x)) / 2;
+        g = (g + byteOf(uHighlight.y)) / 2;
+        b = (b + byteOf(uHighlight.z)) / 2;
     }
     fragColor = vec4(float(r) / 255.0, float(g) / 255.0, float(b) / 255.0, float(a) / 255.0);
 }";
@@ -222,6 +247,7 @@ void main() {
         int uBones, uSkinned, uBoneCount;
         int uApplyMaterial, uMaterialTint, uApplyAmbient, uAmbientTint, uEmission, uSpecular;
         int uApplyNativeOpacity, uNativeAlpha, uIgnoreAlpha;
+        int uLighting, uLightDirection, uFillDirection, uHighlight;
         RenderScene loadedScene;
         long uploadedVertexBytes, uploadedIndexBytes, uploadedTextureBytes;
         int uploadedTriangles, uploadedVertices;
@@ -427,6 +453,10 @@ void main() {
             uApplyNativeOpacity = glGetUniformLocation((uint)program, "uApplyNativeOpacity");
             uNativeAlpha = glGetUniformLocation((uint)program, "uNativeAlpha");
             uIgnoreAlpha = glGetUniformLocation((uint)program, "uIgnoreAlpha");
+            uLighting = glGetUniformLocation((uint)program, "uLighting");
+            uLightDirection = glGetUniformLocation((uint)program, "uLightDirection");
+            uFillDirection = glGetUniformLocation((uint)program, "uFillDirection");
+            uHighlight = glGetUniformLocation((uint)program, "uHighlight");
         }
 
         int Compile(uint type, string source)
@@ -1042,6 +1072,7 @@ void main() {
             Gl.glEnable(Gl.GL_DEPTH_TEST);
             Gl.glDepthFunc(Gl.GL_LESS);
             Gl.glDepthMask(true);
+            Gl.glPolygonMode(0x0408u, options.Wireframe ? 0x1B01u : 0x1B02u); // FRONT_AND_BACK: LINE or FILL
             Gl.glClearColor(options.BackgroundR / 255f, options.BackgroundG / 255f, options.BackgroundB / 255f, 1f);
             Gl.glClear(Gl.GL_COLOR_BUFFER_BIT | Gl.GL_DEPTH_BUFFER_BIT);
 
@@ -1092,6 +1123,7 @@ void main() {
                 Gl.glDisable(Gl.GL_BLEND);
             }
             Gl.glDisable(Gl.GL_CULL_FACE);
+            Gl.glPolygonMode(0x0408u, 0x1B02u);
             finalResult.DrawMilliseconds += (Stopwatch.GetTimestamp() - drawStartTicks) * 1000.0 / Stopwatch.Frequency;
             // glReadPixels below is synchronous for this context and framebuffer. A separate
             // glFinish forces an extra full-pipeline drain and does not change the readback.
@@ -1376,6 +1408,11 @@ void main() {
             glUniform1i(uApplyNativeOpacity, (!ignoreAlpha && !disableNativeOpacity && material.ApplyNativeOpacity) ? 1 : 0);
             glUniform1i(uNativeAlpha, material.NativeAlpha);
             glUniform1i(uIgnoreAlpha, ignoreAlpha ? 1 : 0);
+            glUniform4f(uLighting, options.Lighting ? 1f : 0f, options.Ambient, options.Fill, 0f);
+            glUniform4f(uLightDirection, options.LightDirection.X, options.LightDirection.Y, options.LightDirection.Z, 0f);
+            glUniform4f(uFillDirection, options.FillDirection.X, options.FillDirection.Y, options.FillDirection.Z, 0f);
+            bool highlight = options.HighlightPart == part.Index;
+            glUniform4f(uHighlight, options.HighlightColor.X, options.HighlightColor.Y, options.HighlightColor.Z, highlight ? 1f : 0f);
         }
 
         void DrawPartOpaque(GpuPart part, RenderFrameOptions options, bool forceTwoSided, bool disableNativeOpacity,
