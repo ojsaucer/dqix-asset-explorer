@@ -29,6 +29,8 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
     private readonly object _sceneGate = new();
     private DqixAreaScenes.Scene? _scene;
     private DqixModelCamera? _camera;
+    private IReadOnlyList<CameraPoint> _cameraFitPoints = Array.Empty<CameraPoint>();
+    private double _minimumZoomDistance;
     private readonly DqixModelMesh _renderMesh = new();
     private DqixGpuViewport? _gpuViewport;
     private TopLevel? _renderTopLevel;
@@ -168,19 +170,12 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
             var pitch = resetAngle || _camera is null ? DqixModelThumbnailRecipe.CanonicalPitch : _camera.Pitch;
             var fitParts = 0;
             var fitTriangles = 0;
-            if (resetAngle || _camera is null)
-            {
-                var fullShape = new DqixAreaCamera();
-                fullShape.Fit(_scene.Bounds, width / (double)Math.Max(1, height));
-                _camera = fullShape.Snapshot();
-            }
-            else
-            {
-                var mesh = VisibleGeometryForFit(parts);
-                fitParts = mesh.Parts.Count;
-                fitTriangles = mesh.Triangles;
-                _camera = FrameVisibleMapGeometry(mesh, yaw, pitch, width, height);
-            }
+            var mesh = VisibleGeometryForFit(parts);
+            fitParts = mesh.Parts.Count;
+            fitTriangles = mesh.Triangles;
+            _camera = FrameVisibleMapGeometry(mesh, yaw, pitch, width, height);
+            _cameraFitPoints = MapFitPoints(mesh);
+            _minimumZoomDistance = MinimumMapCameraDistance(_cameraFitPoints, _camera);
             FlowDiagnostic("map-camera-fit", $"area={_area}; viewport={width}x{height}; sceneParts={parts.Count}; fitParts={fitParts}; fitTriangles={fitTriangles}; center={_camera.Center}; radius={_camera.Radius:0.###}; distance={_camera.Distance:0.###}; yaw={_camera.Yaw:0.###}; pitch={_camera.Pitch:0.###}");
         }
         RenderCurrentFrame(width, height);
@@ -320,6 +315,13 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
 
         distance = RequiredMapDistance(points, center, right, up, forward, aspect, tanHalf, targetExtent);
         DqixModelCameraBounds.Fit(mesh, out _, out var radius);
+        // The area viewer starts at a reading scale: retain the projected fit, then move 25%
+        // closer when the camera stays outside the visible map geometry.
+        var candidateDistance = distance * 0.75;
+        var safeDistance = 0.0;
+        foreach (var point in points)
+            safeDistance = Math.Max(safeDistance, -Dot(point - center, forward));
+        distance = Math.Max(candidateDistance, safeDistance + Math.Max(radius * 0.05, 1e-4));
         return new DqixModelCamera
         {
             Center = new(center.X, center.Y, center.Z),
@@ -369,6 +371,24 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
 
     private static double Dot(CameraPoint point, Vector3 direction) =>
         point.X * direction.X + point.Y * direction.Y + point.Z * direction.Z;
+
+    private static IReadOnlyList<CameraPoint> MapFitPoints(DqixModelMesh mesh)
+    {
+        var points = mesh.Parts.SelectMany(part => part.Indices.Select(index => part.Positions[index])).ToList();
+        return DqixModelCameraBounds.WithoutOutliers(points)
+            .Select(point => new CameraPoint(point.X, point.Y, point.Z)).ToList();
+    }
+
+    private static double MinimumMapCameraDistance(IReadOnlyList<CameraPoint> points, DqixModelCamera camera)
+    {
+        if (points.Count == 0) return Math.Max(1e-4, camera.Radius * 0.08);
+        var forward = AvaloniaCameraMath.Normalize(AvaloniaCameraMath.Vector(-Math.Sin(camera.Yaw) * Math.Cos(camera.Pitch),
+            -Math.Sin(camera.Pitch), -Math.Cos(camera.Yaw) * Math.Cos(camera.Pitch)));
+        var center = new CameraPoint(camera.Center.X, camera.Center.Y, camera.Center.Z);
+        var depth = 0.0;
+        foreach (var point in points) depth = Math.Max(depth, -Dot(point - center, forward));
+        return Math.Max(1e-4, depth + Math.Max(camera.Radius * 0.05, 1e-4));
+    }
 
     private void RenderCurrentFrame(int width, int height)
     {
@@ -514,6 +534,7 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
                     _camera.Center.Z + (-dx * right.Z + dy * up.Z) * scale);
             }
             else _camera.Orbit(dx * 0.01, dy * 0.01);
+            _minimumZoomDistance = MinimumMapCameraDistance(_cameraFitPoints, _camera);
         }
         var (width, height) = ViewportPixelSize();
         RenderCurrentFrame(width, height);
@@ -534,7 +555,16 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
 
     private void OnPointerWheelChanged(object? sender, PointerWheelEventArgs e)
     {
-        lock (_sceneGate) _camera?.Zoom(e.Delta.Y > 0 ? 0.88 : 1.14);
+        lock (_sceneGate)
+        {
+            if (_camera is not null)
+            {
+                var factor = e.Delta.Y > 0 ? 0.88 : 1.14;
+                var minimum = Math.Max(Math.Max(1e-4, _camera.Radius * 0.08), _minimumZoomDistance);
+                var maximum = Math.Max(minimum, _camera.Radius * 20.0);
+                _camera.Distance = Math.Clamp(_camera.Distance * factor, minimum, maximum);
+            }
+        }
         var (width, height) = ViewportPixelSize();
         RenderCurrentFrame(width, height);
     }
@@ -551,6 +581,8 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
             _loadCancellation = null;
             _scene?.Dispose();
             _scene = null;
+            _cameraFitPoints = Array.Empty<CameraPoint>();
+            _minimumZoomDistance = 0;
             _gpuViewport?.Dispose();
             _gpuViewport = null;
         }
