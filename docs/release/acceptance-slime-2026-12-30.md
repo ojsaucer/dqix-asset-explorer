@@ -1,3 +1,5 @@
+**Integration update:** Material animation now carries the active clip identity through playback, and the GPU floor disc fill fades at the ring. These changes are in source integration e0743aa and the final release head containing this note. The current release gate is pending. The c828bd7 executable and its prior results below are historical baseline evidence only; use the executable built from the final gated head. In-window material animation, model presentation, disc appearance and all Slime acceptance checks remain **unverified** pending Jay's real-window review.
+
 # Acceptance runbook: Slime monster workflow (2026-12-30)
 
 Updated: 2026-12-31 for release head `c828bd7f9210261c1e06a002a327ac70e9dc3640` on

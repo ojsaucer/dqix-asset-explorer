@@ -1,3 +1,5 @@
+**Integration update:** Map UV addressing and map scene reuse/GPU state optimizations are included in source integration e0743aa and in the final release head containing this note. The current release gate is pending. The c828bd7 executable and measurements below are historical baseline evidence only; do not use that executable for this run. For live acceptance, use the executable built from the final gated head and record its full SHA in the evidence folder. Live viewport framing, repeat/mirror sampling, performance and F02 zoom remain **unverified** until Jay checks them in the real window.
+
 # Acceptance runbook: F02 map workflow and first-frame timing (2026-12-30)
 
 Updated: 2026-12-31 for release head `c828bd7f9210261c1e06a002a327ac70e9dc3640` on

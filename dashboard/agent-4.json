@@ -1,11 +1,11 @@
-{
-  "kind": "dqix-agent",
-  "agent": 4,
-  "work": {
-    "title": "Coverage completion, fidelity and modding foundations",
-    "status": "Review",
-    "scope": "2026-12-30/31 on release/v1.0-integration: ROM-free readiness gates on heads fe463e5, 754ec93 and c828bd7; UI performance analytics schema, headless probe, runner and baseline reports on J:; acceptance runbooks for Slime and F02 updated for head c828bd7 without running them. Earlier coverage work: b244752 baseline reconciliation, 1,605 pending passes identified, modification workspace contract and single-texture round-trip PoC design.",
-    "next": "Jay runs the Slime and F02 acceptance runbooks on the c828bd7 exe when the tag is cut; rerun the UI performance harness after the shell adds its hooks; remaining coverage items (1,605 pending passes, 265 .svn rows) and the modification workspace PoC wait for a master decision.",
-    "proof": "Release head c828bd7f9210261c1e06a002a327ac70e9dc3640. ROM-free gate: 158 suites, 146 passed, 12 skipped, 0 failed, exit 0, 446,774 ms; log J:\\dqix-agent4-gate-c828bd7-2026-12-31\\gate.log and gate-junit.xml; 12 allowlisted skips are missing-ROM-asset suites and are not passes. Test exe DQIXAssetExplorer-c828bd7f9210261c1e06a002a327ac70e9dc3640.exe, 157,135,360 bytes, SHA-256 50f62c2f587999abde468c682f59c2060241ff0c5342548a9c93a03e3b7af9de, version 0.8.0. UI performance baseline commit 762807e, reports J:\\dqix-agent4-ui-performance-2026-12-30\\ui-performance-baseline.json and .csv. Release notes docs/release/release-notes-c828bd7f-2026-12-31.md. Jay tested the exe on 2026-12-31: No more crashes from that scenario."
-  }
+﻿{
+    "kind":  "dqix-agent",
+    "agent":  4,
+    "work":  {
+                 "title":  "Coverage completion, fidelity and modding foundations",
+                 "status":  "Review",
+                 "scope":  "2026-12-31: release paperwork refresh for the five-branch integration (map UV flags, disc fade, map scene/GPU state performance, material animation clip identity); final gate and portable executable pending on final committed head. Earlier gate and acceptance records are historical baselines only.",
+                 "next":  "Run and record the full gate and portable executable on the final integration head; Jay performs the live-window Slime and F02 acceptance.",
+                 "proof":  "Merge inputs: 7931df4, a83d347, 9a64c5b, ce3ba2d, 143e5a2. Final gate/build status pending. Live-window acceptance remains unverified."
+             }
 }
