@@ -4,8 +4,8 @@
     "work":  {
                  "title":  "Coverage completion, fidelity and modding foundations",
                  "status":  "Review",
-                 "scope":  "2026-12-31: release paperwork refresh for the five-branch integration (map UV flags, disc fade, map scene/GPU state performance, material animation clip identity); final gate and portable executable pending on final committed head. Earlier gate and acceptance records are historical baselines only.",
-                 "next":  "Run and record the full gate and portable executable on the final integration head; Jay performs the live-window Slime and F02 acceptance.",
-                 "proof":  "Merge inputs: 7931df4, a83d347, 9a64c5b, ce3ba2d, 143e5a2. Final gate/build status pending. Live-window acceptance remains unverified."
+                 "scope":  "2026-12-31: release paperwork for the five-branch integration (map UV flags, disc fade, map scene/GPU state performance, material-animation clip identity); final gate/build evidence is tied to the exact release head and reported in the integration handoff. Earlier c828bd7 gate and acceptance records remain historical baselines.",
+                 "next":  "Jay runs the Slime and F02 live-window acceptance on the executable built from the exact gated head; verify the result before any release tag.",
+                 "proof":  "Merge inputs: 7931df4, a83d347, 9a64c5b, ce3ba2d, 143e5a2. Reviewed DqixModelResources material ClipName propagation; helper-port drift record refreshed with -EmitBaseline and preserved HistoricDrift. Live-window acceptance remains unverified."
              }
 }
