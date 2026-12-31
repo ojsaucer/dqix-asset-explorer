@@ -608,6 +608,10 @@
                                             </StackPanel>
                                           </Grid>
                                           <TextBlock Text="{Binding MemberPath}" FontSize="9.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" />
+                                          <TextBlock Text="{Binding StoredSize, StringFormat='Stored: {0}'}" FontSize="9.5" Foreground="{StaticResource TextSecondary}" />
+                                          <TextBlock Text="{Binding DecodedSize, StringFormat='Decoded: {0}'}" FontSize="9.5" Foreground="{StaticResource TextSecondary}" />
+                                          <TextBlock Text="{Binding ParentCompression, StringFormat='Parent compressed: {0}'}" FontSize="9.5" Foreground="{StaticResource TextMuted}" />
+                                          <TextBlock Text="{Binding DecodeStatus, StringFormat='Member decode: {0}'}" FontSize="9.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" />
                                           <WrapPanel Orientation="Horizontal">
                                             <Button Classes="small" Content="{Binding OpenLabel}" Command="{Binding #Root.DataContext.OpenDependencyCommand}"
                                                     CommandParameter="{Binding}" IsEnabled="{Binding CanOpen}" Margin="0,0,5,5" />
@@ -617,6 +621,10 @@
                                                     CommandParameter="{Binding}" Margin="0,0,5,5" />
                                             <Button Classes="small" Content="Export" Command="{Binding #Root.DataContext.ExportDependencyCommand}"
                                                     CommandParameter="{Binding}" IsEnabled="{Binding CanExport}" Margin="0,0,5,5" />
+                                            <Button Classes="small" Content="Export raw stored bytes" Command="{Binding #Root.DataContext.ExportRawDependencyCommand}"
+                                                    CommandParameter="{Binding}" IsEnabled="{Binding CanExport}" Margin="0,0,5,5" />
+                                            <Button Classes="small" Content="Export GLB" Command="{Binding #Root.DataContext.ExportConvertedDependencyCommand}"
+                                                    CommandParameter="{Binding}" IsEnabled="{Binding CanExportConverted}" Margin="0,0,5,5" />
                                           </WrapPanel>
                                           <StackPanel IsVisible="{Binding HasUsedBy}" Spacing="3">
                                             <TextBlock Text="{Binding UsedBySummary}" FontSize="10" Foreground="{StaticResource TextSecondary}" />

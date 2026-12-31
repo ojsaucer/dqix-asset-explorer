@@ -31,6 +31,7 @@ namespace Dqix.Preparation
             "DqixRuntimeResourceRoles.cs",
             "DqixModelGeometry.cs",
             "DqixModelResources.cs",
+            "DqixNestedMemberData.cs",
             "DqixThumbnailMasterStore.cs",
             "DqixThumbnailCache.cs",
             "DqixAreaModelManifest.cs",

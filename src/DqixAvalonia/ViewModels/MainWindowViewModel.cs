@@ -156,8 +156,10 @@ public sealed class MainWindowViewModel : ObservableObject
         });
         OpenDependencyCommand = new RelayCommand(parameter =>
         {
-            if (parameter is FileDependencyRowViewModel row && row.TargetRecord is not null)
-                _ = OpenDependencyAsync(row.TargetRecord);
+            if (parameter is FileDependencyRowViewModel row && row.MemberPath.Contains('!'))
+                DependencyActionRequested?.Invoke(this, new DependencyActionEventArgs(DependencyAction.OpenPreview, row));
+            else if (parameter is FileDependencyRowViewModel { TargetRecord: not null } topLevel)
+                _ = OpenDependencyAsync(topLevel.TargetRecord!);
         });
         RevealDependencyCommand = new RelayCommand(parameter =>
         {
@@ -177,6 +179,16 @@ public sealed class MainWindowViewModel : ObservableObject
         {
             if (parameter is FileDependencyRowViewModel row)
                 DependencyActionRequested?.Invoke(this, new DependencyActionEventArgs(DependencyAction.Export, row));
+        });
+        ExportRawDependencyCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is FileDependencyRowViewModel row)
+                DependencyActionRequested?.Invoke(this, new DependencyActionEventArgs(DependencyAction.ExportRaw, row));
+        });
+        ExportConvertedDependencyCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is FileDependencyRowViewModel row)
+                DependencyActionRequested?.Invoke(this, new DependencyActionEventArgs(DependencyAction.ExportConverted, row));
         });
         MarkFavoritesCommand = new RelayCommand(MarkSelectedAsFavorites, () => SelectedAssets.Count > 0);
         ClearSelectionCommand = new RelayCommand(RequestClearSelection, () => SelectedAssets.Count > 0);
@@ -221,6 +233,8 @@ public sealed class MainWindowViewModel : ObservableObject
     public RelayCommand OpenDependencyUseCommand { get; }
     public RelayCommand CopyDependencyPathCommand { get; }
     public RelayCommand ExportDependencyCommand { get; }
+    public RelayCommand ExportRawDependencyCommand { get; }
+    public RelayCommand ExportConvertedDependencyCommand { get; }
     public RelayCommand MarkFavoritesCommand { get; }
     public RelayCommand ClearSelectionCommand { get; }
     public RelayCommand ClearFavoritesCommand { get; }
@@ -2110,6 +2124,34 @@ public sealed class MainWindowViewModel : ObservableObject
                 var size = nested
                     ? target?.ByteSize is { } containerBytes ? $"member size not indexed · container {FormatBytes(containerBytes)}" : "member size not indexed"
                     : target?.ByteSize is { } bytes ? FormatBytes(bytes) : "not indexed";
+                var storedSize = nested ? "unavailable" : size;
+                var decodedSize = nested ? "unavailable" : size;
+                var compression = nested ? "unavailable" : "not nested";
+                var decodeStatus = nested ? "unavailable" : "top-level file";
+                if (nested && physicalPath is not null)
+                {
+                    try
+                    {
+                        var outerBytes = File.ReadAllBytes(physicalPath);
+                        var memberData = DqixArchiveMemberActions.ReadContainerRelation(outerBytes, 0, physicalPath, normalized);
+                        if (!string.Equals(memberData.Layout, "unavailable", StringComparison.OrdinalIgnoreCase))
+                        {
+                            storedSize = FormatBytes(memberData.StoredLength);
+                            size = storedSize;
+                            decodedSize = memberData.DecodedBytes is { } decoded ? FormatBytes(decoded.Length) : "decode unavailable";
+                            var parentPath = normalized[..normalized.LastIndexOf('!')];
+                            var parentData = DqixArchiveMemberActions.ReadContainerRelation(outerBytes, 0, physicalPath, parentPath);
+                            compression = string.Equals(parentData.Layout, "unavailable", StringComparison.OrdinalIgnoreCase)
+                                || parentData.DecodedBytes is null || parentData.StoredBytes is null
+                                ? "unavailable: " + parentData.Reason
+                                : !string.Equals(parentData.StoredSha256, parentData.DecodedSha256, StringComparison.OrdinalIgnoreCase)
+                                    ? "yes (stored and decoded bytes differ)" : "no (stored and decoded bytes match)";
+                            decodeStatus = memberData.DecodedBytes is { Length: > 0 } ? "decoded" : "decode unavailable";
+                        }
+                        else decodeStatus = "unavailable: " + memberData.Reason;
+                    }
+                    catch (Exception ex) { decodeStatus = "unavailable: " + ex.GetBaseException().Message; }
+                }
                 var usedBy = _catalog?.SearchPool
                     .Where(asset => asset.Relations.Any(other =>
                         string.Equals(other.Confidence, "verified", StringComparison.OrdinalIgnoreCase)
@@ -2130,6 +2172,10 @@ public sealed class MainWindowViewModel : ObservableObject
                     Confidence = relation.Confidence ?? "verified",
                     TargetRecord = target,
                     PhysicalContainerPath = physicalPath,
+                    StoredSize = storedSize,
+                    DecodedSize = decodedSize,
+                    ParentCompression = compression,
+                    DecodeStatus = decodeStatus,
                     UsedBy = usedBy
                 };
             }).ToList();

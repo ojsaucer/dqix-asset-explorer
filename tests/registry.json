@@ -2270,7 +2270,7 @@
                                        "Result":  "PASS",
                                        "Date":  "2026-12-31"
                                    },
-                      "Note":  "ROM-free UI contract checks for texture facts and export, UV overlays, verified Used By navigation, model-surface highlighting, and Files dependency navigation and state restoration."
+                      "Note":  "ROM-free UI contract checks for texture facts and export, UV overlays, verified Used By navigation, model-surface highlighting, Files dependency state restoration, and nested member decoding/export via the verified Agent 1 relation paths."
                   },
                   {
                       "Name":  "tests/agent3/Test-DqixMonsterGridDensity.ps1",

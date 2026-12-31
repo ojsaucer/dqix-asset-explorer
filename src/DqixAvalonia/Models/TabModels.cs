@@ -68,13 +68,18 @@ public sealed class FileDependencyRowViewModel
     public required string Confidence { get; init; }
     public ResourceRecord? TargetRecord { get; init; }
     public string? PhysicalContainerPath { get; init; }
+    public string StoredSize { get; init; } = "not resolved";
+    public string DecodedSize { get; init; } = "not resolved";
+    public string ParentCompression { get; init; } = "not checked";
+    public string DecodeStatus { get; init; } = "not decoded";
     public List<DependencyAssetViewModel> UsedBy { get; init; } = new();
     public int UsedByCount => UsedBy.Count;
     public bool HasUsedBy => UsedBy.Count > 0;
     public bool CanOpen => TargetRecord is not null;
-    public string OpenLabel => MemberPath.Contains('!') ? "Open container" : "Open preview";
+    public string OpenLabel => MemberPath.Contains('!') ? "Preview member" : "Open preview";
     public bool CanReveal => TargetRecord?.Type == ResourceType.InventoryFile;
-    public bool CanExport => PhysicalContainerPath is not null && (!MemberPath.Contains('!') || string.Equals(Role, "model", StringComparison.OrdinalIgnoreCase));
+    public bool CanExport => PhysicalContainerPath is not null;
+    public bool CanExportConverted => CanExport && string.Equals(Path.GetExtension(Name), ".nsbmd", StringComparison.OrdinalIgnoreCase);
     public string UsedBySummary => UsedByCount == 0 ? "Used By: 0 verified assets" : $"Used By: {UsedByCount} verified asset(s)";
 }
 
@@ -87,8 +92,11 @@ public sealed class DependencyAssetViewModel
 
 public enum DependencyAction
 {
+    OpenPreview,
     CopyPath,
-    Export
+    Export,
+    ExportRaw,
+    ExportConverted
 }
 
 public sealed class DependencyActionEventArgs(DependencyAction action, FileDependencyRowViewModel row) : EventArgs
