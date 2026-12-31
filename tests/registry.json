@@ -171,7 +171,7 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Thumbnail transparency, material-frame, and clip-default headless check. Verifies Downsample keeps a real pixel for a high-resolution visible model, an all-NativeAlpha-0 effect draws no rest pixel with real transparency but does at the halfway and 80% material frames, the ignore-alpha fallback still works, DefaultClipIndex returns the first clip and only falls back to rest when no clip exists, ClipMaterialFrame and MaterialFrameCount cover native material/pattern animation, and the thumbnail raster version is bumped to dqix-model-raster-11."
+                      "Note":  "Thumbnail transparency and pose headless check. Verifies transparent background and straight-alpha edge normalization, Downsample keeps a real pixel for high-resolution visible geometry, material-frame alpha fallback still works, canonical masters choose exact Stand then Idle at frame 0 and use rest only without either clip, and the thumbnail raster version is dqix-model-raster-12."
                   },
                   {
                       "Name":  "Test-DqixNarc.ps1",

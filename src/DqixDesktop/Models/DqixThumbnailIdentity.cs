@@ -21,14 +21,14 @@ public static class DqixThumbnailContract
 // recorded separately in DqixThumbnailResolvedPose after generation.
 public sealed class DqixThumbnailPoseChoice
 {
-    // "stand-else-first": exact clip named "stand" if present, else clip index 0.
+    // "stand-else-idle": exact clip named "stand", else exact "idle", else rest.
     // "rest": rest pose only, no clip frames.
     // "explicit": use ClipName or ClipIndex exactly (the "material" pose is selected
     //             with ClipIndex = -1 and PoseKind = "material").
-    public string ClipPolicy = "stand-else-first";
+    public string ClipPolicy = "stand-else-idle";
     public string ClipName = "";
     public int ClipIndex = -1;
-    public string FramePolicy = "0-50-80-real-alpha"; // "0-50-80-real-alpha", "0-50-80-material", "explicit", "rest"
+    public string FramePolicy = "first-frame"; // "first-frame", "0-50-80-real-alpha", "0-50-80-material", "explicit", "rest"
     public double FrameFraction = -1.0;               // 0.0..1.0 only when FramePolicy == "explicit"
     public bool AllowOtherClipFallback = true;
     public bool AllowIgnoreAlphaFallback = true;
@@ -55,7 +55,7 @@ public sealed class DqixThumbnailRenderOptions
 {
     // Bump RecipeVersion when the visual recipe, camera recipe, fallback order, colour
     // or alpha rules change. Kept equal to DqixModelPreview.ThumbnailRasterVersion.
-    public string RecipeVersion = "dqix-model-raster-11";
+    public string RecipeVersion = "dqix-model-raster-12";
     public double Yaw = 0.5;
     public double Pitch = 0.15;
     public double TurnedYaw = 0.0;

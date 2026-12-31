@@ -86,7 +86,7 @@ Assert 'ToMaster returns the canonical 256x256 key' ($display.ToMaster().Key -ce
 Assert 'Master identity copies pose and render options' ($pose.ClipPolicy -ne $null -and ![Object]::ReferenceEquals($master.Pose, $pose) -and ![Object]::ReferenceEquals($master.RenderOptions, $render))
 $pose.ClipPolicy = 'rest'
 $render.Yaw = 0.99
-Assert 'Mutating caller options after build does not change the identity' ([DqixThumbnailIdentity]::Master($ctx, $pose, $render).Key -cne $master.Key -and $master.Pose.ClipPolicy -ceq 'stand-else-first' -and $master.RenderOptions.Yaw -eq 0.5)
+Assert 'Mutating caller options after build does not change the identity' ([DqixThumbnailIdentity]::Master($ctx, $pose, $render).Key -cne $master.Key -and $master.Pose.ClipPolicy -ceq 'stand-else-idle' -and $master.RenderOptions.Yaw -eq 0.5)
 Assert 'DisplayKey is lowercased master key plus clamped size' ([DqixThumbnailKey]::DisplayKey($master.MasterKey.ToUpperInvariant(), 0, 9999) -ceq ($master.MasterKey + ':1x256'))
 Assert 'DisplayKey keeps valid display size' ([DqixThumbnailKey]::DisplayKey($master.MasterKey, 44, 44) -ceq ($master.MasterKey + ':44x44'))
 
@@ -95,14 +95,14 @@ $choice = New-Object DqixThumbnailPoseChoice
 $choice.ClipName = 'stand'; $choice.ClipIndex = 2; $choice.FramePolicy = '0-50-80-real-alpha'; $choice.FrameFraction = 0.5
 $choice.AllowOtherClipFallback = $false; $choice.AllowIgnoreAlphaFallback = $false; $choice.AllowRestFallback = $false; $choice.AllowTurnedYawFallback = $false
 $text = $choice.CanonicalText()
-Assert 'Pose choice canonical text is ordered and complete' ($text -ceq 'clippolicy=stand-else-first;clipname=stand;clipindex=2;framepolicy=0-50-80-real-alpha;framefraction=0.5;allowotherclipfallback=false;allowignorealphafallback=false;allowrestfallback=false;allowturnedyawfallback=false')
+Assert 'Pose choice canonical text is ordered and complete' ($text -ceq 'clippolicy=stand-else-idle;clipname=stand;clipindex=2;framepolicy=0-50-80-real-alpha;framefraction=0.5;allowotherclipfallback=false;allowignorealphafallback=false;allowrestfallback=false;allowturnedyawfallback=false')
 $resolved = New-Object DqixThumbnailResolvedPose
 $resolved.PoseKind = 'clip'; $resolved.ClipRule = 'exact-stand'; $resolved.ClipIndex = 1; $resolved.ClipName = 'stand'
 $resolved.FrameFraction = 0.5; $resolved.FrameAttempt = 1
 $resolvedText = $resolved.CanonicalText()
 Assert 'Resolved pose text carries kind, rule, index, name, fraction and attempt' ($resolvedText -ceq 'posekind=clip;cliprule=exact-stand;clipindex=1;clipname=stand;framefraction=0.5;frameattempt=1;usedotherclipfallback=false;usedignorealphafallback=false;usedrestfallback=false;usedturnedyawfallback=false')
 $canonicalRender = [DqixThumbnailRenderOptions]::CanonicalMaster()
-Assert 'Canonical master render defaults' ($canonicalRender.RecipeVersion -ceq 'dqix-model-raster-11' -and $canonicalRender.Yaw -eq 0.5 -and $canonicalRender.Pitch -eq 0.15 -and $canonicalRender.FieldOfView -eq 45 -and $canonicalRender.BackgroundR -eq 28 -and $canonicalRender.BackgroundG -eq 32 -and $canonicalRender.BackgroundB -eq 42 -and $canonicalRender.DrawTextured -and -not $canonicalRender.Lighting)
+Assert 'Canonical master render defaults' ($canonicalRender.RecipeVersion -ceq 'dqix-model-raster-12' -and $canonicalRender.Yaw -eq 0.5 -and $canonicalRender.Pitch -eq 0.15 -and $canonicalRender.FieldOfView -eq 45 -and $canonicalRender.BackgroundR -eq 28 -and $canonicalRender.BackgroundG -eq 32 -and $canonicalRender.BackgroundB -eq 42 -and $canonicalRender.DrawTextured -and -not $canonicalRender.Lighting)
 
 # --- Generator contract surface ---
 Assert 'Generator implements IDqixThumbnailGenerator' ([IDqixThumbnailGenerator].IsAssignableFrom([DqixThumbnailGenerator]))
