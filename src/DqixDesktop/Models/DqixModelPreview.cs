@@ -145,6 +145,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     readonly DqixModelOptions options;
 
     readonly Forms.ListBox choices = new Forms.ListBox();
+    readonly Forms.ToolTip contextReasonToolTip = new Forms.ToolTip();
 
     readonly Forms.TextBox query = new Forms.TextBox(), provenance = new Forms.TextBox();
 
@@ -2194,6 +2195,14 @@ public sealed class DqixModelBrowser : Forms.UserControl
         choices.DrawMode = Forms.DrawMode.OwnerDrawFixed; choices.ItemHeight = DqixThumbnailList.RowHeight;
 
         choices.DrawItem += DrawChoice;
+        choices.MouseMove += delegate(object sender, Forms.MouseEventArgs e)
+        {
+            int at = choices.IndexFromPoint(e.Location);
+            DqixModelContext context = at >= 0 && at < choices.Items.Count ? choices.Items[at] as DqixModelContext : null;
+            DqixEmptyGeometryLabel reason = DqixEmptyGeometryLabelCatalog.FindForContext(context);
+            contextReasonToolTip.SetToolTip(choices, reason == null ? "" : reason.Tooltip);
+        };
+        choices.MouseLeave += delegate { contextReasonToolTip.SetToolTip(choices, ""); };
 
         modelGrid.Appearance = previewAppearance;
 
@@ -2206,6 +2215,14 @@ public sealed class DqixModelBrowser : Forms.UserControl
         };
 
         modelGrid.TilePainted += OnTilePainted;
+        modelGrid.MouseMove += delegate(object sender, Forms.MouseEventArgs e)
+        {
+            DqixTileItem tile = modelGrid.ItemAt(e.Location);
+            DqixModelContext context = tile == null ? null : tile.Tag as DqixModelContext;
+            DqixEmptyGeometryLabel reason = DqixEmptyGeometryLabelCatalog.FindForContext(context);
+            contextReasonToolTip.SetToolTip(modelGrid, reason == null ? "" : reason.Tooltip);
+        };
+        modelGrid.MouseLeave += delegate { contextReasonToolTip.SetToolTip(modelGrid, ""); };
 
         modelGrid.PageRequested += delegate(int direction) { ChangePage(direction); };
 
@@ -3228,6 +3245,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         }
 
         item.Detail = context.OriginalId ?? "";
+        DqixEmptyGeometryLabelCatalog.ApplyForContext(context, item);
 
         return item;
 
@@ -3263,8 +3281,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 }
             }
         }
-        string subtitle = failed ? "preview unavailable" : described.Subtitle;
-        string error = failed ? "preview unavailable" : null;
+        string subtitle = described.Subtitle;
+        string error = !String.IsNullOrEmpty(described.UnavailableReason)
+            ? described.UnavailableReason : failed ? "preview unavailable" : null;
         DqixThumbnailList.PaintRow(e, previewAppearance, image, context.Source, subtitle,
             false, Forms.CheckState.Unchecked, error, image == null && !failed);
     }
@@ -3297,7 +3316,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
         {
             Tag = context, Title = context.Source,
             Subtitle = described.Subtitle, Image = image, ShowCheck = false,
-            Error = failed ? "preview unavailable" : null
+            ShowSubtitle = DqixEmptyGeometryLabelCatalog.FindForContext(context) != null,
+            Error = !String.IsNullOrEmpty(described.UnavailableReason)
+                ? described.UnavailableReason : failed ? "preview unavailable" : null
         };
     }
 
@@ -6991,7 +7012,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
             lock (thumbOps) { thumbOpsClosed = 1; thumbOps.Clear(); thumbOpsPumping = 0; }
             lock (equipmentThumbnailGate) { equipmentThumbnailIndex = null; }
 
-            disposed = true; CancelPending(); searchTimer.Dispose();
+            disposed = true; CancelPending(); searchTimer.Dispose(); contextReasonToolTip.Dispose();
 
             StopAnimationPump(); PinCurrentModelCache(null); restPositions = null;
 

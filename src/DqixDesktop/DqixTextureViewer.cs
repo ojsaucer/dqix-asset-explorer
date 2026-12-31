@@ -1048,6 +1048,7 @@ public sealed class DqixTileItem
     public Bitmap Image;
     public bool Checked;
     public bool ShowCheck;
+    public bool ShowSubtitle;
     public string Error;
 }
 
@@ -1474,6 +1475,7 @@ public sealed class DqixTileGallery : ScrollableControl
     // twice.
     private int CaptionLineHeight { get { return Math.Max(18, TextRenderer.MeasureText("Agjpqy", Font).Height + 1); } }
     private int CaptionBlockHeight(int line) { return showSubtitles ? line * 2 + 2 : line; }
+    private int CaptionBlockHeight(int line, bool itemSubtitle) { return showSubtitles || itemSubtitle ? line * 2 + 2 : line; }
     public Size ImageArea
     {
         get
@@ -1600,6 +1602,11 @@ public sealed class DqixTileGallery : ScrollableControl
         }
         return -1;
     }
+    public DqixTileItem ItemAt(Point location)
+    {
+        int index = IndexAt(location);
+        return index >= 0 && index < items.Count ? items[index] : null;
+    }
     private void ScrollInto(DqixTileItem item)
     {
         int index = items.IndexOf(item);
@@ -1634,7 +1641,8 @@ public sealed class DqixTileGallery : ScrollableControl
     {
         using (Brush back = new SolidBrush(isSelected ? Color.FromArgb(64, 96, 140) : Color.FromArgb(30, 33, 39))) graphics.FillRectangle(back, bounds);
         int captionLine = CaptionLineHeight;
-        Rectangle area = new Rectangle(bounds.X + 5, bounds.Y + 5, bounds.Width - 10, Math.Max(1, bounds.Height - 12 - CaptionBlockHeight(captionLine)));
+        bool classLine = (showSubtitles || item.ShowSubtitle) && !String.IsNullOrEmpty(item.Subtitle);
+        Rectangle area = new Rectangle(bounds.X + 5, bounds.Y + 5, bounds.Width - 10, Math.Max(1, bounds.Height - 12 - CaptionBlockHeight(captionLine, classLine)));
         if (appearance != null) appearance.PaintBackground(graphics, area, area);
         if (item.Image != null)
         {
@@ -1648,7 +1656,6 @@ public sealed class DqixTileGallery : ScrollableControl
         graphics.DrawRectangle(isSelected ? SystemPens.Highlight : SystemPens.ControlDark, bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1);
         if (showChecks && item.ShowCheck) ControlPaint.DrawCheckBox(graphics, CheckBoxBounds(bounds), item.Checked ? ButtonState.Checked : ButtonState.Normal);
         string caption = item.Image != null || item.Error != null ? item.Title : item.Title + " ...";
-        bool classLine = showSubtitles && !String.IsNullOrEmpty(item.Subtitle);
         int captionBottom = bounds.Bottom - 5;
         int captionTop = classLine ? captionBottom - captionLine * 2 - 2 : captionBottom - captionLine;
         TextRenderer.DrawText(graphics, caption ?? "", Font, new Rectangle(bounds.X + 4, captionTop, bounds.Width - 8, captionLine),
