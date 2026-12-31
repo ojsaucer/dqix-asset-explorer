@@ -32,10 +32,39 @@
                   "general"
               ],
     "Tests":  [                  {
+                      "Name":  "tests/Test-DqixNestedMemberData.ps1",
+                      "Area":  "archive",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": true, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "OptionalInputs":  true,
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixNestedMemberData.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31"
+                                   },
+                      "Note":  "Checks plain and packed nested-member ranges, exact stored bytes and explicit unavailable state. Optional RomPath runs six real monster-asset relations and writes evidence; no ROM is required by the gate run."
+                  }, {
+                      "Name":  "tests/agent2/Test-DqixPortablePayload.ps1",
+                      "Area":  "release",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixPortablePayload.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31",
+                                       "DurationSeconds":  180
+                                   },
+                      "Note":  "The suite inspects the launcher PE payload and exercises its fresh, stale and corrupt-folder extraction plus the Avalonia FFmpeg payload probe without a UI. Normal product-window rendering remains a manual check."
+                  }, {
                       "Name":  "tests/agent1/Test-DqixCandidateBatchSelector.ps1",
                       "Area":  "preparation",
                       "Classification":  "rom-free",
-                      "Gate":  false,
+                      "Gate":  true,
+                      "Evidence":  { "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixCandidateBatchSelector.ps1", "Result":  "PASS", "Date":  "2026-12-31" },
                       "Prerequisites":  [],
                       "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
                       "Note":  "Checks absolute and relative prepared-workspace manifest paths and requires a loud requested-versus-selected count error when the candidate batch selector returns zero contexts."
@@ -60,7 +89,8 @@
                       "Name":  "tests/agent1/Test-DqixConvertedExportHashCheck.ps1",
                       "Area":  "export",
                       "Classification":  "rom-free",
-                      "Gate":  false,
+                      "Gate":  true,
+                      "Evidence":  { "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixConvertedExportHashCheck.ps1", "Result":  "PASS", "Date":  "2026-12-31" },
                       "Prerequisites":  [
 
                                         ],
@@ -76,7 +106,8 @@
                       "Name":  "tests/agent1/Test-DqixViewerOffThreadDispose.ps1",
                       "Area":  "shell",
                       "Classification":  "rom-free",
-                      "Gate":  false,
+                      "Gate":  true,
+                      "Evidence":  { "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixViewerOffThreadDispose.ps1", "Result":  "PASS", "Date":  "2026-12-31" },
                       "Prerequisites":  [
 
                                         ],
@@ -6013,7 +6044,8 @@
                       "Name":  "tests/agent1/Test-DqixCoverageCapabilityEvidence.ps1",
                       "Area":  "coverage",
                       "Classification":  "rom-free",
-                      "Gate":  false,
+                      "Gate":  true,
+                      "Evidence":  { "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixCoverageCapabilityEvidence.ps1", "Result":  "PASS", "Date":  "2026-12-31" },
                       "Prerequisites":  [
 
                                         ],

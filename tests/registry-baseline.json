@@ -3,6 +3,7 @@
     "Kind":  "dqix-test-registry-baseline",
     "Note":  "Every suite registered on 2026-12-30. Removing or renaming a listed suite fails Test-DqixTestRegistry.ps1 unless AllowRemovedOrRenamed names it with a non-empty reason.",
     "ExpectedSuites":  [
+                           "tests/Test-DqixNestedMemberData.ps1",
                            "tests/agent3/Test-DqixMemberListing.ps1",
                            "tests/agent1/Test-DqixConvertedExportHashCheck.ps1",
                            "tests/agent1/Test-DqixViewerOffThreadDispose.ps1",
