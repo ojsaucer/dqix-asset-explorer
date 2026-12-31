@@ -364,6 +364,7 @@ void main() {
         Gl.BufferData glBufferData;
         Gl.DeleteBuffers glDeleteBuffers;
         Gl.EnableVertexAttribArray glEnableVertexAttribArray;
+        Gl.DisableVertexAttribArray glDisableVertexAttribArray;
         Gl.VertexAttribPointer glVertexAttribPointer;
         Gl.CreateShader glCreateShader;
         Gl.ShaderSource glShaderSource;
@@ -442,6 +443,7 @@ void main() {
                 glBufferData = Load<Gl.BufferData>(context, "glBufferData");
                 glDeleteBuffers = Load<Gl.DeleteBuffers>(context, "glDeleteBuffers");
                 glEnableVertexAttribArray = Load<Gl.EnableVertexAttribArray>(context, "glEnableVertexAttribArray");
+                glDisableVertexAttribArray = Load<Gl.DisableVertexAttribArray>(context, "glDisableVertexAttribArray");
                 glVertexAttribPointer = Load<Gl.VertexAttribPointer>(context, "glVertexAttribPointer");
                 glCreateShader = Load<Gl.CreateShader>(context, "glCreateShader");
                 glShaderSource = Load<Gl.ShaderSource>(context, "glShaderSource");
@@ -1192,6 +1194,10 @@ void main() {
                 Gl.glEnable(Gl.GL_BLEND);
                 Gl.glBlendFunc(Gl.GL_SRC_ALPHA, Gl.GL_ONE_MINUS_SRC_ALPHA);
                 Gl.glDepthMask(false);
+                // The grid quad is synthesized from gl_VertexID and does not consume model
+                // attributes. A model swap can have deleted the buffers still referenced by
+                // enabled attribute arrays, so disable those arrays before this non-buffer draw.
+                for (uint attribute = 0; attribute <= 5; attribute++) glDisableVertexAttribArray(attribute);
                 Gl.glDrawArrays(Gl.GL_TRIANGLES, 0, 6);
                 Gl.glDepthMask(true);
                 Gl.glDisable(Gl.GL_BLEND);
