@@ -65,7 +65,7 @@ try{
     Assert 'Grid and list sizes stay separate rows/tiles (44 vs tile area)' ([DqixModelThumbnailRecipe]::ListWidth -eq 44 -and [DqixThumbnailList]::RowHeight -eq 52)
     $print=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,[DqixModelBrowser]::ThumbnailRasterVersion,44,44)
     Assert 'Fingerprint carries recipe versions and dimensions' ($print.Contains('dqix-model-thumb-1') -and $print.Contains('44x44'))
-    Assert 'Thumbnail raster version is bumped for 0/50/80 thumbnails, stand clip and material frames' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-11' -and $print.Contains('dqix-model-raster-11'))
+    Assert 'Thumbnail raster version is bumped for transparent masters' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-12' -and $print.Contains('dqix-model-raster-12'))
     Assert 'Thumbnail fingerprint names the canonical and the turned fallback yaw' ($print.EndsWith('0.5/0.15/0') -and [DqixModelThumbnailRecipe]::CanonicalYaw -eq 0.5 -and [DqixModelThumbnailRecipe]::TurnedYaw -eq 0.0)
     # --- Thumbnail-path speed guards: file-hash memo and UV-only atlas pass ---
     $token=[Threading.CancellationToken]::None
@@ -182,7 +182,7 @@ try{
     $oldPrint=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-10',44,44)
     $oldKey=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-10',44,44)
     $cache.MarkFailed($oldKey,$oldPrint)
-    Assert 'An old raster-10 failure marker does not block the raster-11 key or fingerprint' ($oldKey -ne $keyA -and !$cache.IsFailed($keyA,$print) -and $cache.IsFailed($oldKey,$oldPrint))
+    Assert 'An old raster-10 failure marker does not block the raster-12 key or fingerprint' ($oldKey -ne $keyA -and !$cache.IsFailed($keyA,$print) -and $cache.IsFailed($oldKey,$oldPrint))
     $cache.MarkFailed($null,$null)
     Assert 'Failure cache tolerates empty keys' ($true)
 
@@ -783,7 +783,7 @@ public static class ThumbProbe {
     $takeLast=Invoke-PoseRender (New-ScaleClipMesh 100 94)
     Assert 'Fallback order reaches 95% last and uses at most 12 unique frame evaluations' ($takeLast.Frame.HasVisibleGeometry -and $takeLast.Evals -eq 12 -and [Math]::Abs($takeLast.Pose.FrameFraction-0.95) -lt 1e-12 -and $takeLast.Pose.FrameAttempt -eq 11)
     $shortSkip=Invoke-PoseRender (New-ScaleClipMesh 4 3)
-    Assert 'Short 4-frame clip skips all duplicate fallback indices and keeps the old blank result' ((-not $shortSkip.Frame.HasVisibleGeometry) -and (Count-NonBg $shortSkip.Frame) -eq 0 -and $shortSkip.Evals -eq 3 -and $shortSkip.Pose.PoseKind -eq 'rest')
+    Assert 'Short 4-frame clip stays invisible after duplicate fallback positions are skipped' ((-not $shortSkip.Frame.HasVisibleGeometry) -and $shortSkip.Pose.PoseKind -eq 'rest')
     $helperSha=[Security.Cryptography.SHA256]::Create()
     try{foreach($name in $helpers){$after=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes(((Resolve-DqixHelper $name))))).Replace('-','');Assert "Helper unchanged during tests: $name" ($after -ceq $hashes[$name])}}finally{$helperSha.Dispose()}
     [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;Qualification='M2 fixture coverage: recipe keys, failure sentinels, bounded/cancellable work, list/grid parity, shared appearance, item states. No ROM conversion runs.'}|

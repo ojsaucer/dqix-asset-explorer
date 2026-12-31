@@ -84,9 +84,13 @@ Assert 'WithSize clamps to 1..256' ($small.Width -eq 1 -and $small.Height -eq 25
 Assert 'WithSize does not change MasterKey' ($small.MasterKey -ceq $master.MasterKey)
 Assert 'ToMaster returns the canonical 256x256 key' ($display.ToMaster().Key -ceq $master.Key -and $display.ToMaster().IsMaster)
 Assert 'Master identity copies pose and render options' ($pose.ClipPolicy -ne $null -and ![Object]::ReferenceEquals($master.Pose, $pose) -and ![Object]::ReferenceEquals($master.RenderOptions, $render))
+$monsterContext = New-Context 'monster-z000a' 'source-monster' 'native-monster' 'inventory-monster'
+$monsterContext.Source = 'data\pack_lv5\enemy.gp2 > z000a.mon > z000a.cchr > decoded.cchr > z000a.nsbmd'
+$monsterIdentity = [DqixThumbnailIdentity]::Master($monsterContext, [DqixThumbnailPoseChoice]::new(), [DqixThumbnailRenderOptions]::CanonicalMaster())
+Assert 'Verified nested enemy model contexts receive Stand/Idle first-frame master policy' ($monsterIdentity.Pose.ClipPolicy -ceq 'stand-else-idle' -and $monsterIdentity.Pose.FramePolicy -ceq 'first-frame')
 $pose.ClipPolicy = 'rest'
 $render.Yaw = 0.99
-Assert 'Mutating caller options after build does not change the identity' ([DqixThumbnailIdentity]::Master($ctx, $pose, $render).Key -cne $master.Key -and $master.Pose.ClipPolicy -ceq 'stand-else-first' -and $master.RenderOptions.Yaw -eq 0.5)
+Assert 'Mutating caller options after build does not change the identity' ([DqixThumbnailIdentity]::Master($ctx, $pose, $render).Key -cne $master.Key -and $master.Pose.ClipPolicy -ceq 'stand-else-first' -and $master.Pose.FramePolicy -ceq '0-50-80-real-alpha' -and $master.RenderOptions.Yaw -eq 0.5)
 Assert 'DisplayKey is lowercased master key plus clamped size' ([DqixThumbnailKey]::DisplayKey($master.MasterKey.ToUpperInvariant(), 0, 9999) -ceq ($master.MasterKey + ':1x256'))
 Assert 'DisplayKey keeps valid display size' ([DqixThumbnailKey]::DisplayKey($master.MasterKey, 44, 44) -ceq ($master.MasterKey + ':44x44'))
 
@@ -102,7 +106,7 @@ $resolved.FrameFraction = 0.5; $resolved.FrameAttempt = 1
 $resolvedText = $resolved.CanonicalText()
 Assert 'Resolved pose text carries kind, rule, index, name, fraction and attempt' ($resolvedText -ceq 'posekind=clip;cliprule=exact-stand;clipindex=1;clipname=stand;framefraction=0.5;frameattempt=1;usedotherclipfallback=false;usedignorealphafallback=false;usedrestfallback=false;usedturnedyawfallback=false')
 $canonicalRender = [DqixThumbnailRenderOptions]::CanonicalMaster()
-Assert 'Canonical master render defaults' ($canonicalRender.RecipeVersion -ceq 'dqix-model-raster-11' -and $canonicalRender.Yaw -eq 0.5 -and $canonicalRender.Pitch -eq 0.15 -and $canonicalRender.FieldOfView -eq 45 -and $canonicalRender.BackgroundR -eq 28 -and $canonicalRender.BackgroundG -eq 32 -and $canonicalRender.BackgroundB -eq 42 -and $canonicalRender.DrawTextured -and -not $canonicalRender.Lighting)
+Assert 'Canonical master render defaults' ($canonicalRender.RecipeVersion -ceq 'dqix-model-raster-12' -and $canonicalRender.Yaw -eq 0.5 -and $canonicalRender.Pitch -eq 0.15 -and $canonicalRender.FieldOfView -eq 45 -and $canonicalRender.BackgroundR -eq 28 -and $canonicalRender.BackgroundG -eq 32 -and $canonicalRender.BackgroundB -eq 42 -and $canonicalRender.DrawTextured -and -not $canonicalRender.Lighting)
 
 # --- Generator contract surface ---
 Assert 'Generator implements IDqixThumbnailGenerator' ([IDqixThumbnailGenerator].IsAssignableFrom([DqixThumbnailGenerator]))

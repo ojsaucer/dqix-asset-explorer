@@ -3424,7 +3424,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
 
     // Bump when the visual thumbnail recipe or raster fallbacks change so cached blanks rebuild.
-    public const string ThumbnailRasterVersion = "dqix-model-raster-11";
+    public const string ThumbnailRasterVersion = "dqix-model-raster-12";
 
     // Thumbnail raster options use the same face and alpha rules as the main preview: single-sided
     // parts cull back faces, double-sided parts render both faces, and real alpha stays in use.

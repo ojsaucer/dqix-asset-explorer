@@ -121,8 +121,21 @@ try {
     }
     Assert 'Halfway effect pixels use the partial texture alpha (blended with the background)' $blended
 
-    Assert 'Thumbnail raster version is bumped so cached opaque effect thumbnails rebuild' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-11')
-    Assert 'Default clip is the first clip; rest only when the mesh has no clip' ([DqixModelSkin]::DefaultClipIndex($mesh) -eq -1 -and [DqixModelSkin]::DefaultClipIndex($null) -eq -1)
+    Assert 'Thumbnail raster version is bumped so cached opaque masters rebuild' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-12')
+    $defaultPose = [DqixThumbnailPoseChoice]::new()
+    $monsterContext = [DqixModelContext]::new(); $monsterContext.Id = 'monster-stand-fixture'; $monsterContext.Source = 'data\pack_lv5\enemy.gp2 > z000a.mon > z000a.cchr > z000a.nsbmd'
+    $monsterMaster = [DqixThumbnailIdentity]::Master($monsterContext, $defaultPose, [DqixThumbnailRenderOptions]::CanonicalMaster())
+    $fractionMethod = [DqixThumbnailGenerator].GetMethod('ThumbnailFractions', [Reflection.BindingFlags]'NonPublic,Static')
+    $fractions = @($fractionMethod.Invoke($null, @($monsterMaster.Pose)))
+    Assert 'Verified nested enemy model masters choose Stand or Idle and sample only the first frame' ($monsterMaster.Pose.ClipPolicy -eq 'stand-else-idle' -and $monsterMaster.Pose.FramePolicy -eq 'first-frame' -and $fractions.Count -eq 1 -and $fractions[0] -eq 0.0)
+    $transparent = New-Object DqixModelFrame(2, 1)
+    $transparent.Pixels[0] = 25; $transparent.Pixels[1] = 50; $transparent.Pixels[2] = 75; $transparent.Pixels[3] = 128
+    $straightAlpha = [DqixThumbnailGenerator].GetMethod('MakeStraightAlpha', [Reflection.BindingFlags]'NonPublic,Static')
+    Assert 'Thumbnail alpha normalization helper is available' ($null -ne $straightAlpha)
+    $straightArgs = [object[]]@($transparent.PSObject.BaseObject)
+    $straightAlpha.Invoke($null, $straightArgs)
+    Assert 'Transparent background stays clear and a half-alpha edge is converted to straight alpha without dark RGB' ($transparent.Pixels[3] -eq 128 -and $transparent.Pixels[0] -eq 50 -and $transparent.Pixels[1] -eq 100 -and $transparent.Pixels[2] -eq 149 -and $transparent.Pixels[4] -eq 0 -and $transparent.Pixels[7] -eq 0)
+    Assert 'Default clip selection still returns rest when there is no clip' ([DqixModelSkin]::DefaultClipIndex($mesh) -eq -1 -and [DqixModelSkin]::DefaultClipIndex($null) -eq -1)
     $clipForDefault = New-Object DqixModelClip
     $clipForDefault.Name = 'fx'; $clipForDefault.Duration = 0.25
     $trackForDefault = New-Object DqixModelJointTrack

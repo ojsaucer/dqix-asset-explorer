@@ -271,13 +271,29 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                 Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), line, 0, line.Length);
                 for (int x = 0; x < line.Length; x += 4)
                 {
-                    if (line[x] != (byte)options.BackgroundB || line[x + 1] != (byte)options.BackgroundG ||
-                        line[x + 2] != (byte)options.BackgroundR) return true;
+                    if (line[x + 3] != 0) return true;
                 }
             }
             return false;
         }
         finally { image.UnlockBits(data); }
+    }
+
+    // The shared rasterizer stores transparent blends in premultiplied BGRA. Bitmap/PNG
+    // consumers use straight-alpha ARGB, so normalize at this thumbnail boundary to avoid dark edges.
+    static void MakeStraightAlpha(DqixModelFrame frame)
+    {
+        if (frame == null || !frame.TransparentOutput) return;
+        byte[] pixels = frame.Pixels;
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            int alpha = pixels[i + 3];
+            if (alpha == 0) { pixels[i] = pixels[i + 1] = pixels[i + 2] = 0; continue; }
+            if (alpha == 255) continue;
+            pixels[i] = (byte)Math.Min(255, (pixels[i] * 255 + alpha / 2) / alpha);
+            pixels[i + 1] = (byte)Math.Min(255, (pixels[i + 1] * 255 + alpha / 2) / alpha);
+            pixels[i + 2] = (byte)Math.Min(255, (pixels[i + 2] * 255 + alpha / 2) / alpha);
+        }
     }
 
     // ------------------------------------------------------------------------------------
@@ -346,6 +362,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
             if (frame == null || !frame.HasVisibleGeometry)
                 throw new NativeAbortException(DqixThumbnailFallbackReason.NativeNoVisibleGeometry,
                     "Native pose rule produced no visible pixel.");
+            MakeStraightAlpha(frame);
             image = frame.ToBitmap();
             visible = HasNonBackgroundPixel(image, master.RenderOptions);
             if (!visible)
@@ -808,32 +825,16 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
         public override int FindStandOrFirst(out string clipRule)
         {
             clipRule = "none";
-            if (context.Animations == null || context.Animations.Count == 0) return -1;
-            // Fast path: a member whose leaf is exactly "stand" is decoded first; earlier members
-            // are decoded only to count emitted clips before it.
-            int standMember = -1;
-            for (int i = 0; i < context.Animations.Count; i++)
-            {
-                string name = context.Animations[i] == null ? "" : context.Animations[i].Name ?? "";
-                string stem = Path.GetFileNameWithoutExtension(name);
-                if (String.Equals(stem, "stand", StringComparison.Ordinal)) { standMember = i; break; }
-            }
-            if (standMember >= 0)
-            {
-                while (memberCursor <= standMember) ScanNextMember();
-                for (int i = 0; i < clips.Count; i++)
-                    if (String.Equals(clips[i].Name, "stand", StringComparison.Ordinal))
-                    { clipRule = "exact-stand"; return i; }
-            }
-            // General scan in emitted order until an exact "stand" clip is found.
+            EnsureClipCount();
             for (int i = 0; i < clips.Count; i++)
                 if (String.Equals(clips[i].Name, "stand", StringComparison.Ordinal))
                 { clipRule = "exact-stand"; return i; }
-            while (ScanNextMember())
+            if (master.Pose != null && String.Equals(master.Pose.ClipPolicy, "stand-else-idle", StringComparison.Ordinal))
             {
-                for (int i = clips.Count - 1; i >= 0; i--)
-                    if (String.Equals(clips[i].Name, "stand", StringComparison.Ordinal))
-                    { clipRule = "exact-stand"; return i; }
+                for (int i = 0; i < clips.Count; i++)
+                    if (String.Equals(clips[i].Name, "idle", StringComparison.Ordinal))
+                    { clipRule = "exact-idle"; return i; }
+                return -1;
             }
             if (clips.Count > 0) { clipRule = "first-clip"; return 0; }
             return -1;
@@ -962,8 +963,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
             camera.FieldOfView = ro.FieldOfView;
             DqixModelRasterOptions options = RasterOptions(ro, ignoreAlpha);
             if (!AllowTurnedYaw) options.FallbackTurnedYawWhenBlank = false;
-            var frame = new DqixModelFrame(DqixThumbnailContract.MasterWidth, DqixThumbnailContract.MasterHeight,
-                options.BackgroundR, options.BackgroundG, options.BackgroundB);
+            var frame = new DqixModelFrame(DqixThumbnailContract.MasterWidth, DqixThumbnailContract.MasterHeight);
             DqixModelRasterizer.Render(frame, camera, mesh.Parts,
                 delegate(DqixModelPart part)
                 {
@@ -1043,10 +1043,12 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
             }
             var adapter = new ConverterAdapter(mesh, realOptions, ignoreOptions,
                 master.RenderOptions.Yaw, master.RenderOptions.Pitch, master.RenderOptions.FieldOfView,
-                DqixThumbnailContract.MasterWidth, DqixThumbnailContract.MasterHeight, token);
+                DqixThumbnailContract.MasterWidth, DqixThumbnailContract.MasterHeight, token,
+                master.Pose != null && String.Equals(master.Pose.ClipPolicy, "stand-else-idle", StringComparison.Ordinal));
             DqixModelFrame frame;
             frame = RunPoseRule(adapter, master.Pose ?? new DqixThumbnailPoseChoice(),
                 realOptions, ignoreOptions, token, out resolvedPose, out frameEvaluations);
+            MakeStraightAlpha(frame);
             image = frame.ToBitmap();
             visible = HasNonBackgroundPixel(image, master.RenderOptions);
             return true;
@@ -1111,20 +1113,30 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
         readonly double yaw, pitch, fieldOfView;
         readonly int maxWidth, maxHeight;
         readonly CancellationToken token;
+        readonly bool preferStandIdle;
         public ConverterAdapter(DqixModelMesh mesh, DqixModelRasterOptions realOptions, DqixModelRasterOptions ignoreOptions,
-            double yaw, double pitch, double fieldOfView, int maxWidth, int maxHeight, CancellationToken token)
+            double yaw, double pitch, double fieldOfView, int maxWidth, int maxHeight, CancellationToken token, bool preferStandIdle = false)
         {
             this.mesh = mesh; this.realOptions = realOptions; this.ignoreOptions = ignoreOptions;
             this.yaw = yaw; this.pitch = pitch; this.fieldOfView = fieldOfView;
-            this.maxWidth = maxWidth; this.maxHeight = maxHeight; this.token = token;
+            this.maxWidth = maxWidth; this.maxHeight = maxHeight; this.token = token; this.preferStandIdle = preferStandIdle;
         }
         public override int FindStandOrFirst(out string clipRule)
         {
-            if (mesh.Clips == null || mesh.Clips.Count == 0) { clipRule = "none"; return -1; }
-            int chosen = DqixModelSkin.ThumbnailClipIndex(mesh);
-            clipRule = chosen >= 0 && mesh.Clips[chosen] != null && String.Equals(mesh.Clips[chosen].Name, "stand", StringComparison.Ordinal)
-                ? "exact-stand" : "first-clip";
-            return chosen;
+            clipRule = "none";
+            if (mesh.Clips == null || mesh.Clips.Count == 0) return -1;
+            for (int i = 0; i < mesh.Clips.Count; i++)
+                if (mesh.Clips[i] != null && String.Equals(mesh.Clips[i].Name, "stand", StringComparison.Ordinal))
+                { clipRule = "exact-stand"; return i; }
+            if (preferStandIdle)
+            {
+                for (int i = 0; i < mesh.Clips.Count; i++)
+                    if (mesh.Clips[i] != null && String.Equals(mesh.Clips[i].Name, "idle", StringComparison.Ordinal))
+                    { clipRule = "exact-idle"; return i; }
+                return -1;
+            }
+            if (mesh.Clips.Count > 0) { clipRule = "first-clip"; return 0; }
+            return -1;
         }
         public override int FindExplicitClip(string clipName, int clipIndex)
         {
@@ -1180,8 +1192,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
             DqixModelCamera camera = DqixModelThumbnailFraming.Frame(mesh, yaw, pitch, maxWidth, maxHeight);
             camera.FieldOfView = fieldOfView;
             Dictionary<int, DqixModelTexture> textures = FileTextures(mesh, token);
-            var frame = new DqixModelFrame(maxWidth, maxHeight,
-                options.BackgroundR, options.BackgroundG, options.BackgroundB);
+            var frame = new DqixModelFrame(maxWidth, maxHeight);
             DqixModelRasterizer.Render(frame, camera, mesh.Parts,
                 delegate(DqixModelPart part) { DqixModelTexture found; return textures.TryGetValue(part.MaterialIndex, out found) ? found : null; },
                 options, token);
@@ -1246,6 +1257,35 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                         };
                         return frame;
                     }
+                }
+                if (String.Equals(choice.ClipPolicy, "stand-else-idle", StringComparison.Ordinal) &&
+                    String.Equals(choice.FramePolicy, "first-frame", StringComparison.Ordinal))
+                {
+                    // A named Stand/Idle clip is always represented by its first frame. If that
+                    // frame is alpha-hidden, retry that same frame without alpha only; do not
+                    // silently substitute another clip or rest pose.
+                    if (choice.AllowIgnoreAlphaFallback)
+                    {
+                        adapter.ApplyClipFrame(chosen, adapter.ClipFractionTime(chosen, 0.0));
+                        frame = adapter.Render(true);
+                        frameEvaluations++;
+                        if (frame.HasVisibleGeometry)
+                        {
+                            pose = new DqixThumbnailResolvedPose
+                            {
+                                PoseKind = "clip", ClipRule = rule, ClipIndex = chosen, ClipName = adapter.ClipNameAt(chosen),
+                                FrameFraction = 0.0, FrameAttempt = 0, UsedIgnoreAlphaFallback = true,
+                                UsedTurnedYawFallback = frame.UsedTurnedYawFallback
+                            };
+                            return frame;
+                        }
+                    }
+                    pose = new DqixThumbnailResolvedPose
+                    {
+                        PoseKind = "clip", ClipRule = rule, ClipIndex = chosen, ClipName = adapter.ClipNameAt(chosen),
+                        FrameFraction = 0.0, FrameAttempt = 0
+                    };
+                    return frame;
                 }
                 if (choice.AllowOtherClipFallback)
                 {
@@ -1517,6 +1557,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
 
     static double[] Fractions(DqixThumbnailPoseChoice choice)
     {
+        if (String.Equals(choice.FramePolicy, "first-frame", StringComparison.Ordinal)) return new double[] { 0.0 };
         if (String.Equals(choice.FramePolicy, "explicit", StringComparison.Ordinal) &&
             !double.IsNaN(choice.FrameFraction) && !double.IsInfinity(choice.FrameFraction))
         {
