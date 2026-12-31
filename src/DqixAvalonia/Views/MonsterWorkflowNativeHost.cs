@@ -547,13 +547,13 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             ? ""
             : $"Animation preload incomplete: {preparedClipCount}/{totalClipCount} clips prepared, {cachedBytes:N0} bytes cached · {cacheReason}";
         _autoplayNotice = "";
-        RefreshModelState();
+        RefreshModelState(allowAutoplay: true, forceAutoplay: true);
         AlignCameraToThumbnailRecipe();
         var result = _modelBrowser.CurrentResult;
         var mesh = result?.Mesh;
         FlowDiagnostic("monster-model-loaded", $"context={_modelBrowser.CurrentContext?.Id}; native={_modelBrowser.CurrentContext?.NativePath}; disposition={_modelBrowser.CurrentContext?.LastDisposition}; parts={mesh?.Parts.Count ?? 0}; triangles={mesh?.Triangles ?? 0}; textures={RenderedTextureCount}");
     });
-    private void OnModelSelectionChanged() => Dispatch(RefreshModelState);
+    private void OnModelSelectionChanged() => Dispatch(() => RefreshModelState(allowAutoplay: false));
 
     private void AlignCameraToThumbnailRecipe() => FitCameraToThumbnailRecipe(resetAngle: true);
 
@@ -572,7 +572,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         var activeSeconds = activeIndex >= 0
             ? Math.Clamp(_modelBrowser.AnimationFrame / Math.Max(1.0, DqixModelSkin.SampleRate(mesh.Clips[activeIndex])), 0, Math.Max(0, mesh.Clips[activeIndex].Duration))
             : 0;
-        if (standIndex >= 0) DqixModelSkin.Pose(mesh, standIndex, 0);
+        if (DqixModelSkin.Supported(mesh)) DqixModelSkin.Pose(mesh, standIndex >= 0 ? standIndex : -1, 0);
         UpdateGridFloorPlane(mesh);
         var target = DqixModelThumbnailFraming.Frame(mesh, resetAngle ? DqixModelThumbnailRecipe.CanonicalYaw : _modelBrowser.CurrentCamera.Yaw,
             resetAngle ? DqixModelThumbnailRecipe.CanonicalPitch : _modelBrowser.CurrentCamera.Pitch, width, height);
@@ -645,7 +645,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
         if (double.IsPositiveInfinity(minY)) return;
         var height = Math.Max(0.01, maxY - minY);
-        var scale = Math.Max(0.01, height / 12.0);
+        var scale = Math.Max(0.01, height / 6.0);
         _modelBrowser.SetGridFloorPlane(new Vector3((float)((minX + maxX) * 0.5), (float)minY, (float)((minZ + maxZ) * 0.5)), Vector3.UnitY, scale);
 
         void Include(double x, double y, double z)
@@ -655,7 +655,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         }
     }
 
-    private void RefreshModelState()
+    private void RefreshModelState(bool allowAutoplay = true, bool forceAutoplay = false)
     {
         if (_disposed) return;
         if (_pendingModelCode.Length > 0)
@@ -667,7 +667,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
                 ? "Model " + _pendingModelCode + " · no renderable geometry: " + (current?.LastDisposition ?? _modelBrowser.LastError ?? "renderer has no geometry result")
                 : modelMesh.Parts.Count.ToString("N0", CultureInfo.InvariantCulture) + " parts · " + RenderedTextureCount.ToString("N0", CultureInfo.InvariantCulture) + " textures";
             UpdateModelNotice();
-            RefreshClips();
+            RefreshClips(allowAutoplay, forceAutoplay);
             RefreshBoneHierarchy();
             return;
         }
@@ -681,7 +681,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             ? "No renderable geometry: " + (_modelBrowser.CurrentContext?.LastDisposition ?? _modelBrowser.LastError ?? "renderer has no geometry result")
             : mesh.Parts.Count.ToString("N0", CultureInfo.InvariantCulture) + " parts · " + RenderedTextureCount.ToString("N0", CultureInfo.InvariantCulture) + " textures";
         UpdateModelNotice();
-        RefreshClips();
+        RefreshClips(allowAutoplay, forceAutoplay);
         RefreshBoneHierarchy();
     }
 
@@ -693,7 +693,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _selectionNote.Text = baseText;
     }
 
-    private void RefreshClips()
+    private void RefreshClips(bool allowAutoplay = true, bool forceAutoplay = false)
     {
         var sameContext = StringComparer.Ordinal.Equals(_clipsContextId, _selectedContextId);
         var oldName = sameContext ? _activeClipName : null;
@@ -715,7 +715,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         FlowDiagnostic("stand-clip-choice", _standClip is null
             ? $"context={_selectedContextId}; choice=rest pose; reason=no stand/idle-named clip"
             : $"context={_selectedContextId}; choice={_standClip.Name}; reason={StandChoiceReason(_standClip.Name)}; frames={_standClip.Frames}");
-        var startMonsterAutoplay = !sameContext || oldName is null;
+        var startMonsterAutoplay = allowAutoplay && (forceAutoplay || !sameContext || oldName is null);
         if (!sameContext) _pickedClips.Clear();
         var active = choices.FirstOrDefault(choice => StringComparer.Ordinal.Equals(choice.Name, oldName)) ?? _standClip ?? appear;
         _updatingControls = true;
