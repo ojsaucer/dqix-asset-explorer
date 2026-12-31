@@ -23,6 +23,9 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly DqixModelBrowser _modelBrowser;
     private readonly ModelViewport _viewport;
     private readonly TextBlock _heading;
+    private readonly TextBlock _identityLine;
+    private readonly Border _variantMarker;
+    private readonly TextBlock _variantMarkerText;
     private readonly TextBlock _rendererStatus;
     private readonly TextBlock _selectionNote;
     private readonly Slider _frameSlider;
@@ -111,6 +114,23 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         AttachedToVisualTree += OnAttachedToVisualTree;
         DetachedFromVisualTree += OnDetachedFromVisualTree;
         _heading = NewText("Loading verified monster data...", 16, FontWeight.SemiBold);
+        _identityLine = NewText("", 10.5, FontWeight.Normal);
+        _identityLine.Foreground = Brush("#A7B4C2");
+        _identityLine.TextTrimming = TextTrimming.CharacterEllipsis;
+        _variantMarkerText = NewText("", 9, FontWeight.SemiBold);
+        _variantMarkerText.Foreground = Brush("#D5F3E7");
+        _variantMarker = new Border
+        {
+            Background = Brush("#244D40"),
+            BorderBrush = Brush("#397A62"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(6, 2),
+            Margin = new Thickness(8, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            IsVisible = false,
+            Child = _variantMarkerText
+        };
         _rendererStatus = NewText("Renderer: unavailable", 10, FontWeight.Normal);
         _rendererStatus.Foreground = Brush("#8FA2B3");
         _selectionNote = NewText(_semanticIndex.StatusMessage, 11, FontWeight.Normal);
@@ -238,8 +258,14 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _pageGrid.Children.Add(preview);
         preview.Name = "MonsterPreviewPage";
 
+        var title = new StackPanel { Orientation = Orientation.Vertical, Spacing = 1 };
+        var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0 };
+        titleRow.Children.Add(_heading);
+        titleRow.Children.Add(_variantMarker);
+        title.Children.Add(titleRow);
+        title.Children.Add(_identityLine);
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
-        header.Children.Add(_heading);
+        header.Children.Add(title);
         header.Children.Add(_rendererStatus);
         Grid.SetColumn(_rendererStatus, 1);
         var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 7, MinHeight = 0, ClipToBounds = true };
@@ -372,6 +398,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         if (_selectedEntity is null || !StringComparer.OrdinalIgnoreCase.Equals(_selectedEntity.EntityType, "monster"))
         {
             _heading.Text = "Select a monster";
+            UpdateMonsterIdentityHeader();
             _selectionNote.Text = _semanticIndex.IsLoaded
                 ? "The selected catalog row has no matching monster entity in the verified semantic index."
                 : "Monster data unavailable: " + _semanticIndex.StatusMessage;
@@ -382,6 +409,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
         var label = _semanticIndex.EntityLabel(_selectedEntity, "en", DqixSemanticNameMode.InGame);
         _heading.Text = label;
+        UpdateMonsterIdentityHeader();
         var resource = BodyModelResource(_selectedEntity);
         FlowDiagnostic("monster-body-resource", resource is null
             ? "verified model resource=none"
@@ -402,6 +430,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _selectedEntity = null;
         _pendingModelCode = Path.GetFileNameWithoutExtension(modelCode ?? "").Trim();
         _selectedContextId = "";
+        UpdateMonsterIdentityHeader();
         _animationList.Items.Clear();
         RebuildClipButtons(Array.Empty<ClipChoice>());
         if (_pendingModelCode.Length == 0)
@@ -687,15 +716,78 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         var entity = _semanticIndex.Get(_pendingEntityId);
         var resource = entity is null ? null : BodyModelResource(entity);
         var mesh = _modelBrowser.CurrentResult?.Mesh;
-        var model = resource is null ? "unknown" : Path.GetFileNameWithoutExtension(DqixSemanticEntity.FileNameOf(resource.RelativePath));
-        var level = entity?.Level is { } monsterLevel ? " · Lv " + monsterLevel.ToString(CultureInfo.InvariantCulture) : "";
-        _heading.Text = "Model " + model + level;
+        _heading.Text = entity is null ? "Unknown monster" : _semanticIndex.EntityLabel(entity, "en", DqixSemanticNameMode.InGame);
+        UpdateMonsterIdentityHeader();
         _modelBaseNote = mesh is null
             ? "No renderable geometry: " + (_modelBrowser.CurrentContext?.LastDisposition ?? _modelBrowser.LastError ?? "renderer has no geometry result")
             : mesh.Parts.Count.ToString("N0", CultureInfo.InvariantCulture) + " parts · " + RenderedTextureCount.ToString("N0", CultureInfo.InvariantCulture) + " textures";
         UpdateModelNotice();
         RefreshClips(allowAutoplay, forceAutoplay);
         RefreshBoneHierarchy();
+    }
+
+    private void UpdateMonsterIdentityHeader()
+    {
+        var entity = _selectedEntity;
+        if (entity is null || !StringComparer.OrdinalIgnoreCase.Equals(entity.EntityType, "monster"))
+        {
+            _identityLine.Text = "";
+            _variantMarkerText.Text = "";
+            ToolTip.SetTip(_variantMarker, null);
+            _variantMarker.IsVisible = false;
+            return;
+        }
+
+        var hasBestiaryNumber = entity.BestiaryNumber is > 0;
+        var bestiary = hasBestiaryNumber
+            ? "Bestiary #" + entity.BestiaryNumber.GetValueOrDefault().ToString("D3", CultureInfo.InvariantCulture)
+            : "Bestiary unknown";
+        var level = entity.Level.HasValue
+            ? "Level " + entity.Level.Value.ToString(CultureInfo.InvariantCulture)
+            : "Level unknown";
+        var model = !String.IsNullOrWhiteSpace(entity.ModelCode) ? "Model ID " + entity.ModelCode : "Model ID unknown";
+        _identityLine.Text = bestiary + "  |  " + level + "  |  " + model;
+
+        var sharedModel = entity.SharedModelMonsterNumbers.Count > 0;
+        var sameBestiary = entity.SameBestiaryMonsterNumbers.Count > 0;
+        if (!sharedModel && !sameBestiary)
+        {
+            _variantMarkerText.Text = "";
+            ToolTip.SetTip(_variantMarker, null);
+            _variantMarker.IsVisible = false;
+            return;
+        }
+
+        _variantMarkerText.Text = sharedModel
+            ? "Shared model"
+            : hasBestiaryNumber
+                ? "Variant #" + entity.BestiaryNumber.GetValueOrDefault().ToString("D3", CultureInfo.InvariantCulture)
+                : "Variant (bestiary unknown)";
+        ToolTip.SetTip(_variantMarker, ExplainMonsterDuplicate(entity, sharedModel));
+        _variantMarker.IsVisible = true;
+    }
+
+    private string ExplainMonsterDuplicate(DqixSemanticEntity entity, bool sharedModel)
+    {
+        var peerNumbers = sharedModel ? entity.SharedModelMonsterNumbers : entity.SameBestiaryMonsterNumbers;
+        var peers = peerNumbers.Select(number => _semanticIndex.Get("monster:" + number.ToString("D4", CultureInfo.InvariantCulture)))
+            .Where(candidate => candidate is not null).ToArray();
+        var peer = peers.FirstOrDefault(candidate => entity.Level.HasValue && candidate!.Level.HasValue && candidate.Level.Value != entity.Level.Value)
+            ?? peers.FirstOrDefault();
+        if (peer is null)
+            return "The verified index records a related monster row, but does not explain why this record repeats.";
+        var peerName = _semanticIndex.EntityLabel(peer, "en", DqixSemanticNameMode.InGame);
+        var relation = sharedModel
+            ? "model " + (!String.IsNullOrWhiteSpace(entity.ModelCode) ? entity.ModelCode : "unknown")
+            : "bestiary number " + (entity.BestiaryNumber is > 0 ? entity.BestiaryNumber.Value.ToString("D3", CultureInfo.InvariantCulture) : "unknown");
+        if (!sharedModel && entity.BestiaryNumber is not > 0)
+            return "The verified index links these rows while their bestiary numbers are unknown; it does not establish why they repeat.";
+        if (entity.Level.HasValue && peer.Level.HasValue && entity.Level.Value != peer.Level.Value)
+            return "The " + relation + " is also linked to " + peerName + " at level " + peer.Level.Value.ToString(CultureInfo.InvariantCulture)
+                + "; this record is level " + entity.Level.Value.ToString(CultureInfo.InvariantCulture) + ".";
+        if (!sharedModel && !StringComparer.Ordinal.Equals(entity.ModelCode, peer.ModelCode))
+            return "Shares " + relation + " with " + peerName + ", but the model ids differ; the index does not explain the visual difference.";
+        return "The " + relation + " is also linked to " + peerName + "; the index does not say why these records are separate.";
     }
 
     private void UpdateModelNotice()
