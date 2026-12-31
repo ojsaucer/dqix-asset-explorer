@@ -12,7 +12,7 @@ function New-Key([byte[]]$model,[byte[]]$animation,[string]$converter,[string]$v
     [DqixMapConversionCache]::BuildKey($model,$items,$converter,$version,$arguments,$schema)
 }
 function Convert-Stub([string]$path,[byte[]]$bytes){[void][IO.Directory]::CreateDirectory($path);[IO.File]::WriteAllBytes((Join-Path $path 'model.dae'),$bytes);[IO.File]::WriteAllBytes((Join-Path $path 'texture.png'),[byte[]]@(1,3,5,7,9))}
-function Read-Stub([string]$path){$bytes=[IO.File]::ReadAllBytes($path);if($bytes.Length -lt 4 -or [Text.Encoding]::ASCII.GetString($bytes,0,4) -cne 'DAE!'){throw 'Bad DAE test payload'};[Convert]::ToBase64String($bytes)}
+function Read-Stub([string]$path){$bytes=[IO.File]::ReadAllBytes($path);if($bytes.Length -lt 4 -or [Text.Encoding]::ASCII.GetString($bytes,0,4) -cne 'DAE!'){throw 'Bad DAE test payload'};$texture=[IO.File]::ReadAllBytes((Join-Path (Split-Path -Parent $path) 'texture.png'));$decoded=[byte[]]::new(4+$bytes.Length+$texture.Length);[BitConverter]::GetBytes([int]$bytes.Length).CopyTo($decoded,0);$bytes.CopyTo($decoded,4);$texture.CopyTo($decoded,4+$bytes.Length);[Convert]::ToBase64String($decoded)}
 try {
     $model=[byte[]][Text.Encoding]::UTF8.GetBytes('model A');$animation=[byte[]][Text.Encoding]::UTF8.GetBytes('animation A');$converter=('a'*64);$version='3d4e91e';$arguments='convert <source.nsbmd> <source.nsbca> --all-animations -o <converted-directory>'
     $key=New-Key $model $animation $converter $version $arguments
