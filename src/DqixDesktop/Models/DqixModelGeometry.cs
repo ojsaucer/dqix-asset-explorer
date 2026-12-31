@@ -153,6 +153,7 @@ public sealed class DqixModelClip
 // translateY); UV == true means a texture SRT track, false a colour track.
 public sealed class DqixModelMaterialTrack
 {
+    public string ClipName;
     public string Material;
     public int Frames;
     public int[][] Channels;

@@ -1341,13 +1341,23 @@ public static class DqixModelSkin
     // Rest UV is snapshotted into SourceUV on first use so the transform is recomputed from the rest each frame.
     public static void ApplyMaterialAnimation(DqixModelMesh mesh, int frame)
     {
-        ApplyMaterialAnimation(mesh, frame, null);
+        ApplyMaterialAnimation(mesh, null, frame, null);
     }
 
     // Optional pattern texture resolver: maps a native pattern-frame texture name (from BTP0) to a converted
     // PNG path. Used only as a fallback when native extraction did not produce a per-frame PNG (patKey.Path is
     // null or missing on disk); the natively extracted PNG (patKey.Path) takes precedence when present.
     public static void ApplyMaterialAnimation(DqixModelMesh mesh, int frame, Dictionary<string, string> patternTextures)
+    {
+        ApplyMaterialAnimation(mesh, null, frame, patternTextures);
+    }
+
+    public static void ApplyMaterialAnimation(DqixModelMesh mesh, string clipName, int frame)
+    {
+        ApplyMaterialAnimation(mesh, clipName, frame, null);
+    }
+
+    public static void ApplyMaterialAnimation(DqixModelMesh mesh, string clipName, int frame, Dictionary<string, string> patternTextures)
     {
         if (mesh == null || (mesh.MaterialTracks.Count == 0 && mesh.PatternClips.Count == 0)) return;
         // Hot path (playback runs this every displayed frame): no LINQ closures, no per-frame list
@@ -1379,18 +1389,10 @@ public static class DqixModelSkin
             // Restore the loaded colour and alpha state before this frame is applied, so a colour
             // track that ends on a faded frame, or a part with no track, never keeps a stale value.
             ResetMaterialFields(part);
-            // BTA0 (UV) and BMA0 (colour/alpha) have separate tracks per material. Select the first
-            // matching track of each kind instead of letting one FirstOrDefault shadow the other.
-            DqixModelMaterialTrack uvTrack = null, colourTrack = null;
+            // BTA0 (UV) and BMA0 (colour/alpha) have separate tracks per material and clip.
             string materialName = part.MaterialName;
-            for (int t = 0; t < mesh.MaterialTracks.Count; t++)
-            {
-                DqixModelMaterialTrack candidate = mesh.MaterialTracks[t];
-                if (candidate == null || !String.Equals(candidate.Material, materialName, StringComparison.Ordinal)) continue;
-                if (candidate.UV) { if (uvTrack == null) uvTrack = candidate; }
-                else { if (colourTrack == null) colourTrack = candidate; }
-                if (uvTrack != null && colourTrack != null) break;
-            }
+            DqixModelMaterialTrack uvTrack = SelectMaterialTrack(mesh, materialName, clipName, true);
+            DqixModelMaterialTrack colourTrack = SelectMaterialTrack(mesh, materialName, clipName, false);
             if (uvTrack != null) ApplyMaterialUvTrack(part, uvTrack, frame);
             if (colourTrack != null)
             {
@@ -1448,6 +1450,22 @@ public static class DqixModelSkin
                 }
             }
         }
+    }
+
+    public static DqixModelMaterialTrack SelectMaterialTrack(DqixModelMesh mesh, string materialName, string clipName, bool uv)
+    {
+        if (mesh == null || mesh.MaterialTracks == null) return null;
+        for (int i = 0; i < mesh.MaterialTracks.Count; i++)
+        {
+            DqixModelMaterialTrack candidate = mesh.MaterialTracks[i];
+            if (candidate == null || candidate.UV != uv || !String.Equals(candidate.Material, materialName, StringComparison.Ordinal)) continue;
+            // Existing callers without clip identity retain their previous first-match behavior.
+            if (String.IsNullOrEmpty(clipName)) return candidate;
+            if (String.Equals(candidate.ClipName, clipName, StringComparison.OrdinalIgnoreCase)) return candidate;
+        }
+        // Keep legacy, single-animation meshes working. Once any candidate has identity, an absent
+        // clip match is a real absence and must not silently borrow another clip's material values.
+        return null;
     }
 
     [ThreadStatic] static List<System.Windows.Point> materialBaseUvBuffer;

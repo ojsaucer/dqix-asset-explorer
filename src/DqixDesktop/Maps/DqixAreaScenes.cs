@@ -54,6 +54,7 @@ public static class DqixAreaScenes
     }
     public sealed class MaterialTrack
     {
+        public string ClipName;
         public string Material;
         public int Frames;
         public int[][] Channels;
@@ -107,11 +108,12 @@ public static class DqixAreaScenes
         for (int c = 0; c < clips.Count; c++)
         {
             int clip = checked(block + Offset(b, clips.Data + c * 4)); int frames = U16(b, clip + 4);
+            string clipName = DisplayName(b, clips.Names + c * 16);
             Need(frames > 0, "Empty material animation."); var tracks = Dictionary(b, clip + 8, uv ? 40 : 20);
             budget += (long)tracks.Count * frames * 5; Need(budget <= 4194304, "Material animation sample limit.");
             for (int t = 0; t < tracks.Count; t++)
             {
-                var track = new MaterialTrack { Material = DisplayName(b, tracks.Names + t * 16), Frames = frames, UV = uv, Channels = new int[5][] };
+                var track = new MaterialTrack { ClipName = clipName, Material = DisplayName(b, tracks.Names + t * 16), Frames = frames, UV = uv, Channels = new int[5][] };
                 for (int channel = 0; channel < 5; channel++)
                 {
                     int at = tracks.Data + t * (uv ? 40 : 20) + channel * (uv ? 8 : 4);
