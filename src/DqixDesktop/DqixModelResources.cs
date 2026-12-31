@@ -3468,13 +3468,13 @@ public sealed class DqixModelResources
             {
                 token.ThrowIfCancellationRequested();
                 foreach (var track in DqixAreaScenes.ReadMaterialTracks(VerifiedAnimationMemberBytes(member, token), true))
-                    materialTracks.Add(new DqixModelMaterialTrack { Material = track.Material, Frames = track.Frames, Channels = track.Channels, UV = track.UV });
+                    materialTracks.Add(new DqixModelMaterialTrack { ClipName = track.ClipName, Material = track.Material, Frames = track.Frames, Channels = track.Channels, UV = track.UV });
             }
             foreach (DqixAnimationMember member in context.ColourAnimations)
             {
                 token.ThrowIfCancellationRequested();
                 foreach (var track in DqixAreaScenes.ReadMaterialTracks(VerifiedAnimationMemberBytes(member, token), false))
-                    materialTracks.Add(new DqixModelMaterialTrack { Material = track.Material, Frames = track.Frames, Channels = track.Channels, UV = track.UV });
+                    materialTracks.Add(new DqixModelMaterialTrack { ClipName = track.ClipName, Material = track.Material, Frames = track.Frames, Channels = track.Channels, UV = track.UV });
             }
             var patternClips = new List<DqixModelPatternClip>();
             foreach (DqixAnimationMember member in context.PatternAnimations)
@@ -4143,7 +4143,7 @@ public sealed class DqixModelResources
                     {
                         foreach (var track in DqixAreaScenes.ReadMaterialTracks(bytes, true))
                         {
-                            var mt = new DqixModelMaterialTrack { Material = track.Material, Frames = track.Frames, Channels = track.Channels, UV = track.UV };
+                            var mt = new DqixModelMaterialTrack { ClipName = track.ClipName, Material = track.Material, Frames = track.Frames, Channels = track.Channels, UV = track.UV };
                             foreach (var parsed in meshes) parsed.MaterialTracks.Add(mt);
                         }
                     }
@@ -4151,7 +4151,7 @@ public sealed class DqixModelResources
                     {
                         foreach (var track in DqixAreaScenes.ReadMaterialTracks(bytes, false))
                         {
-                            var mt = new DqixModelMaterialTrack { Material = track.Material, Frames = track.Frames, Channels = track.Channels, UV = track.UV };
+                            var mt = new DqixModelMaterialTrack { ClipName = track.ClipName, Material = track.Material, Frames = track.Frames, Channels = track.Channels, UV = track.UV };
                             foreach (var parsed in meshes) parsed.MaterialTracks.Add(mt);
                         }
                     }
