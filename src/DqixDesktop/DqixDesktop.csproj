@@ -45,10 +45,10 @@
     <!-- The three reviewed data files the preparation stages read. They are embedded, so a single file
          carries them, and copied beside the executable, so a source-tree build reads them where it always
          did. A publish does not copy them: the first run writes them into <workspace>\Runtime\contract. -->
-    <None Include="..\..\data\dqix-context-rules.json;..\..\data\dqix-language-evidence.json;..\..\data\dqix-sprite-layout-evidence.json"
+    <None Include="..\..\data\dqix-context-rules.json;..\..\data\dqix-language-evidence.json;..\..\data\dqix-sprite-layout-evidence.json;..\..\data\dqix-empty-geometry-label-evidence.tsv"
           Link="data\%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />
-    <EmbeddedResource Include="..\..\data\dqix-context-rules.json;..\..\data\dqix-language-evidence.json;..\..\data\dqix-sprite-layout-evidence.json"
+    <EmbeddedResource Include="..\..\data\dqix-context-rules.json;..\..\data\dqix-language-evidence.json;..\..\data\dqix-sprite-layout-evidence.json;..\..\data\dqix-empty-geometry-label-evidence.tsv"
           LogicalName="DQIXAssetExplorer.Contract.%(Filename)%(Extension)" />
     <!-- The one authoritative preparation stage table, shared by PowerShell and C#. -->
     <None Include="..\..\data\dqix-preparation-stages.json"

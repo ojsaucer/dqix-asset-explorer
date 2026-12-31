@@ -2212,6 +2212,25 @@
                                    }
                   },
                   {
+                      "Name":  "tests/agent1/Test-DqixEmptyGeometryLabels.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                  },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixEmptyGeometryLabels.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31"
+                                   },
+                      "Note":  "ROM-free checks over the stored 155-context no-mesh evidence and 438 Monster relation hashes: cause labels, unknown-purpose wording, source offsets, exact-key lookup, and zero Monster overlap."
+                  },
+                  {
                       "Name":  "Test-DqixModelThumbnails.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",
