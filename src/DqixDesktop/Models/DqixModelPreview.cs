@@ -1500,17 +1500,29 @@ public sealed class DqixModelBrowser : Forms.UserControl
         raster.MarkerR = 82; raster.MarkerG = 198; raster.MarkerB = 154;
         if (result == null || result.Mesh == null) return;
         DqixModelMesh mesh = result.Mesh;
-        if (skeletonToggle.Checked && mesh.BindPositions != null && mesh.JointParent != null)
+        Point3D[] jointPositions = null;
+        bool needsJoints = skeletonToggle.Checked || selectedJointIndex >= 0;
+        if (needsJoints && DqixModelSkin.Supported(mesh) && mesh.JointParent != null)
         {
-            int count = Math.Min(mesh.BindPositions.Length, mesh.JointParent.Length);
+            int poseClip = clipIndex;
+            double poseTime = clipTime;
+            if (poseClip < 0 && !double.IsNaN(restFallbackClipTime) && mesh.Clips != null && mesh.Clips.Count > 0)
+            {
+                poseClip = 0;
+                poseTime = restFallbackClipTime;
+            }
+            jointPositions = DqixModelSkin.JointWorldPositions(mesh, poseClip, poseTime, smoothMotion);
+        }
+        if (skeletonToggle.Checked && jointPositions != null && mesh.JointParent != null)
+        {
+            int count = Math.Min(jointPositions.Length, mesh.JointParent.Length);
             double jointMark = Math.Max(radius > 0 ? radius : 1.0, 0.01) * 0.025;
             for (int joint = 0; joint < count; joint++)
             {
                 int parent = mesh.JointParent[joint];
-                if (mesh.BindPositions[joint] == null) continue;
-                Point3D p = mesh.BindPositions[joint];
-                if (parent >= 0 && parent < count && parent != joint && mesh.BindPositions[parent] != null)
-                    raster.OverlayLines.Add(new Point3D[] { mesh.BindPositions[parent], p });
+                Point3D p = jointPositions[joint];
+                if (parent >= 0 && parent < count && parent != joint)
+                    raster.OverlayLines.Add(new Point3D[] { jointPositions[parent], p });
                 raster.OverlayLines.Add(new Point3D[] { new Point3D(p.X - jointMark, p.Y, p.Z), new Point3D(p.X + jointMark, p.Y, p.Z) });
                 raster.OverlayLines.Add(new Point3D[] { new Point3D(p.X, p.Y - jointMark, p.Z), new Point3D(p.X, p.Y + jointMark, p.Z) });
                 raster.OverlayLines.Add(new Point3D[] { new Point3D(p.X, p.Y, p.Z - jointMark), new Point3D(p.X, p.Y, p.Z + jointMark) });
@@ -1529,9 +1541,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
                     raster.BoundsLines.Add(new Point3D[] { corners[edges[e, 0]], corners[edges[e, 1]] });
             }
         }
-        if (selectedJointIndex >= 0 && mesh.BindPositions != null && selectedJointIndex < mesh.BindPositions.Length && mesh.BindPositions[selectedJointIndex] != null)
+        if (selectedJointIndex >= 0 && jointPositions != null && selectedJointIndex < jointPositions.Length)
         {
-            Point3D p = mesh.BindPositions[selectedJointIndex];
+            Point3D p = jointPositions[selectedJointIndex];
             double length = Math.Max(radius > 0 ? radius : 1.0, 0.01) * 0.11;
             raster.MarkerLines.Add(new Point3D[] { new Point3D(p.X - length, p.Y, p.Z), new Point3D(p.X + length, p.Y, p.Z) });
             raster.MarkerLines.Add(new Point3D[] { new Point3D(p.X, p.Y - length, p.Z), new Point3D(p.X, p.Y + length, p.Z) });
@@ -4172,6 +4184,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     void RenderSoftwareFrame(DqixModelResult result)
     {
         if (surface == null || result == null) return;
+        // Rebuild rig lines from the exact pose and instance transform used for this frame.
+        BuildOverlay(result);
         Action<DqixModelFrame, string, string> rendered = FrameRendered;
         bool legacySurfaceRequested = surface.IsHandleCreated && surface.Visible;
         if (rendered == null && !legacySurfaceRequested) return;

@@ -1822,7 +1822,7 @@ public static class DqixModelSkin
     }
 
     // World and skin matrices for a clip time, shared by CPU posing and the GPU pose upload.
-    static void ComputeSkinMatrices(DqixModelMesh mesh, int clipIndex, double seconds, bool smooth, out Matrix3D[] skin)
+    static void ComputeJointWorldMatrices(DqixModelMesh mesh, int clipIndex, double seconds, bool smooth, out Matrix3D[] world)
     {
         Check(Supported(mesh), "Skeletal pose is unavailable for this scene.");
         Check(!double.IsNaN(seconds) && !double.IsInfinity(seconds) && seconds >= 0, "Animation time bound.");
@@ -1841,9 +1841,9 @@ public static class DqixModelSkin
                 local[track.Joint] = smooth ? SampleSmooth(track, seconds) : SampleStep(track, seconds);
             }
         }
-        // World matrices, parent before child, iteratively (no recursion): each joint's parent is a
+        // World matrices, parent before child (iterative, no recursion): each joint's parent is a
         // strict tree ancestor, so ordinal order is not safe.
-        var world = PoseBuffer(poseWorldBuffer, joints); poseWorldBuffer = world;
+        world = PoseBuffer(poseWorldBuffer, joints); poseWorldBuffer = world;
         var done = PoseBuffer(poseDoneBuffer, joints); poseDoneBuffer = done;
         Array.Clear(done, 0, joints);
         var chain = PoseBuffer(poseChainBuffer, joints); poseChainBuffer = chain;
@@ -1868,7 +1868,13 @@ public static class DqixModelSkin
                 done[index] = true;
             }
         }
-        // Skin matrices S[j] = inverse bind . world.
+    }
+
+    static void ComputeSkinMatrices(DqixModelMesh mesh, int clipIndex, double seconds, bool smooth, out Matrix3D[] skin)
+    {
+        Matrix3D[] world;
+        ComputeJointWorldMatrices(mesh, clipIndex, seconds, smooth, out world);
+        int joints = mesh.JointParent.Length;
         skin = PoseBuffer(poseSkinBuffer, joints); poseSkinBuffer = skin;
         for (int j = 0; j < joints; j++)
         {
@@ -1877,6 +1883,24 @@ public static class DqixModelSkin
         }
     }
 
+    /// <summary>Returns exact joint origins in model-instance world space for the requested pose.</summary>
+    public static Point3D[] JointWorldPositions(DqixModelMesh mesh, int clipIndex, double seconds, bool smooth)
+    {
+        Check(Supported(mesh), "Skeletal pose is unavailable for this scene.");
+        if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0) seconds = 0;
+        if (clipIndex >= 0 && (mesh.Clips == null || clipIndex >= mesh.Clips.Count)) clipIndex = -1;
+        Matrix3D[] world;
+        ComputeJointWorldMatrices(mesh, clipIndex, seconds, smooth, out world);
+        var points = new Point3D[world.Length];
+        for (int joint = 0; joint < world.Length; joint++)
+        {
+            Point3D point = world[joint].Transform(new Point3D(0, 0, 0));
+            if (!mesh.InstanceWorld.IsIdentity) point = mesh.InstanceWorld.Transform(point);
+            Check(IsFinite(point.X) && IsFinite(point.Y) && IsFinite(point.Z), "Joint world position exceeds finite coordinate bounds.");
+            points[joint] = point;
+        }
+        return points;
+    }
     // Writes the per-joint skin matrices as row-major floats (16 per joint, row-vector convention
     // with the translation in the fourth row). Returns false when the mesh has no usable skin.
     // Used by the GPU viewport upload and by the benchmark pose export.
