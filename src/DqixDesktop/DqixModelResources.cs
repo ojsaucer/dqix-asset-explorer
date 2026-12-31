@@ -5799,6 +5799,9 @@ public sealed class DqixNsbmdShape
     public readonly List<float[]> Positions = new List<float[]>();
     public readonly List<float[]> Normals = new List<float[]>();
     public readonly List<float[]> Texcoords = new List<float[]>();
+    // Parallel to Texcoords: the decoder initializes absent coordinates to (0,0) for geometry
+    // consumers, but an evidence/overlay consumer must distinguish those defaults from a native 0x22 UV command.
+    public readonly List<bool> TexcoordPresent = new List<bool>();
     public readonly List<float[]> Colors = new List<float[]>();
     public readonly List<int> Triangles = new List<int>();
     public int PrimitiveCount;
@@ -8033,6 +8036,7 @@ public static class DqixNsbmd
                     shape.Positions.Add(new float[] { vertex[0], vertex[1], vertex[2] });
                     shape.Normals.Add(normal == null ? new float[] { 0, 1, 0 } : normal);
                     shape.Texcoords.Add(uv == null ? new float[] { 0, 0 } : uv);
+                    shape.TexcoordPresent.Add(uv != null);
                     shape.Colors.Add(colour == null ? new float[] { 1, 1, 1 } : colour);
                     shape.VertexSlots.Add(gpuSlot);
                     shape.VertexScales.Add(new float[] { gpuScale[0], gpuScale[1], gpuScale[2] });
@@ -11262,6 +11266,26 @@ public static class DqixArchiveTree
 // of them. The panel holds views rather than readers so it still compiles on its own.
 public static class DqixArchiveMemberActions
 {
+    // Read-only relation API used by Files consumers that need source facts and bytes together.
+    // The relation path is the exact SEMANTIC_INDEX RelativePath (for example
+    // UNPACKED/data/data/prm/mon_data.gp2!mon_data_it.nat); this method resolves the outer FAT file
+    // and every nested member through the existing ROM and container readers.
+    public static DqixRelationMemberData ReadRelationFromRom(string romPath, string semanticRelativePath)
+    {
+        return DqixNestedMemberDataReader.ReadRelationFromRom(romPath, semanticRelativePath);
+    }
+
+    public static List<DqixRelationMemberData> ReadRelationsFromRom(string romPath, IEnumerable<string> semanticRelativePaths)
+    {
+        return DqixNestedMemberDataReader.ReadRelationsFromRom(romPath, semanticRelativePaths);
+    }
+
+    public static DqixRelationMemberData ReadContainerRelation(byte[] sourceBytes, long sourceOffset,
+        string sourceName, string semanticRelativePath)
+    {
+        return DqixNestedMemberDataReader.ReadContainerRelation(sourceBytes, sourceOffset, sourceName, semanticRelativePath);
+    }
+
     public static List<DqixArchiveMemberView> Members(string archivePath)
     {
         return ReadMembers(archivePath, true);

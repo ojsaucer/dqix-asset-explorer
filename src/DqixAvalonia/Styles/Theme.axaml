@@ -226,6 +226,15 @@
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="MinHeight" Value="112" />
   </Style>
+  <Style Selector="ScrollViewer.densitySmall Border.monsterGridCardFrame">
+    <Setter Property="MinHeight" Value="88" />
+  </Style>
+  <Style Selector="ScrollViewer.densityMedium Border.monsterGridCardFrame">
+    <Setter Property="MinHeight" Value="112" />
+  </Style>
+  <Style Selector="ScrollViewer.densityLarge Border.monsterGridCardFrame">
+    <Setter Property="MinHeight" Value="156" />
+  </Style>
   <Style Selector="Border.monsterGridCardFrame.selected">
     <Setter Property="BorderBrush" Value="{StaticResource Accent}" />
     <Setter Property="BorderThickness" Value="2" />

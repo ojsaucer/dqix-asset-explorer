@@ -32,6 +32,9 @@ public partial class MainWindow : Window
     private bool _hasSavedPreferences;
     private bool _selectionSyncScheduled;
     private bool _monsterGridLayout = true;
+    private int _monsterGridColumns = 3;
+    private string _lastDetailScrollAssetId = "";
+    private readonly Dictionary<string, double> _detailScrollOffsets = new(StringComparer.OrdinalIgnoreCase);
     private bool _modelBrowserInitializationStarted;
     private bool _mapSceneInitializationStarted;
     private string? _pendingModelContextName;
@@ -58,6 +61,7 @@ public partial class MainWindow : Window
     public MainWindow(MainWindowViewModel viewModel) : this()
     {
         _vm = viewModel;
+        _monsterGridColumns = viewModel.MonsterGridColumns;
         _pendingModelContextName = viewModel.InitialModelContextName;
         DataContext = viewModel;
         UpdateMonsterBrowserPresentation();
@@ -81,9 +85,21 @@ public partial class MainWindow : Window
 
         _vm.ClearSelectionRequested += OnClearSelectionRequested;
         _vm.PropertyChanged += OnViewModelPropertyChanged;
+        _vm.DependencyActionRequested += OnDependencyActionRequested;
+        DetailSectionsScrollViewer.ScrollChanged += OnDetailSectionsScrollChanged;
+        _lastDetailScrollAssetId = _vm.SelectedAsset?.Id ?? "";
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         Opened += OnOpened;
         Closing += OnClosing;
+    }
+
+    private async void OnCopyStatisticValue(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.CommandParameter is not StatisticRow row)
+            return;
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is not null)
+            await clipboard.SetTextAsync(row.CopyText);
     }
 
     private async void OnOpened(object? sender, EventArgs e)
@@ -255,6 +271,7 @@ public partial class MainWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset)) RestoreDetailScrollForSelection();
         if ((e.PropertyName is nameof(MainWindowViewModel.ShowModelWorkspace) or nameof(MainWindowViewModel.IsModelWorkspacePage))
             && _vm.IsModelWorkspacePage)
         {
@@ -273,6 +290,7 @@ public partial class MainWindow : Window
             {
                 _monsterWorkflowHost.IsVisible = _vm.IsMonstersPage || _vm.IsModelsPage;
                 _monsterWorkflowHost.ShowRigAndBones(_vm.ActiveTab?.Kind == TabKind.RigAndBones);
+                _monsterWorkflowHost.ShowTexturesTab(_vm.IsMonstersPage && _vm.ActiveTab?.Kind == TabKind.Textures);
                 if (e.PropertyName == nameof(MainWindowViewModel.IsMonstersPage) && _vm.IsMonstersPage)
                     _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
                 else if (e.PropertyName == nameof(MainWindowViewModel.IsModelsPage) && _vm.IsModelsPage)
@@ -308,6 +326,200 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnDetailSectionsScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        if (_lastDetailScrollAssetId.Length > 0)
+            _detailScrollOffsets[_lastDetailScrollAssetId] = DetailSectionsScrollViewer.Offset.Y;
+    }
+
+    private void RestoreDetailScrollForSelection()
+    {
+        var id = _vm.SelectedAsset?.Id ?? "";
+        _lastDetailScrollAssetId = id;
+        var offset = id.Length > 0 ? _detailScrollOffsets.GetValueOrDefault(id) : 0;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (string.Equals(_vm.SelectedAsset?.Id, id, StringComparison.OrdinalIgnoreCase))
+                DetailSectionsScrollViewer.Offset = new Vector(0, offset);
+        }, DispatcherPriority.Loaded);
+    }
+
+    private async void OnDependencyActionRequested(object? sender, DependencyActionEventArgs e)
+    {
+        if (e.Row.MemberPath.Contains('!'))
+        {
+            await HandleNestedDependencyActionAsync(e.Action, e.Row);
+            return;
+        }
+
+        if (e.Action == DependencyAction.CopyPath)
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null) await clipboard.SetTextAsync(e.Row.MemberPath);
+            return;
+        }
+
+        if (StringComparer.OrdinalIgnoreCase.Equals(e.Row.Role, "model") && _modelBrowser?.CanExportGltf == true)
+        {
+            ExportSelectedModelGlb();
+            return;
+        }
+        if (e.Row.PhysicalContainerPath is not { } source || e.Row.MemberPath.Contains('!')) return;
+        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (storage is null) return;
+        var destination = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export dependency member",
+            SuggestedFileName = Path.GetFileName(source),
+            DefaultExtension = Path.GetExtension(source).TrimStart('.')
+        });
+        var path = destination?.TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(path)) return;
+        File.Copy(source, path, overwrite: true);
+    }
+
+    private async Task HandleNestedDependencyActionAsync(DependencyAction action, FileDependencyRowViewModel row)
+    {
+        if (row.PhysicalContainerPath is not { } parentPath || !File.Exists(parentPath)) return;
+        DqixRelationMemberData member;
+        try
+        {
+            // The workspace parent is already extracted. Offset zero is only an API base for the
+            // member walker; the UI reports ContainerOffset and never presents its ROM offset.
+            member = DqixArchiveMemberActions.ReadContainerRelation(File.ReadAllBytes(parentPath), 0, parentPath, row.MemberPath);
+            if (string.Equals(member.Layout, "unavailable", StringComparison.OrdinalIgnoreCase))
+            {
+                if (action == DependencyAction.OpenPreview)
+                    ShowNestedMemberPreview(row, member, "Preview unavailable: " + (member.Reason ?? "the member decoder returned no bytes."));
+                return;
+            }
+            if (action == DependencyAction.ExportRaw && member.StoredBytes is { Length: > 0 })
+            {
+                var rawStorage = TopLevel.GetTopLevel(this)?.StorageProvider;
+                if (rawStorage is null) return;
+                var rawFile = await rawStorage.SaveFilePickerAsync(new FilePickerSaveOptions
+                {
+                    Title = "Export raw stored nested member",
+                    SuggestedFileName = Path.GetFileNameWithoutExtension(row.Name) + ".stored.bin",
+                    DefaultExtension = "stored.bin"
+                });
+                var rawPath = rawFile?.TryGetLocalPath();
+                if (!string.IsNullOrWhiteSpace(rawPath)) File.WriteAllBytes(rawPath, member.StoredBytes);
+                return;
+            }
+            if (member.DecodedBytes is not { Length: > 0 })
+            {
+                if (action == DependencyAction.OpenPreview)
+                    ShowNestedMemberPreview(row, member, "Preview unavailable: " + (member.Reason ?? "the member decoder returned no bytes."));
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (action == DependencyAction.OpenPreview)
+                ShowNestedMemberPreview(row, null, "Preview unavailable: " + ex.GetBaseException().Message);
+            return;
+        }
+
+        if (action == DependencyAction.OpenPreview)
+        {
+            ShowNestedMemberPreview(row, member, DecodeNestedMemberSummary(row.Name, member.DecodedBytes));
+            return;
+        }
+
+        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (storage is null) return;
+        if (action == DependencyAction.ExportConverted)
+        {
+            var destination = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export nested model as GLB",
+                SuggestedFileName = Path.GetFileNameWithoutExtension(row.Name) + ".glb",
+                DefaultExtension = "glb"
+            });
+            var target = destination?.TryGetLocalPath();
+            if (string.IsNullOrWhiteSpace(target)) return;
+            ExportNestedModelGlb(row.Name, member.DecodedBytes, target);
+            return;
+        }
+
+        var raw = action == DependencyAction.ExportRaw;
+        var extension = raw ? ".stored.bin" : Path.GetExtension(row.Name);
+        var suggested = Path.GetFileNameWithoutExtension(row.Name) + extension;
+        var picked = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = raw ? "Export raw stored nested member" : "Export decoded nested member",
+            SuggestedFileName = suggested,
+            DefaultExtension = extension.TrimStart('.')
+        });
+        var output = picked?.TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(output)) return;
+        File.WriteAllBytes(output, raw ? member.StoredBytes : member.DecodedBytes);
+    }
+
+    private static string DecodeNestedMemberSummary(string memberName, byte[] bytes)
+    {
+        try
+        {
+            var extension = Path.GetExtension(memberName);
+            if (string.Equals(extension, ".nsbmd", StringComparison.OrdinalIgnoreCase))
+                return "NSBMD model\n\n" + DqixNsbmd.Read(bytes, memberName).Describe();
+            if (string.Equals(extension, ".nat", StringComparison.OrdinalIgnoreCase))
+                return "Native text table\n\n" + DqixTextTable.Read(bytes, memberName).Describe();
+            return "Decoded member bytes\n\nType: " + (extension.Length > 1 ? extension[1..].ToUpperInvariant() : "unknown")
+                + "\nBytes: " + bytes.Length.ToString("N0") + "\nSignature: " + DqixAssetContainers.Signature(bytes);
+        }
+        catch (Exception ex)
+        {
+            return "Preview unavailable: the " + Path.GetExtension(memberName).TrimStart('.')
+                + " decoder rejected this member. " + ex.GetBaseException().Message;
+        }
+    }
+
+    private void ShowNestedMemberPreview(FileDependencyRowViewModel row, DqixRelationMemberData? member, string summary)
+    {
+        var provenance = member is null
+            ? "Parent: " + row.Container + "\nMember: " + row.Name + "\nStored size: unavailable\nDecoded size: unavailable\nParent compression: unavailable"
+            : "Parent: " + row.Container + "\nMember: " + member.MemberName
+                + "\nStored size: " + member.StoredLength.ToString("N0") + " bytes"
+                + "\nDecoded size: " + (member.DecodedBytes?.Length ?? 0).ToString("N0") + " bytes"
+                + "\nParent compression: " + row.ParentCompression;
+        var body = new StackPanel { Spacing = 10, Margin = new Thickness(20), MaxWidth = 780 };
+        body.Children.Add(new TextBlock { Text = "Nested member preview", FontSize = 18, FontWeight = Avalonia.Media.FontWeight.SemiBold });
+        body.Children.Add(new TextBlock { Text = provenance, FontSize = 12, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+        body.Children.Add(new Border { Height = 1, Background = Avalonia.Media.Brushes.Gray });
+        body.Children.Add(new TextBlock { Text = summary, FontSize = 12, TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontFamily = "Consolas" });
+        var window = new Window
+        {
+            Title = row.Name,
+            Width = 820,
+            Height = 620,
+            MinWidth = 520,
+            MinHeight = 360,
+            Content = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto }
+        };
+        window.Show(this);
+    }
+
+    private static void ExportNestedModelGlb(string memberName, byte[] bytes, string destination)
+    {
+        var stageRoot = destination + ".dqix-stage-" + Guid.NewGuid().ToString("N");
+        var exportDirectory = stageRoot + "-out";
+        Directory.CreateDirectory(stageRoot);
+        try
+        {
+            var modelPath = Path.Combine(stageRoot, Path.GetFileName(memberName));
+            File.WriteAllBytes(modelPath, bytes);
+            var result = DqixGltfExport.ExportGlb(modelPath, "", exportDirectory);
+            File.Copy(result.GlbPath, destination, overwrite: true);
+        }
+        finally
+        {
+            if (Directory.Exists(stageRoot)) Directory.Delete(stageRoot, recursive: true);
+            if (Directory.Exists(exportDirectory)) Directory.Delete(exportDirectory, recursive: true);
+        }
+    }
+
     private void OnMonsterGridModeClick(object? sender, RoutedEventArgs e) => SetMonsterGridLayout(true);
 
     private void OnMonsterListModeClick(object? sender, RoutedEventArgs e) => SetMonsterGridLayout(false);
@@ -315,6 +527,17 @@ public partial class MainWindow : Window
     private void SetMonsterGridLayout(bool grid)
     {
         _monsterGridLayout = grid;
+        UpdateMonsterBrowserPresentation();
+    }
+
+    private void OnMonsterGridSmallClick(object? sender, RoutedEventArgs e) => SetMonsterGridDensity(4);
+    private void OnMonsterGridMediumClick(object? sender, RoutedEventArgs e) => SetMonsterGridDensity(3);
+    private void OnMonsterGridLargeClick(object? sender, RoutedEventArgs e) => SetMonsterGridDensity(2);
+
+    private void SetMonsterGridDensity(int columns)
+    {
+        _monsterGridColumns = Math.Clamp(columns, 2, 4);
+        _vm.UpdateMonsterGridColumns(_monsterGridColumns);
         UpdateMonsterBrowserPresentation();
     }
 
@@ -326,6 +549,13 @@ public partial class MainWindow : Window
         MonsterListModeButton.IsVisible = _vm.IsMonstersPage;
         MonsterGridModeButton.IsChecked = _monsterGridLayout;
         MonsterListModeButton.IsChecked = !_monsterGridLayout;
+        MonsterGridDensityPanel.IsVisible = showMonsterViews && _monsterGridLayout;
+        MonsterGridSmallButton.IsChecked = _monsterGridColumns == 4;
+        MonsterGridMediumButton.IsChecked = _monsterGridColumns == 3;
+        MonsterGridLargeButton.IsChecked = _monsterGridColumns == 2;
+        MonsterGridScroll.Classes.Set("densitySmall", _monsterGridColumns == 4);
+        MonsterGridScroll.Classes.Set("densityMedium", _monsterGridColumns == 3);
+        MonsterGridScroll.Classes.Set("densityLarge", _monsterGridColumns == 2);
         MonsterGridScroll.IsVisible = showMonsterViews && _monsterGridLayout;
         AssetList.IsVisible = _vm.ShowBrowserControls && !(_vm.IsMonstersPage && _monsterGridLayout);
     }
@@ -363,6 +593,7 @@ public partial class MainWindow : Window
                 IsVisible = _vm.IsMonstersPage || _vm.IsModelsPage
             };
             _monsterWorkflowHost.ShowRigAndBones(_vm.ActiveTab?.Kind == TabKind.RigAndBones);
+            _monsterWorkflowHost.ShowTexturesTab(_vm.IsMonstersPage && _vm.ActiveTab?.Kind == TabKind.Textures);
             if (_vm.IsMonstersPage) _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
             else if (_vm.IsModelsPage) _monsterWorkflowHost.SelectModelCode(SelectedModelCode());
             ModelWorkflowContainer.IsVisible = _vm.ShowModelWorkspace;

@@ -16,6 +16,13 @@ public enum ResourceType
 public sealed record ResourceRelation(string Role, string RelativePath, string? Confidence);
 
 public sealed record DetailRow(string Label, string Value);
+public sealed record StatisticRow(string Label, string Value, string Unit, string Status, string Source, string Offset, string Note)
+{
+    public string DisplayValue => Unit == "-" || string.IsNullOrWhiteSpace(Unit) ? Value : Value + " " + Unit;
+    public string CopyText => Label + ": " + DisplayValue;
+    public bool HasNote => !string.IsNullOrWhiteSpace(Note);
+}
+public sealed record StatisticGroup(string Title, string Description, IReadOnlyList<StatisticRow> Rows);
 public sealed record RecipeIngredient(int ItemId, string Name, int Quantity);
 public sealed record RecipeBookPlacement(int Book, string File, int Map, int CaseNumber, int RecipeNumber);
 public sealed record ShopItemPlacement(int ShopNumber, int Slot, int Rate, int Kind);
@@ -98,6 +105,7 @@ public sealed class ResourceRecord
     public List<ResourceRelation> Relations { get; init; } = new();
     public List<ResourceRecord> RelatedTextures { get; init; } = new();
     public List<DetailRow> Statistics { get; init; } = new();
+    public List<StatisticGroup> StatisticsGroups { get; init; } = new();
 
     public string SizeLabel
     {

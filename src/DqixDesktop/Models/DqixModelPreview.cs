@@ -1042,6 +1042,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     public event Action SelectionChanged;
 
+    // Raised after the viewport or an external hierarchy changes the active joint.
+    public event Action<int> JointSelectionChanged;
+
     // Raised when the optional bottom animations panel checkbox changes.
     public event Action AnimationsPanelChanged;
 
@@ -1374,6 +1377,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
             raster.HighlightPart = index;
         }
         selectedJointIndex = -1;
+        Action<int> jointChanged = JointSelectionChanged; if (jointChanged != null) jointChanged(-1);
         SyncTreeSelection(index >= 0 ? "part:" + index : "none");
         if (meshInfo != null && CurrentResult != null && CurrentResult.Mesh != null)
             meshInfo.Text = BuildInspectionText(CurrentResult, SelectedPartIndex, selectedJointIndex);
@@ -1383,12 +1387,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
     public void SelectJoint(int index)
     {
         var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
-        if (mesh == null || mesh.BindPositions == null || index < 0 || index >= mesh.BindPositions.Length || mesh.BindPositions[index] == null)
+        if (mesh == null || mesh.JointParent == null || index < 0 || index >= mesh.JointParent.Length)
         {
             selectedJointIndex = -1;
             index = -1;
         }
         else selectedJointIndex = index;
+        Action<int> jointChanged = JointSelectionChanged; if (jointChanged != null) jointChanged(index);
         SelectedPartIndex = -1;
         raster.HighlightPart = -1;
         SyncTreeSelection(index >= 0 ? "node:" + index : "none");
@@ -1396,6 +1401,65 @@ public sealed class DqixModelBrowser : Forms.UserControl
             meshInfo.Text = BuildInspectionText(CurrentResult, SelectedPartIndex, selectedJointIndex);
         BuildOverlay(CurrentResult);
         Rerender();
+    }
+
+    /// <summary>Selects the closest projected joint marker when a viewport click lands within the supplied radius.</summary>
+    public bool SelectJointAt(double normalizedX, double normalizedY, double viewportWidth, double viewportHeight, double radiusPixels)
+    {
+        if (CurrentResult == null || CurrentResult.Mesh == null || !DqixModelSkin.Supported(CurrentResult.Mesh)
+            || viewportWidth <= 0 || viewportHeight <= 0 || normalizedX < 0 || normalizedX > 1 || normalizedY < 0 || normalizedY > 1) return false;
+        DqixModelMesh mesh = CurrentResult.Mesh;
+        int poseClip = clipIndex;
+        double poseTime = clipTime;
+        Point3D[] joints = DqixModelSkin.JointWorldPositions(mesh, poseClip, poseTime, smoothMotion);
+        DqixModelCamera view = BuildCamera();
+        Point3D eye = view.Position;
+        Vector3D forward = view.Center - eye;
+        if (forward.LengthSquared < 1e-18) return false;
+        forward.Normalize();
+        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
+        if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
+        Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
+        double aspect = viewportWidth / viewportHeight;
+        double tanHalf = Math.Tan(view.FieldOfView * Math.PI / 360.0);
+        double clickX = normalizedX * viewportWidth, clickY = normalizedY * viewportHeight;
+        double best = Math.Max(1.0, radiusPixels) * Math.Max(1.0, radiusPixels);
+        var screenX = new double[joints.Length];
+        var screenY = new double[joints.Length];
+        var visible = new bool[joints.Length];
+        int selected = -1;
+        for (int joint = 0; joint < joints.Length; joint++)
+        {
+            Vector3D delta = joints[joint] - eye;
+            double depth = Vector3D.DotProduct(delta, forward);
+            if (!(depth > view.Near)) continue;
+            double ndcX = Vector3D.DotProduct(delta, right) / (depth * tanHalf * aspect);
+            double ndcY = Vector3D.DotProduct(delta, up) / (depth * tanHalf);
+            double x = screenX[joint] = (ndcX + 1.0) * 0.5 * viewportWidth;
+            double y = screenY[joint] = (1.0 - ndcY) * 0.5 * viewportHeight;
+            visible[joint] = true;
+            double dx = x - clickX, dy = y - clickY, distanceSquared = dx * dx + dy * dy;
+            if (distanceSquared < best) { best = distanceSquared; selected = joint; }
+        }
+        // Bone segments are selectable as well as the small joint crosses. The nearest endpoint
+        // owns a segment hit; overlapping projected markers retain deterministic ordinal order.
+        for (int child = 0; child < joints.Length; child++)
+        {
+            int parent = mesh.JointParent[child];
+            if (parent < 0 || parent >= joints.Length || parent == child || !visible[parent] || !visible[child]) continue;
+            double ax = screenX[parent], ay = screenY[parent];
+            double vx = screenX[child] - ax, vy = screenY[child] - ay;
+            double lengthSquared = vx * vx + vy * vy;
+            if (lengthSquared < 1e-12) continue;
+            double t = ((clickX - ax) * vx + (clickY - ay) * vy) / lengthSquared;
+            t = Math.Max(0, Math.Min(1, t));
+            double dx = clickX - (ax + vx * t), dy = clickY - (ay + vy * t);
+            double distanceSquared = dx * dx + dy * dy;
+            if (distanceSquared < best) { best = distanceSquared; selected = t < 0.5 ? parent : child; }
+        }
+        if (selected < 0) return false;
+        SelectJoint(selected);
+        return true;
     }
     static string SelectedJointReportFor(DqixModelResult result, int index)
     {
@@ -1500,17 +1564,29 @@ public sealed class DqixModelBrowser : Forms.UserControl
         raster.MarkerR = 82; raster.MarkerG = 198; raster.MarkerB = 154;
         if (result == null || result.Mesh == null) return;
         DqixModelMesh mesh = result.Mesh;
-        if (skeletonToggle.Checked && mesh.BindPositions != null && mesh.JointParent != null)
+        Point3D[] jointPositions = null;
+        bool needsJoints = skeletonToggle.Checked || selectedJointIndex >= 0;
+        if (needsJoints && DqixModelSkin.Supported(mesh) && mesh.JointParent != null)
         {
-            int count = Math.Min(mesh.BindPositions.Length, mesh.JointParent.Length);
+            int poseClip = clipIndex;
+            double poseTime = clipTime;
+            if (poseClip < 0 && !double.IsNaN(restFallbackClipTime) && mesh.Clips != null && mesh.Clips.Count > 0)
+            {
+                poseClip = 0;
+                poseTime = restFallbackClipTime;
+            }
+            jointPositions = DqixModelSkin.JointWorldPositions(mesh, poseClip, poseTime, smoothMotion);
+        }
+        if (skeletonToggle.Checked && jointPositions != null && mesh.JointParent != null)
+        {
+            int count = Math.Min(jointPositions.Length, mesh.JointParent.Length);
             double jointMark = Math.Max(radius > 0 ? radius : 1.0, 0.01) * 0.025;
             for (int joint = 0; joint < count; joint++)
             {
                 int parent = mesh.JointParent[joint];
-                if (mesh.BindPositions[joint] == null) continue;
-                Point3D p = mesh.BindPositions[joint];
-                if (parent >= 0 && parent < count && parent != joint && mesh.BindPositions[parent] != null)
-                    raster.OverlayLines.Add(new Point3D[] { mesh.BindPositions[parent], p });
+                Point3D p = jointPositions[joint];
+                if (parent >= 0 && parent < count && parent != joint)
+                    raster.OverlayLines.Add(new Point3D[] { jointPositions[parent], p });
                 raster.OverlayLines.Add(new Point3D[] { new Point3D(p.X - jointMark, p.Y, p.Z), new Point3D(p.X + jointMark, p.Y, p.Z) });
                 raster.OverlayLines.Add(new Point3D[] { new Point3D(p.X, p.Y - jointMark, p.Z), new Point3D(p.X, p.Y + jointMark, p.Z) });
                 raster.OverlayLines.Add(new Point3D[] { new Point3D(p.X, p.Y, p.Z - jointMark), new Point3D(p.X, p.Y, p.Z + jointMark) });
@@ -1529,9 +1605,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
                     raster.BoundsLines.Add(new Point3D[] { corners[edges[e, 0]], corners[edges[e, 1]] });
             }
         }
-        if (selectedJointIndex >= 0 && mesh.BindPositions != null && selectedJointIndex < mesh.BindPositions.Length && mesh.BindPositions[selectedJointIndex] != null)
+        if (selectedJointIndex >= 0 && jointPositions != null && selectedJointIndex < jointPositions.Length)
         {
-            Point3D p = mesh.BindPositions[selectedJointIndex];
+            Point3D p = jointPositions[selectedJointIndex];
             double length = Math.Max(radius > 0 ? radius : 1.0, 0.01) * 0.11;
             raster.MarkerLines.Add(new Point3D[] { new Point3D(p.X - length, p.Y, p.Z), new Point3D(p.X + length, p.Y, p.Z) });
             raster.MarkerLines.Add(new Point3D[] { new Point3D(p.X, p.Y - length, p.Z), new Point3D(p.X, p.Y + length, p.Z) });
@@ -1654,6 +1730,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         PopulateTree(result);
         SelectedPartIndex = -1;
         selectedJointIndex = -1;
+        Action<int> jointChanged = JointSelectionChanged; if (jointChanged != null) jointChanged(-1);
         raster.HighlightPart = -1;
         BuildOverlay(result);
         meshInfo.Text = result == null || result.Mesh == null ? "No model loaded." : BuildInspectionText(result, SelectedPartIndex, selectedJointIndex);
@@ -2514,6 +2591,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (meshInfo != null) meshInfo.Text = "No model loaded.";
         if (stateLabel != null) stateLabel.Visible = false;
         raster.OverlayLines.Clear(); raster.BoundsLines.Clear(); raster.MarkerLines.Clear(); raster.HighlightPart = -1; SelectedPartIndex = -1; selectedJointIndex = -1;
+        Action<int> jointChanged = JointSelectionChanged; if (jointChanged != null) jointChanged(-1);
                 ReleaseRenderBitmaps();
 
         if (surface != null) surface.Image = null;
@@ -4172,6 +4250,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     void RenderSoftwareFrame(DqixModelResult result)
     {
         if (surface == null || result == null) return;
+        // Rebuild rig lines from the exact pose and instance transform used for this frame.
+        BuildOverlay(result);
         Action<DqixModelFrame, string, string> rendered = FrameRendered;
         bool legacySurfaceRequested = surface.IsHandleCreated && surface.Visible;
         if (rendered == null && !legacySurfaceRequested) return;

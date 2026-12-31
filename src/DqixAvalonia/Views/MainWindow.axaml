@@ -169,8 +169,19 @@
                   HorizontalAlignment="Left" VerticalAlignment="Center" Margin="11,0,0,0" IsHitTestVisible="False" />
           </Grid>
 
-          <ProgressBar Grid.Row="2" IsIndeterminate="True" Height="2" MinHeight="2" Margin="14,0,14,4"
-                       Foreground="{StaticResource Accent}" Background="Transparent" IsVisible="{Binding IsBrowserBusy}" />
+          <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,Auto,*" Margin="14,0,14,4">
+            <StackPanel x:Name="MonsterGridDensityPanel" Grid.Column="0" Orientation="Horizontal" Spacing="3" IsVisible="False">
+              <TextBlock Text="Size" FontSize="10" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,2,0" />
+              <ToggleButton x:Name="MonsterGridSmallButton" Classes="iconToggle" Content="S" Click="OnMonsterGridSmallClick"
+                            Width="26" MinWidth="26" Padding="2,1" ToolTip.Tip="Small thumbnails" AutomationProperties.Name="Small monster thumbnails" />
+              <ToggleButton x:Name="MonsterGridMediumButton" Classes="iconToggle" Content="M" Click="OnMonsterGridMediumClick"
+                            Width="26" MinWidth="26" Padding="2,1" ToolTip.Tip="Medium thumbnails" AutomationProperties.Name="Medium monster thumbnails" />
+              <ToggleButton x:Name="MonsterGridLargeButton" Classes="iconToggle" Content="L" Click="OnMonsterGridLargeClick"
+                            Width="26" MinWidth="26" Padding="2,1" ToolTip.Tip="Large thumbnails" AutomationProperties.Name="Large monster thumbnails" />
+            </StackPanel>
+            <ProgressBar Grid.Column="4" IsIndeterminate="True" Height="2" MinHeight="2" Margin="14,0,0,0"
+                         Foreground="{StaticResource Accent}" Background="Transparent" IsVisible="{Binding IsBrowserBusy}" />
+          </Grid>
 
           <Grid Grid.Row="3">
             <ListBox x:Name="AssetList" Classes="assetList" ItemsSource="{Binding BrowserItems}"
@@ -200,7 +211,7 @@
               <ItemsControl x:Name="MonsterGrid" ItemsSource="{Binding BrowserItems}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
-                    <UniformGrid Columns="3" />
+                  <UniformGrid Columns="{Binding MonsterGridColumns}" />
                   </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
@@ -208,7 +219,7 @@
                     <Button Classes="monsterGridCard" Click="OnMonsterGridItemClick" Padding="0" Margin="4"
                             AutomationProperties.Name="{Binding DisplayName}">
                       <Border Classes="monsterGridCardFrame" Classes.selected="{Binding IsSelected}">
-                        <Grid RowDefinitions="*,Auto" MinHeight="110">
+                        <Grid RowDefinitions="*,Auto">
                           <Border Grid.Row="0" Background="#0C141C" CornerRadius="7" Margin="5,5,5,2">
                             <Grid>
                               <TextBlock Text="{Binding PlaceholderGlyph}" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}"
@@ -507,7 +518,8 @@
                       AutomationProperties.AutomationId="MapViewContainer" />
               </Grid>
 
-              <ScrollViewer IsVisible="{Binding ShowDetailSections}" VerticalScrollBarVisibility="Auto">
+              <ScrollViewer x:Name="DetailSectionsScrollViewer" IsVisible="{Binding ShowDetailSections}" VerticalScrollBarVisibility="Auto"
+                            ScrollChanged="OnDetailSectionsScrollChanged">
                 <ItemsControl ItemsSource="{Binding TabSections}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
@@ -516,7 +528,7 @@
                         <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" LineHeight="16"
                                    Margin="0,3,0,10" IsVisible="{Binding ShowSubtitle}" />
 
-                        <Border Classes="card" Padding="2,4" IsVisible="{Binding HasRows}">
+                        <Border Classes="card" Padding="2,4" IsVisible="{Binding ShowRows}">
                           <ItemsControl ItemsSource="{Binding Rows}">
                             <ItemsControl.ItemTemplate>
                               <DataTemplate>
@@ -528,6 +540,119 @@
                             </ItemsControl.ItemTemplate>
                           </ItemsControl>
                         </Border>
+
+                        <ItemsControl ItemsSource="{Binding StatisticGroups}" IsVisible="{Binding HasStatisticGroups}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <StackPanel Margin="0,0,0,14">
+                                <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding Description}" FontSize="11.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap"
+                                           LineHeight="16" Margin="0,3,0,7" />
+                                <ItemsControl ItemsSource="{Binding Rows}">
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                      <Border Classes="card" Padding="0" Margin="0,2">
+                                        <Expander IsExpanded="False">
+                                          <Expander.Header>
+                                            <Grid ColumnDefinitions="*,Auto" Margin="10,7">
+                                              <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="11.5" Foreground="{StaticResource TextMuted}"
+                                                         TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                              <TextBlock Grid.Column="1" Text="{Binding DisplayValue}" FontSize="12.5" TextAlignment="Right"
+                                                         TextWrapping="Wrap" VerticalAlignment="Center" MaxWidth="430" />
+                                            </Grid>
+                                          </Expander.Header>
+                                          <StackPanel Margin="12,0,12,10" Spacing="4">
+                                            <TextBlock Text="{Binding Source, StringFormat='Source: {0}'}" FontSize="10.5" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Offset, StringFormat='Offset: {0}'}" FontSize="10.5" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Status, StringFormat='Status: {0}'}" FontSize="10.5" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Note}" FontSize="10.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap"
+                                                       IsVisible="{Binding HasNote}" />
+                                            <Button Content="Copy label and value" HorizontalAlignment="Left" Padding="8,3"
+                                                    CommandParameter="{Binding}" Click="OnCopyStatisticValue" />
+                                          </StackPanel>
+                                        </Expander>
+                                      </Border>
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                              </StackPanel>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <ItemsControl ItemsSource="{Binding Dependencies}" IsVisible="{Binding HasDependencies}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <StackPanel Margin="0,0,0,10" Spacing="5">
+                                <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Accent}" />
+                                <ItemsControl ItemsSource="{Binding Rows}">
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                      <Border Classes="card" Padding="10" Margin="0,2">
+                                        <StackPanel Spacing="6">
+                                          <Grid ColumnDefinitions="104,72,*" ColumnSpacing="8">
+                                            <StackPanel Grid.Column="0" Spacing="2">
+                                              <TextBlock Text="{Binding Name}" FontSize="11.5" FontWeight="Medium" TextWrapping="Wrap" />
+                                              <TextBlock Text="{Binding Type}" FontSize="9.5" Foreground="{StaticResource TextMuted}" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" Text="{Binding Size}" FontSize="10.5" Foreground="{StaticResource TextSecondary}"
+                                                       TextAlignment="Right" HorizontalAlignment="Stretch" TextWrapping="Wrap" />
+                                            <StackPanel Grid.Column="2" Spacing="2">
+                                              <TextBlock Text="{Binding Container}" FontSize="9.5" Foreground="{StaticResource TextMuted}"
+                                                         TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Container}" />
+                                              <StackPanel Orientation="Horizontal" Spacing="3">
+                                                <TextBlock Text="Offset:" FontSize="9.5" Foreground="{StaticResource TextMuted}" />
+                                                <TextBlock Text="{Binding Offset}" FontSize="9.5" Foreground="{StaticResource TextMuted}"
+                                                           MaxWidth="82" TextTrimming="CharacterEllipsis" ToolTip.Tip="Offsets are not recorded by the semantic index." />
+                                              </StackPanel>
+                                            </StackPanel>
+                                          </Grid>
+                                          <TextBlock Text="{Binding MemberPath}" FontSize="9.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" />
+                                          <TextBlock Text="{Binding StoredSize, StringFormat='Stored: {0}'}" FontSize="9.5" Foreground="{StaticResource TextSecondary}" />
+                                          <TextBlock Text="{Binding DecodedSize, StringFormat='Decoded: {0}'}" FontSize="9.5" Foreground="{StaticResource TextSecondary}" />
+                                          <TextBlock Text="{Binding ParentCompression, StringFormat='Parent compressed: {0}'}" FontSize="9.5" Foreground="{StaticResource TextMuted}" />
+                                          <TextBlock Text="{Binding DecodeStatus, StringFormat='Member decode: {0}'}" FontSize="9.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" />
+                                          <WrapPanel Orientation="Horizontal">
+                                            <Button Classes="small" Content="{Binding OpenLabel}" Command="{Binding #Root.DataContext.OpenDependencyCommand}"
+                                                    CommandParameter="{Binding}" IsEnabled="{Binding CanOpen}" Margin="0,0,5,5" />
+                                            <Button Classes="small" Content="Reveal in browser" Command="{Binding #Root.DataContext.RevealDependencyCommand}"
+                                                    CommandParameter="{Binding}" IsEnabled="{Binding CanReveal}" Margin="0,0,5,5" />
+                                            <Button Classes="small" Content="Copy path" Command="{Binding #Root.DataContext.CopyDependencyPathCommand}"
+                                                    CommandParameter="{Binding}" Margin="0,0,5,5" />
+                                            <Button Classes="small" Content="Export" Command="{Binding #Root.DataContext.ExportDependencyCommand}"
+                                                    CommandParameter="{Binding}" IsEnabled="{Binding CanExport}" Margin="0,0,5,5" />
+                                            <Button Classes="small" Content="Export raw stored bytes" Command="{Binding #Root.DataContext.ExportRawDependencyCommand}"
+                                                    CommandParameter="{Binding}" IsEnabled="{Binding CanExport}" Margin="0,0,5,5" />
+                                            <Button Classes="small" Content="Export GLB" Command="{Binding #Root.DataContext.ExportConvertedDependencyCommand}"
+                                                    CommandParameter="{Binding}" IsEnabled="{Binding CanExportConverted}" Margin="0,0,5,5" />
+                                          </WrapPanel>
+                                          <StackPanel IsVisible="{Binding HasUsedBy}" Spacing="3">
+                                            <TextBlock Text="{Binding UsedBySummary}" FontSize="10" Foreground="{StaticResource TextSecondary}" />
+                                            <ScrollViewer MaxHeight="96" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                              <ItemsControl ItemsSource="{Binding UsedBy}">
+                                                <ItemsControl.ItemsPanel>
+                                                  <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                  <DataTemplate>
+                                                    <Button Classes="small" Content="{Binding Name}" Command="{Binding #Root.DataContext.OpenDependencyUseCommand}"
+                                                            CommandParameter="{Binding}" Margin="0,0,4,0" />
+                                                  </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                              </ItemsControl>
+                                            </ScrollViewer>
+                                          </StackPanel>
+                                          <TextBlock Text="Used By: no other verified assets." IsVisible="{Binding !HasUsedBy}"
+                                                     FontSize="10" Foreground="{StaticResource TextMuted}" />
+                                        </StackPanel>
+                                      </Border>
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                              </StackPanel>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
 
                         <ItemsControl ItemsSource="{Binding Related}" IsVisible="{Binding HasRelated}">
                           <ItemsControl.ItemTemplate>
