@@ -1,0 +1,11 @@
+{
+  "kind": "dqix-agent",
+  "agent": 1,
+  "work": {
+    "title": "Portable core and Linux",
+    "status": "Review",
+    "scope": "2026-12-30/31 on release/v1.0-integration: monster thumbnail masters rendered at the Stand frame and written with accurate transparency; Stand pose policy scoped to monster model masters only; catalog prefers the canonical raster-12 Stand master (thumbnail audit 438/438); regeneration script scripts/Regenerate-DqixMonsterThumbnailMasters.ps1 added and owned by A1. Earlier portable-core work: src/Dqix.Core and src/Dqix.Cli readers, catalog slice and real-ROM checks (see earlier commits).",
+    "next": "Owner visual acceptance of the monster thumbnails in the real window; rerun the thumbnail audit on the next release head; continue earlier portable-core items: canonical texture decode in Dqix.Core, portable model decode, and a Linux runner for hash parity.",
+    "proof": "Release head c828bd7f9210261c1e06a002a327ac70e9dc3640. Commits d779490, 2bdcee9, dd56802, f302427, 0d04dfb (merges dc9d0a2, c6c30a8); tests Test-DqixModelThumbnails.ps1, Test-DqixNativeThumbnailGenerator.ps1 and scripts/Test-DqixThumbnailTransparency.ps1 updated; thumbnail audit 438/438. Test exe DQIXAssetExplorer-c828bd7f9210261c1e06a002a327ac70e9dc3640.exe, 157,135,360 bytes, SHA-256 50f62c2f587999abde468c682f59c2060241ff0c5342548a9c93a03e3b7af9de, version 0.8.0. ROM-free gate on c828bd7: 158 suites, 146 passed, 12 skipped, 0 failed, exit 0; log J:\\dqix-agent4-gate-c828bd7-2026-12-31\\gate.log. No window was opened by Agent 4 for this update."
+  }
+}

@@ -1,16 +1,46 @@
 # Acceptance runbook: F02 map workflow and first-frame timing (2026-12-30)
 
-Status: prepared, not run. This runbook waits for the merged runnable Avalonia exe and the
-merged source tree. It follows section 6 of
+Updated: 2026-12-31 for release head `c828bd7f9210261c1e06a002a327ac70e9dc3640` on
+`release/v1.0-integration` (product version `0.8.0`).
+
+Status: prepared, NOT RUN on this head. It follows section 6 of
 `directives/master-directive-2026-12-30-integration-stabilization-delivery.md`.
-No step here is a proven result yet.
+No automated check F1-F8 and no manual item M1-M8 is passed on this head. The evidence folder
+`J:\dqix-acceptance-2026-12-30\f02\` does not exist. A skipped or unrun check is not a pass.
+
+## 0. Step status on 2026-12-31
+
+| Step | Status | Evidence |
+| --- | --- | --- |
+| F1-F4 | Not yet checked | `J:\dqix-acceptance-2026-12-30\f02\` does not exist; exe hash, diagnostics and flow log were not produced on `c828bd7`. |
+| F5-F6 | Not yet checked | No capture `f02.png` or pixel check was produced on `c828bd7`. |
+| F7-F8 | Not yet checked | No timing runs or `timing-check.txt` were produced on `c828bd7`. |
+| M1-M8 | Not yet checked | No manual answer file `J:\dqix-acceptance-2026-12-30\f02\manual-jay.txt` was written on `c828bd7`. |
+
+Overall result on `c828bd7`: NOT RUN. Do not read this runbook as a pass.
+
+### 2026-12-31 findings
+
+- Release head: `c828bd7f9210261c1e06a002a327ac70e9dc3640` on `release/v1.0-integration`.
+- Map changes in this head: `75c1873` `Fix map GPU context lifetime and wheel zoom` and
+  `a8f04d5` `Clean map swap regression file ending` add the map GPU swap regression harness
+  under `tests/agent2/map-gpu-swap/`. These are code-level and harness checks, not an F02
+  acceptance run.
+- The F02 thresholds in section 4 are unchanged from the 2026-12-30 baseline. No new F02
+  first-frame timing was measured on `c828bd7` in this update.
+- ROM-free gate on `c828bd7`: 158 suites, 146 passed, 12 skipped, 0 failed, exit 0, 7m26s.
+  Log: `J:\dqix-agent4-gate-c828bd7-2026-12-31\gate.log`. The 12 skips are allowlisted
+  missing-ROM-asset suites; a skip is not a pass. See
+  `docs/release/release-notes-c828bd7f-2026-12-31.md`.
 
 ## 1. Fixed inputs (do not choose values at run time)
 
 | Item | Fixed value |
 | --- | --- |
-| Merged exe | `J:\dqix-acceptance-2026-12-30\exe\DQIXAssetExplorer.Avalonia.exe` |
-| Merged source tree | `J:\dqix-acceptance-2026-12-30\merged-src` |
+| Release head | `c828bd7f9210261c1e06a002a327ac70e9dc3640` (`release/v1.0-integration`, product version `0.8.0`) |
+| Merged exe | `J:\dqix-acceptance-2026-12-30\exe\DQIXAssetExplorer-c828bd7f9210261c1e06a002a327ac70e9dc3640.exe` (157,135,360 bytes, SHA-256 `50f62c2f587999abde468c682f59c2060241ff0c5342548a9c93a03e3b7af9de`) |
+| Merged source tree | `J:\dqix-master-stage1` (clean worktree at `c828bd7f9210261c1e06a002a327ac70e9dc3640`) |
+| ROM-free gate log | `J:\dqix-agent4-gate-c828bd7-2026-12-31\gate.log` (158 suites, 146 passed, 12 skipped, 0 failed, exit 0) |
 | Prepared workspace | `C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f` |
 | Checkpoint | `C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\checkpoint\viewer-checkpoint.json` |
 | Evidence folder | `J:\dqix-acceptance-2026-12-30\f02\` |
@@ -37,7 +67,7 @@ Preconditions:
 
 ## 2. What opens
 
-- App: the merged Avalonia `DQIXAssetExplorer.Avalonia.exe`.
+- App: the merged Avalonia `DQIXAssetExplorer-c828bd7f9210261c1e06a002a327ac70e9dc3640.exe`.
 - Page: Maps.
 - Map: area code `F02`, file `F02.amdj`, asset id `file:a005606#5606` in this workspace.
   - Shared texture bank `F02M00T1`; `F02M0001` links to `S03M01`.
@@ -116,9 +146,9 @@ FAIL for that item. A skipped item is not a pass.
 $out = 'J:\dqix-acceptance-2026-12-30\f02'
 if (Test-Path -LiteralPath 'J:\dqix-locks\operation.lock') { throw 'Machine lock is held; wait.' }
 New-Item -ItemType Directory -Force -Path $out | Out-Null
-(Get-FileHash -LiteralPath 'J:\dqix-acceptance-2026-12-30\exe\DQIXAssetExplorer.Avalonia.exe' -Algorithm SHA256).Hash.ToLowerInvariant() |
+(Get-FileHash -LiteralPath 'J:\dqix-acceptance-2026-12-30\exe\DQIXAssetExplorer-c828bd7f9210261c1e06a002a327ac70e9dc3640.exe' -Algorithm SHA256).Hash.ToLowerInvariant() |
   Set-Content -LiteralPath (Join-Path $out 'exe-sha256.txt') -Encoding ASCII
-(Get-FileHash -LiteralPath 'J:\dqix-acceptance-2026-12-30\merged-src\scripts\Measure-DqixMapFirstFrame.ps1' -Algorithm SHA256).Hash.ToLowerInvariant() |
+(Get-FileHash -LiteralPath 'J:\dqix-master-stage1\scripts\Measure-DqixMapFirstFrame.ps1' -Algorithm SHA256).Hash.ToLowerInvariant() |
   Set-Content -LiteralPath (Join-Path $out 'timing-script-sha256.txt') -Encoding ASCII
 Get-Content -LiteralPath (Join-Path $out 'exe-sha256.txt'), (Join-Path $out 'timing-script-sha256.txt')
 ```
@@ -157,7 +187,7 @@ function Save-DqixWindow([IntPtr]$h, [string]$path) {
     $bmp.SetResolution($dpi, $dpi); $bmp.Save($path, [Drawing.Imaging.ImageFormat]::Png)
   } finally { $bmp.Dispose() }
 }
-$exe = 'J:\dqix-acceptance-2026-12-30\exe\DQIXAssetExplorer.Avalonia.exe'
+$exe = 'J:\dqix-acceptance-2026-12-30\exe\DQIXAssetExplorer-c828bd7f9210261c1e06a002a327ac70e9dc3640.exe'
 $ws = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f'
 $out = 'J:\dqix-acceptance-2026-12-30\f02'
 New-Item -ItemType Directory -Force -Path $out | Out-Null
@@ -272,7 +302,7 @@ Run this block once the machine is quiet. It checks CPU load before each run; if
 
 ```powershell
 $out = 'J:\dqix-acceptance-2026-12-30\f02'
-$repo = 'J:\dqix-acceptance-2026-12-30\merged-src'
+$repo = 'J:\dqix-master-stage1'
 $checkpoint = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f\checkpoint\viewer-checkpoint.json'
 if (Test-Path -LiteralPath 'J:\dqix-locks\operation.lock') { throw 'Machine lock is held; wait.' }
 foreach ($backend in @('software','opengl')) {
@@ -346,7 +376,7 @@ This section needs Jay to look at the app on his screen. Run this launch command
 the window open.
 
 ```powershell
-Start-Process -FilePath 'J:\dqix-acceptance-2026-12-30\exe\DQIXAssetExplorer.Avalonia.exe' -WorkingDirectory 'J:\dqix-acceptance-2026-12-30\exe' -ArgumentList '--workspace "C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f" --category maps --select "file:a005606#5606" --prefs "J:\dqix-acceptance-2026-12-30\f02\manual.prefs.json" --width 1350 --height 850'
+Start-Process -FilePath 'J:\dqix-acceptance-2026-12-30\exe\DQIXAssetExplorer-c828bd7f9210261c1e06a002a327ac70e9dc3640.exe' -WorkingDirectory 'J:\dqix-acceptance-2026-12-30\exe' -ArgumentList '--workspace "C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f" --category maps --select "file:a005606#5606" --prefs "J:\dqix-acceptance-2026-12-30\f02\manual.prefs.json" --width 1350 --height 850'
 ```
 
 Jay writes one line per item into `J:\dqix-acceptance-2026-12-30\f02\manual-jay.txt`:
