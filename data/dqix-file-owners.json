@@ -248,6 +248,7 @@
         "Publish-DqixSingleFile.ps1": "A1",
         "README.md": "A1",
         "Recover-DqixWrappedNitro.ps1": "A1",
+        "Regenerate-DqixMonsterThumbnailMasters.ps1": "A1",
         "Release-DqixSingleFile.ps1": "A1",
         "Repair-DqixPreparedWorkspace.ps1": "A1",
         "Set-DqixCandidateContext.ps1": "A1",
