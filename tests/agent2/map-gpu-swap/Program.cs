@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -162,9 +162,3 @@ File.WriteAllText(metricsPath, System.Text.Json.JsonSerializer.Serialize(new
 }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
 Console.WriteLine($"PASS repeated GPU map swap under load: {totalFrames} frames on persistent map render thread");
 Console.WriteLine("METRICS " + metricsPath);
-
-
-
-
-
-
