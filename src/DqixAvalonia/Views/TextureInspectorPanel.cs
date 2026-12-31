@@ -15,13 +15,18 @@ namespace DqixAvalonia.Views;
 public sealed class TextureInspectorPanel : UserControl
 {
     private readonly TextBlock _counts;
+    private readonly TextBlock _countNote;
     private readonly TextBlock _status;
     private readonly StackPanel _thumbnails;
     private readonly Border _viewerFrame;
     private readonly Canvas _imageCanvas;
+    private readonly Canvas _uvCanvas;
     private readonly Image _image;
     private readonly TextBlock _facts;
+    private readonly StackPanel _usedByList;
     private readonly Button _zoomLabel;
+    private readonly ToggleButton _uvToggle;
+    private readonly ToggleButton _surfaceToggle;
     private DqixTextureInspectorResult? _result;
     private DqixTextureInspectorTexture? _selected;
     private DqixTextureInspectorPalette? _selectedPalette;
@@ -33,10 +38,18 @@ public sealed class TextureInspectorPanel : UserControl
     private double _panX;
     private double _panY;
 
+    public event Action<DqixTextureInspectorTexture?>? SelectedTextureChanged;
+    public event Action<string>? UsedByModelSelected;
+    public event Action<bool>? SurfaceHighlightChanged;
+    public DqixTextureInspectorTexture? SelectedTexture => _selected;
+    public bool SurfaceHighlightEnabled => _surfaceToggle.IsChecked == true;
+    public int UvOutlineCount => _uvCanvas.Children.Count;
+
     public TextureInspectorPanel(string workspace)
     {
         Background = Brush("#111720");
         _counts = Text("No verified model texture data loaded.", 11, "#A7B4C2");
+        _countNote = Text("", 10, "#8192A2");
         _status = Text("Select a monster with a verified model to inspect source-bound textures.", 11, "#A7B4C2");
         _thumbnails = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         var thumbnailScroll = new ScrollViewer
@@ -51,6 +64,8 @@ public sealed class TextureInspectorPanel : UserControl
         RenderOptions.SetBitmapInterpolationMode(_image, BitmapInterpolationMode.None);
         _imageCanvas = new Canvas { ClipToBounds = true, MinWidth = 0, MinHeight = 0 };
         _imageCanvas.Children.Add(_image);
+        _uvCanvas = new Canvas { ClipToBounds = true, IsHitTestVisible = false };
+        _imageCanvas.Children.Add(_uvCanvas);
         _viewerFrame = new Border
         {
             Background = CheckerBrush(),
@@ -65,13 +80,25 @@ public sealed class TextureInspectorPanel : UserControl
         _viewerFrame.PointerMoved += OnPointerMoved;
         _viewerFrame.PointerReleased += OnPointerReleased;
         _viewerFrame.PointerCaptureLost += (_, _) => _panning = false;
-        _viewerFrame.SizeChanged += (_, _) => ApplyImagePlacement();
+        _viewerFrame.SizeChanged += (_, _) =>
+        {
+            _imageCanvas.Width = Math.Max(0, _viewerFrame.Bounds.Width);
+            _imageCanvas.Height = Math.Max(0, _viewerFrame.Bounds.Height);
+            _uvCanvas.Width = _imageCanvas.Width;
+            _uvCanvas.Height = _imageCanvas.Height;
+            ApplyImagePlacement();
+        };
 
         var zoomOut = SmallButton("−", () => SetZoom(Math.Max(1, _zoom - 1)));
         var zoomIn = SmallButton("+", () => SetZoom(Math.Min(8, _zoom + 1)));
         _zoomLabel = SmallButton("100%", () => SetZoom(1));
+        _uvToggle = new ToggleButton { Content = "UV overlay", Padding = new Thickness(8, 4), FontSize = 10 };
+        _uvToggle.IsCheckedChanged += (_, _) => ApplyUvOverlay();
+        _surfaceToggle = new ToggleButton { Content = "Highlight in model", Padding = new Thickness(8, 4), FontSize = 10, IsChecked = false };
+        _surfaceToggle.IsCheckedChanged += (_, _) => SurfaceHighlightChanged?.Invoke(_surfaceToggle.IsChecked == true);
         var zoomRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
         zoomRow.Children.Add(zoomOut); zoomRow.Children.Add(_zoomLabel); zoomRow.Children.Add(zoomIn);
+        zoomRow.Children.Add(_uvToggle); zoomRow.Children.Add(_surfaceToggle);
         var exportPng = SmallButton("Save PNG", () => _ = ExportPngAsync());
         var exportStored = SmallButton("Save stored bytes", () => _ = ExportStoredAsync());
         zoomRow.Children.Add(exportPng); zoomRow.Children.Add(exportStored);
@@ -81,14 +108,28 @@ public sealed class TextureInspectorPanel : UserControl
         _facts.VerticalAlignment = VerticalAlignment.Top;
         var viewerGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,270"), ColumnSpacing = 10, MinHeight = 0 };
         viewerGrid.Children.Add(_viewerFrame);
+        _usedByList = new StackPanel { Spacing = 3 };
+        var usedByScroll = new ScrollViewer
+        {
+            Content = _usedByList,
+            MaxHeight = 180,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        var factContent = new StackPanel { Spacing = 8 };
+        factContent.Children.Add(_facts);
+        factContent.Children.Add(Text("Used by", 11, "#A7B4C2"));
+        factContent.Children.Add(usedByScroll);
         var factPanel = new Border
         {
             Background = Brush("#151D27"), BorderBrush = Brush("#30404F"), BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6), Padding = new Thickness(10), Child = _facts
+            CornerRadius = new CornerRadius(6), Padding = new Thickness(10), Child = factContent
         };
         viewerGrid.Children.Add(factPanel); Grid.SetColumn(factPanel, 1);
-        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*,Auto"), RowSpacing = 8, MinHeight = 0 };
-        body.Children.Add(_counts);
+        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*,Auto"), RowSpacing = 6, MinHeight = 0 };
+        var countHeader = new StackPanel { Spacing = 1 };
+        countHeader.Children.Add(_counts); countHeader.Children.Add(_countNote);
+        body.Children.Add(countHeader);
         body.Children.Add(thumbnailScroll); Grid.SetRow(thumbnailScroll, 1);
         body.Children.Add(zoomRow); Grid.SetRow(zoomRow, 2);
         body.Children.Add(viewerGrid); Grid.SetRow(viewerGrid, 3);
@@ -98,24 +139,39 @@ public sealed class TextureInspectorPanel : UserControl
 
     public void SetLoading(string message)
     {
+        _selected = null;
+        _selectedPalette = null;
+        _selectedBinding = null;
+        _result = null;
+        _image.Source = null;
+        _thumbnails.Children.Clear();
+        _usedByList.Children.Clear();
+        ClearBitmaps();
+        SelectedTextureChanged?.Invoke(null);
         _status.Text = message;
         _counts.Text = "Inspecting verified model texture bindings…";
+        _countNote.Text = "";
     }
 
     public void SetUnavailable(string message)
     {
+        SetSurfaceHighlight(false);
         ClearBitmaps();
         _result = null;
         _selected = null;
         _thumbnails.Children.Clear();
         _image.Source = null;
         _facts.Text = "No texture facts available.";
+        SelectedTextureChanged?.Invoke(null);
         _counts.Text = "Material bindings: 0 · Unique textures: 0 · Unique palettes: 0";
+        _countNote.Text = "";
+        _usedByList.Children.Clear();
         _status.Text = message;
     }
 
     public void SetResult(DqixTextureInspectorResult result)
     {
+        SetSurfaceHighlight(false);
         ClearBitmaps();
         _result = result;
         _selected = null;
@@ -123,6 +179,7 @@ public sealed class TextureInspectorPanel : UserControl
         _counts.Text = string.Format(CultureInfo.InvariantCulture,
             "Material bindings: {0:N0} · Unique textures: {1:N0} · Unique palettes: {2:N0}",
             result.MaterialBindingCount, result.UniqueTextureMemberCount, result.UniquePaletteCount);
+        _countNote.Text = "Bindings count material uses; thumbnails count unique texture members; palettes count unique palette members.";
         foreach (var texture in result.Textures)
         {
             var palette = PickPalette(result, texture);
@@ -185,6 +242,17 @@ public sealed class TextureInspectorPanel : UserControl
         _image.Source = _bitmaps.TryGetValue(texture.Identity, out var bitmap) ? bitmap : null;
         _zoom = 1; _panX = 0; _panY = 0; ApplyImagePlacement();
         _facts.Text = Facts(texture, _selectedPalette, _selectedBinding);
+        _usedByList.Children.Clear();
+        if (texture.UsedByModelIds.Count == 0)
+            _usedByList.Children.Add(Text("No additional verified model links.", 10, "#8192A2"));
+        else
+            foreach (var modelId in texture.UsedByModelIds)
+            {
+                var button = SmallButton(modelId, () => UsedByModelSelected?.Invoke(modelId));
+                button.HorizontalAlignment = HorizontalAlignment.Stretch;
+                _usedByList.Children.Add(button);
+            }
+        ApplyUvOverlay();
         foreach (var child in _thumbnails.Children)
         {
             if (child is ToggleButton button && button.Content is StackPanel stack && stack.Children.OfType<TextBlock>().FirstOrDefault()?.Text == texture.Name)
@@ -199,6 +267,43 @@ public sealed class TextureInspectorPanel : UserControl
                 other.BorderBrush = Brush("#344252");
                 other.Background = Brush("#1A222D");
             }
+        }
+        SelectedTextureChanged?.Invoke(texture);
+    }
+
+    public void SelectTextureByIdentity(string identity)
+    {
+        var texture = _result?.Textures.FirstOrDefault(item => StringComparer.Ordinal.Equals(item.Identity, identity));
+        if (texture is not null) Select(texture);
+    }
+
+    public void SetUvOverlayForProof(bool enabled, int zoom)
+    {
+        _uvToggle.IsChecked = enabled;
+        SetZoom(zoom);
+        ApplyUvOverlay();
+    }
+
+    public void SetSurfaceHighlight(bool enabled) => _surfaceToggle.IsChecked = enabled;
+
+    private void ApplyUvOverlay()
+    {
+        _uvCanvas.Children.Clear();
+        if (_uvToggle.IsChecked != true || _selected is null || _result is null) return;
+        var pen = Brush("#62E6BC");
+        foreach (var triangle in _result.UvTriangles.Where(item => StringComparer.Ordinal.Equals(item.TextureIdentity, _selected.Identity)))
+        {
+            var x = _panX + triangle.MinU * _zoom;
+            var y = _panY + triangle.MinV * _zoom;
+            var width = Math.Max(1, (triangle.MaxU - triangle.MinU) * _zoom);
+            var height = Math.Max(1, (triangle.MaxV - triangle.MinV) * _zoom);
+            var outline = new Avalonia.Controls.Shapes.Rectangle
+            {
+                Width = width, Height = height, Fill = Brushes.Transparent,
+                Stroke = pen, StrokeThickness = 1, IsHitTestVisible = false
+            };
+            Canvas.SetLeft(outline, x); Canvas.SetTop(outline, y);
+            _uvCanvas.Children.Add(outline);
         }
     }
 
@@ -229,7 +334,10 @@ public sealed class TextureInspectorPanel : UserControl
         }
         Canvas.SetLeft(_image, _panX);
         Canvas.SetTop(_image, _panY);
+        Canvas.SetLeft(_uvCanvas, 0);
+        Canvas.SetTop(_uvCanvas, 0);
         _imageCanvas.InvalidateVisual();
+        ApplyUvOverlay();
     }
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -316,5 +424,83 @@ public sealed class TextureInspectorPanel : UserControl
         group.Children.Add(new GeometryDrawing { Brush = Brush("#2B3540"), Geometry = new RectangleGeometry(new Rect(8, 8, 8, 8)) });
         var tile = new DrawingBrush(group) { DestinationRect = new RelativeRect(0, 0, 16, 16, RelativeUnit.Absolute), TileMode = TileMode.Tile };
         return tile;
+    }
+}
+
+/// <summary>Outline-only overlay for the mesh parts bound to the selected texture.</summary>
+public sealed class ModelSurfaceHighlightOverlay : Control
+{
+    private readonly List<(Point A, Point B)> _edges = new();
+    private static readonly Pen ShadowPen = new(new SolidColorBrush(Color.Parse("#C00B1118")), 2.4);
+    private static readonly Pen MintPen = new(new SolidColorBrush(Color.Parse("#E862E6BC")), 1.15);
+    public int ProjectedEdgeCount => _edges.Count;
+
+    public void Update(DqixModelMesh? mesh, DqixModelCamera? camera, ISet<int> materialIndices)
+    {
+        _edges.Clear();
+        if (mesh is null || camera is null || materialIndices.Count == 0 || Bounds.Width <= 0 || Bounds.Height <= 0)
+        {
+            InvalidateVisual();
+            return;
+        }
+
+        var eyePoint = camera.Position;
+        var eye = new System.Numerics.Vector3((float)eyePoint.X, (float)eyePoint.Y, (float)eyePoint.Z);
+        var center = new System.Numerics.Vector3((float)camera.Center.X, (float)camera.Center.Y, (float)camera.Center.Z);
+        var forward = System.Numerics.Vector3.Normalize(center - eye);
+        var right = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Cross(forward, System.Numerics.Vector3.UnitY));
+        var up = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Cross(right, forward));
+        if (forward.LengthSquared() < 1e-12f || right.LengthSquared() < 1e-12f || up.LengthSquared() < 1e-12f) return;
+        var aspect = Bounds.Width / Bounds.Height;
+        var tanHalf = Math.Tan(camera.FieldOfView * Math.PI / 360.0);
+        var uniqueEdges = new HashSet<(int Part, int A, int B)>();
+
+        for (var partIndex = 0; partIndex < mesh.Parts.Count; partIndex++)
+        {
+            var part = mesh.Parts[partIndex];
+            if (part is null || part.HiddenByNodeVisibility || !materialIndices.Contains(part.MaterialIndex)
+                || part.Positions is null || part.Indices is null) continue;
+            for (var i = 0; i + 2 < part.Indices.Count; i += 3)
+            {
+                var a = part.Indices[i]; var b = part.Indices[i + 1]; var c = part.Indices[i + 2];
+                AddEdge(partIndex, part, a, b);
+                AddEdge(partIndex, part, b, c);
+                AddEdge(partIndex, part, c, a);
+            }
+        }
+        InvalidateVisual();
+
+        void AddEdge(int partIndex, DqixModelPart part, int a, int b)
+        {
+            if ((uint)a >= (uint)part.Positions.Count || (uint)b >= (uint)part.Positions.Count) return;
+            var low = Math.Min(a, b); var high = Math.Max(a, b);
+            if (!uniqueEdges.Add((partIndex, low, high))) return;
+            var pointA = part.Positions[a];
+            var pointB = part.Positions[b];
+            if (!Project(pointA.X, pointA.Y, pointA.Z, out var start) || !Project(pointB.X, pointB.Y, pointB.Z, out var end)) return;
+            if (start.X < -1 || start.Y < -1 || start.X > Bounds.Width + 1 || start.Y > Bounds.Height + 1
+                || end.X < -1 || end.Y < -1 || end.X > Bounds.Width + 1 || end.Y > Bounds.Height + 1) return;
+            _edges.Add((start, end));
+        }
+
+        bool Project(double px, double py, double pz, out Point projected)
+        {
+            var relative = new System.Numerics.Vector3((float)px, (float)py, (float)pz) - eye;
+            var depth = System.Numerics.Vector3.Dot(relative, forward);
+            if (depth <= 1e-4f) { projected = default; return false; }
+            var x = System.Numerics.Vector3.Dot(relative, right) / (aspect * tanHalf * depth);
+            var y = System.Numerics.Vector3.Dot(relative, up) / (tanHalf * depth);
+            projected = new Point((x * .5 + .5) * Bounds.Width, (.5 - y * .5) * Bounds.Height);
+            return true;
+        }
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        foreach (var edge in _edges)
+        {
+            context.DrawLine(ShadowPen, edge.A, edge.B);
+            context.DrawLine(MintPen, edge.A, edge.B);
+        }
     }
 }

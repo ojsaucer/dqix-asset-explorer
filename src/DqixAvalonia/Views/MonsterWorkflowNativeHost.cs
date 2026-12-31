@@ -22,6 +22,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly DqixSemanticIndex _semanticIndex;
     private readonly DqixModelBrowser _modelBrowser;
     private readonly ModelViewport _viewport;
+    private readonly ModelSurfaceHighlightOverlay _surfaceHighlightOverlay;
     private readonly TextBlock _heading;
     private readonly TextBlock _rendererStatus;
     private readonly TextBlock _selectionNote;
@@ -47,6 +48,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly TextureInspectorPanel _textureInspectorPanel;
     private readonly string _workspace;
     private DqixTextureInspector? _textureInspector;
+    private DqixTextureInspectorResult? _textureInspectorResult;
+    private List<DqixTextureInspectorModelRef>? _textureModelInventory;
     private readonly SemaphoreSlim _textureInspectGate = new(1, 1);
     private readonly Border _rigSidebar;
     private readonly ColumnDefinition _rigSidebarColumn;
@@ -100,6 +103,19 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _modelBrowser = browser ?? throw new ArgumentNullException(nameof(browser));
         _workspace = workspace;
         _textureInspectorPanel = new TextureInspectorPanel(workspace) { IsVisible = false };
+        _surfaceHighlightOverlay = new ModelSurfaceHighlightOverlay
+        {
+            IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        _textureInspectorPanel.SelectedTextureChanged += OnInspectorTextureSelected;
+        _textureInspectorPanel.SurfaceHighlightChanged += enabled =>
+        {
+            _surfaceHighlightOverlay.IsVisible = enabled;
+            UpdateModelSurfaceHighlight();
+        };
+        _textureInspectorPanel.UsedByModelSelected += OpenUsedByModel;
         _modelBrowser.UseExternalAnimationControls = true;
         _semanticIndex = DqixSemanticIndex.Load(workspace, "");
 
@@ -188,6 +204,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         overlay.Children.Add(CompactToggle("Floor", _floorToggle));
         var stageContent = new Grid();
         stageContent.Children.Add(_viewport);
+        stageContent.Children.Add(_surfaceHighlightOverlay);
         stageContent.Children.Add(overlay);
 
         _previewPage = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 4, MinHeight = 0 };
@@ -455,6 +472,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private async Task LoadTextureInspectorAsync()
     {
         var generation = Interlocked.Increment(ref _textureLoadGeneration);
+        _textureInspectorResult = null;
+        _surfaceHighlightOverlay.Update(null, null, new HashSet<int>());
         var entity = _semanticIndex.Get(_pendingEntityId);
         var resource = entity is null ? null : BodyModelResource(entity);
         if (entity is null || resource is null || !StringComparer.OrdinalIgnoreCase.Equals(entity.EntityType, "monster"))
@@ -475,18 +494,66 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         try
         {
             _textureInspector ??= new DqixTextureInspector(_workspace);
+            _textureModelInventory ??= BuildTextureModelInventory(reference);
             await _textureInspectGate.WaitAsync();
             DqixTextureInspectorResult result;
-            try { result = await Task.Run(() => _textureInspector!.Inspect(reference, new[] { reference })); }
+            try { result = await Task.Run(() => _textureInspector!.Inspect(reference, _textureModelInventory)); }
             finally { _textureInspectGate.Release(); }
             if (!_disposed && _showTextures && generation == Volatile.Read(ref _textureLoadGeneration))
+            {
+                _textureInspectorResult = result;
                 _textureInspectorPanel.SetResult(result);
+            }
         }
         catch (Exception error)
         {
             if (!_disposed && _showTextures && generation == Volatile.Read(ref _textureLoadGeneration))
                 _textureInspectorPanel.SetUnavailable("Texture inspection failed: " + error.Message);
         }
+    }
+
+    private List<DqixTextureInspectorModelRef> BuildTextureModelInventory(DqixTextureInspectorModelRef selected)
+    {
+        var inventory = new List<DqixTextureInspectorModelRef>();
+        foreach (var entity in _semanticIndex.Entities)
+        {
+            var model = entity.FindResourceByRole("model");
+            if (model is null || !StringComparer.OrdinalIgnoreCase.Equals(model.Confidence, "verified")) continue;
+            try { inventory.Add(DqixTextureInspectorModelRef.FromMemberPath(entity.EntityId, model.RelativePath)); }
+            catch (ArgumentException) { }
+        }
+        if (!inventory.Any(item => StringComparer.Ordinal.Equals(item.ModelId, selected.ModelId)
+            && StringComparer.OrdinalIgnoreCase.Equals(item.MemberPath, selected.MemberPath))) inventory.Add(selected);
+        return inventory;
+    }
+
+    private void OnInspectorTextureSelected(DqixTextureInspectorTexture? texture) => UpdateModelSurfaceHighlight();
+
+    private void UpdateModelSurfaceHighlight()
+    {
+        if (_textureInspectorPanel.SurfaceHighlightEnabled != true || _textureInspectorResult is null
+            || _textureInspectorPanel.SelectedTexture is not { } texture)
+        {
+            _surfaceHighlightOverlay.Update(null, null, new HashSet<int>());
+            return;
+        }
+        var materialIndices = _textureInspectorResult.Bindings
+            .Where(binding => binding.State == "Verified" && StringComparer.Ordinal.Equals(binding.TextureIdentity, texture.Identity))
+            .Select(binding => binding.MaterialIndex).ToHashSet();
+        _surfaceHighlightOverlay.Update(_modelBrowser.CurrentResult?.Mesh, _modelBrowser.CurrentCamera, materialIndices);
+    }
+
+    private void OpenUsedByModel(string modelId)
+    {
+        var entity = _semanticIndex.Get(modelId);
+        if (entity is null) return;
+        if (StringComparer.OrdinalIgnoreCase.Equals(entity.EntityType, "monster"))
+        {
+            SelectMonsterEntity(entity.EntityId);
+            return;
+        }
+        var model = entity.FindResourceByRole("model");
+        if (model is not null) SelectModelCode(Path.GetFileNameWithoutExtension(DqixSemanticEntity.FileNameOf(model.RelativePath)));
     }
 
     public void DisposeWorkflow()
@@ -1100,6 +1167,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         {
             if (_disposed) return;
             _viewport.PresentFrame(frame.Width, frame.Height, pixels, backend, reason);
+            UpdateModelSurfaceHighlight();
             if (firstFrameClock is not null)
                 UiPerformance.Record(firstFramePage, firstFramePageId, "viewport", "model", ".nsbmd",
                     "first frame", UiPerformance.ElapsedMs(firstFrameClock), firstFrameCold, 1, backend,
