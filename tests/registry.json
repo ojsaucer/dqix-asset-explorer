@@ -4558,7 +4558,7 @@
                       "Name":  "Test-DqixStartScreen.ps1",
                       "Area":  "shell",
                       "Classification":  "rom-free",
-                      "Gate":  false,
+                      "Gate":  true,
                       "Prerequisites":  [
                                             "none"
                                         ],
@@ -4568,7 +4568,8 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Compiles the real RomPicker source with stubs and checks the first-start workspace field, its Browse action, the ROM field, Prepare/Start, protected-path refusals, prepared workspace reuse, and that Program.Open opens no folder browser at startup. No window is shown."
+                      "Evidence":  { "Command": "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixStartScreen.ps1", "Result": "PASS", "Date": "2026-12-31" },
+                      "Note":  "Compiles the real RomPicker source with stubs and checks the ROM/workspace fields, supported-ROM refusal, Prepare/Start, protected-path refusals, prepared workspace reuse, and Avalonia's first-run handoff to this existing preparation flow. No window is shown."
                   },
                   {
                       "Name":  "Test-DqixTextureViewer.ps1",

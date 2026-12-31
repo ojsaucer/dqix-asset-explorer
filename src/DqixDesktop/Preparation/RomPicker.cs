@@ -56,7 +56,7 @@ namespace Dqix.Preparation
             Label intro = new Label
             {
                 Dock = DockStyle.Top, Height = 44, Padding = new Padding(10, 8, 10, 0),
-                Text = "Choose the workspace folder and your own Dragon Quest IX (USA) ROM. The ROM is only read. Data is written to the workspace, never beside the program."
+                Text = "Choose your Dragon Quest IX (USA, YDQE) ROM and a workspace folder with at least 5 GB free. The ROM is only read. Data is written to the workspace, never beside the program."
             };
             TableLayoutPanel pick = new TableLayoutPanel { Dock = DockStyle.Top, Height = 68, ColumnCount = 3, RowCount = 2, Padding = new Padding(10, 0, 10, 0) };
             pick.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -104,6 +104,7 @@ namespace Dqix.Preparation
 
             close.Text = "Close"; close.Dock = DockStyle.Bottom; close.Height = 32;
             close.Click += delegate { if (cancel != null) cancel.Cancel(); Close(); };
+            status.Name = "Status";
             status.Dock = DockStyle.Bottom; status.Height = 56; status.Padding = new Padding(10, 4, 10, 0);
 
             Controls.Add(stages);

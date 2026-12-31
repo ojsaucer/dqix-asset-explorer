@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Dqix.Preparation;
 using DqixAvalonia.Models;
 using DqixAvalonia.Services;
 using DqixAvalonia.ViewModels;
@@ -25,6 +26,39 @@ public partial class App : Application
             var preferencesService = new PreferencesService(options.PreferencesPath);
             var preferences = preferencesService.Load();
             var location = WorkspaceDiscovery.Locate(options.WorkspacePath, preferences.LastWorkspace);
+
+            // A prepared workspace keeps the existing one-step startup path. When the launcher has
+            // supplied a new or empty folder, reuse the Desktop preparation screen and service so the
+            // portable app has the same ROM validation, transaction handling and stage progress as the
+            // established preparation flow.
+            if (!location.IsAvailable)
+            {
+                var suggestedWorkspace = location.AttemptedPath
+                    ?? options.WorkspacePath
+                    ?? preferences.LastWorkspace
+                    ?? string.Empty;
+                using var picker = new RomPicker(AppContext.BaseDirectory, suggestedWorkspace);
+                if (picker.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+                {
+                    location = WorkspaceDiscovery.Locate(picker.WorkspacePath, null);
+                    if (!string.IsNullOrWhiteSpace(picker.PreparedBuildDirectory))
+                    {
+                        try
+                        {
+                            Dqix.Working.DqixSemanticIndexService.Ensure(picker.PreparedBuildDirectory, false);
+                        }
+                        catch (Exception error)
+                        {
+                            location = new WorkspaceLocation
+                            {
+                                AttemptedPath = picker.WorkspacePath,
+                                Source = "first-run preparation",
+                                Error = "The workspace was prepared, but its Monster and Equipment catalog could not be finished: " + error.Message
+                            };
+                        }
+                    }
+                }
+            }
 
             _thumbnails = new WorkspaceThumbnailService(location.Root);
             var catalog = new PreparedWorkspaceCatalogService(location.Root);

@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 
 namespace Dqix.Bootstrap
 {
@@ -216,7 +217,32 @@ namespace Dqix.Bootstrap
             string named = Environment.GetEnvironmentVariable("DQIX_WORKSPACE");
             if (String.IsNullOrEmpty(named)) named = Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE");
             if (!String.IsNullOrEmpty(named)) return named;
+            string remembered = RememberedWorkspace();
+            if (!String.IsNullOrEmpty(remembered)) return remembered;
             return Pick();
+        }
+
+        // Avalonia owns this existing preference. Reuse it before showing the workspace chooser so a
+        // returning user with a prepared workspace can launch the portable file with one double-click.
+        static string RememberedWorkspace()
+        {
+            try
+            {
+                string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (String.IsNullOrEmpty(local)) return null;
+                string file = Path.Combine(local, "DQIXAssetExplorerAvalonia", "preferences.json");
+                if (!File.Exists(file)) return null;
+                using (JsonDocument document = JsonDocument.Parse(File.ReadAllText(file)))
+                {
+                    JsonElement path;
+                    if (document.RootElement.ValueKind != JsonValueKind.Object
+                        || !document.RootElement.TryGetProperty("LastWorkspace", out path)
+                        || path.ValueKind != JsonValueKind.String) return null;
+                    string value = path.GetString();
+                    return !String.IsNullOrWhiteSpace(value) && Directory.Exists(value) ? value : null;
+                }
+            }
+            catch (Exception) { return null; }
         }
 
         // A Win32 folder dialog, so the launcher needs no window toolkit and no runtime.
