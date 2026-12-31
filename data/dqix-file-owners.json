@@ -70,6 +70,8 @@
         "src/DqixDesktop/Containers/DqixAssetContainers.cs": "A1",
         "src/DqixDesktop/Analysis/DqixAssetCoverage.cs": "A2",
         "src/DqixDesktop/Data/DqixAssetLinks.cs": "A2",
+        "src/DqixDesktop/Data/DqixTextureInspector.cs": "A3",
+        "src/DqixDesktop/Data/DqixTextureInspectorModels.cs": "A3",
         "data/dqix-asset-links.json": "A2",
         "src/DqixDesktop/Media/DqixAudioBrowser.cs": "A3",
         "src/DqixDesktop/Media/DqixAudioInventory.cs": "A2",
