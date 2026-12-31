@@ -44,6 +44,8 @@ namespace Dqix.Preparation
             "DqixAnimatedExport.cs",
             "DqixPaletteContexts.cs",
             "DqixAssetLinks.cs",
+            "DqixTextureInspectorModels.cs",
+            "DqixTextureInspector.cs",
             "DqixAreaScenes.cs",
             "DqixMapGeometryExport.cs",
             "DqixExportRules.cs",

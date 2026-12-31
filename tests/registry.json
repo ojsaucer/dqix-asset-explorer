@@ -6251,6 +6251,24 @@
                       "Note":  "Read-only real-ROM regression for all 438 mon_moddata records and a generated semantic index: verifies joins/copies, all 18 additive MonsterData fields with source/offset/internal-ID/state provenance, 30 named stat comparisons, all 42 Never drop omissions, and that three Unknown slices are absent. Requires a prepared workspace with the same ROM hash; writes generated JSON only under TEMP and deletes it."
                   },
                   {
+                      "Name":  "tests/Test-DqixTextureInspector.ps1",
+                      "Area":  "model",
+                      "Classification":  "fresh-rom",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "USA YDQE ROM and prepared workspace from the same ROM"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  true,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false,
+                                     "EvidenceDirectory":  true
+                                 },
+                      "Evidence":  null,
+                      "Note":  "Read-only native texture inspector data-layer proof on eight real model contexts, including Admire z045b and pink-cohort player-part models; checks exact source-bound material/texture/palette identities, rule-chosen provenance, UV triangle ranges, PNG pixels and stored byte exports. Writes evidence only to -EvidenceDirectory; never writes to ROM or prepared workspace."
+                  },
+                  {
                       "Name":  "Test-DqixModelAnimationMultiplier.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",
