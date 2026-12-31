@@ -382,8 +382,8 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
     private static double MinimumMapCameraDistance(IReadOnlyList<CameraPoint> points, DqixModelCamera camera)
     {
         // Keep the old 8% radius safety floor, but do not let the depth of every projected map
-        // vertex raise it. The camera recentres vertically during wheel zoom to keep its eye over
-        // the map's terrain floor, so buildings on the far side no longer block close inspection.
+        // vertex raise it. Wheel zoom keeps the eye above the scene's highest surface point, so
+        // the view can approach the terrain without dropping below the map.
         return Math.Max(1e-4, camera.Radius * 0.08);
     }
 
@@ -564,10 +564,9 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
                 var distance = Math.Clamp(_camera.Distance * factor, minimum, maximum);
                 if (_cameraFitPoints.Count > 0)
                 {
-                    // Keep the eye just above the map's lowest terrain height. Moving the camera
-                    // target up by the missing height lets zoom approach the ground instead of
-                    // clamping to the farthest projected vertex in the scene.
-                    var terrainFloor = _cameraFitPoints.Min(point => point.Y) + Math.Max(1e-4, _camera.Radius * 0.002);
+                    // Keep the eye above the map surface envelope. The old lowest-point floor let
+                    // the camera pass below nearly all terrain and look across it edge-on.
+                    var terrainFloor = _cameraFitPoints.Max(point => point.Y) + Math.Max(1e-4, _camera.Radius * 0.002);
                     var eyeHeight = _camera.Center.Y + Math.Sin(_camera.Pitch) * distance;
                     if (eyeHeight < terrainFloor)
                         _camera.Center = new(_camera.Center.X, _camera.Center.Y + terrainFloor - eyeHeight, _camera.Center.Z);
