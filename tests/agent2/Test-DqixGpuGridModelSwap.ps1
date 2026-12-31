@@ -93,6 +93,16 @@ try {
         $browser.SetGridFloorPlane([System.Numerics.Vector3]::Zero, [System.Numerics.Vector3]::UnitY, 1.0)
         $browser.GridFloorEnabled = $true
         for ($swap = 0; $swap -lt 5; $swap++) {
+            # Match Jay's sequence: the outgoing preview is visibly animating when the
+            # user chooses another monster, then its pending work is cancelled before
+            # the incoming model is presented.
+            if ($swap -gt 0) {
+                $browser.PlayAnimation('move')
+                Pump 2
+                Assert ([bool]$animatingField.GetValue($browser)) "Swap $($cycle * 5 + $swap + 1): outgoing monster animation is active before selection"
+                $browser.CancelPending()
+                Assert (-not [bool]$animatingField.GetValue($browser)) "Swap $($cycle * 5 + $swap + 1): outgoing animation stopped when replacement selection began"
+            }
             $mesh = New-TestMesh "cycle-$cycle-model-$swap" (($swap % 2) * 0.2 - 0.1)
             $result = [DqixModelResult]::new(); $result.Mesh = $mesh; $result.ContextId = $mesh.ModelName
             [void]$currentResultSetter.Invoke($browser, [object[]]@($result))
