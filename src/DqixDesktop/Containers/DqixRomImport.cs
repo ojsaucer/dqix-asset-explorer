@@ -20,6 +20,16 @@ public sealed class DqixRomIdentity
     public string Reason;
 }
 
+// Exact byte span of one named file in the NDS FAT. Bytes are copied from the read-only ROM image.
+public sealed class DqixRomFileRange
+{
+    public string Path;
+    public int FileId;
+    public long Offset;
+    public int Length;
+    public byte[] Bytes;
+}
+
 public static class DqixRomImport
 {
     public static DqixRomIdentity Read(string path)
@@ -74,6 +84,55 @@ public static class DqixRomImport
         string scoped = Path.Combine(root, identity.SHA256.Substring(0, 16));
         NoLinks(scoped);
         return Path.GetFullPath(scoped);
+    }
+
+    // Reads several named FAT files from one ROM pass. Names use the paths recorded by the NDS FNT,
+    // without the extra "data/" extraction directory used by ExtractRom.
+    public static Dictionary<string, DqixRomFileRange> ReadNamedFiles(string romPath, IEnumerable<string> relativePaths)
+    {
+        if (String.IsNullOrWhiteSpace(romPath)) throw new ArgumentException("ROM path is required.", "romPath");
+        if (!File.Exists(romPath)) throw new FileNotFoundException("ROM not found: " + romPath);
+        if (relativePaths == null) throw new ArgumentNullException("relativePaths");
+        byte[] rom = File.ReadAllBytes(romPath);
+        if (rom.Length < 512) throw new InvalidDataException("ROM is too small to be a valid NDS image.");
+        if (!ReadAscii(rom, 12, 4).StartsWith("YDQE", StringComparison.Ordinal))
+            throw new InvalidDataException("Unsupported ROM revision/game code: " + ReadAscii(rom, 12, 4) + " (only USA YDQE is supported).");
+        uint fntOffset = ReadU32(rom, 0x40), fntSize = ReadU32(rom, 0x44);
+        uint fatOffset = ReadU32(rom, 0x48), fatSize = ReadU32(rom, 0x4C);
+        if ((long)fatOffset + fatSize > rom.Length || (long)fntOffset + fntSize > rom.Length || fntSize < 8 || fatSize % 8 != 0)
+            throw new InvalidDataException("NDS FAT/FNT ranges exceed ROM size.");
+        int fileCount = checked((int)(fatSize / 8));
+        int directories = (int)(ReadU32(rom, checked((int)fntOffset + 4)) >> 16);
+        if (directories < 1 || directories > 4096 || directories * 8L > fntSize)
+            throw new InvalidDataException("Invalid ROM directory count.");
+        Dictionary<int, string> paths = new Dictionary<int, string>();
+        WalkFnt(rom, fntOffset, fntOffset, 0xF000, "", paths, CancellationToken.None,
+            new HashSet<uint>(), fntSize, directories, 0);
+        Dictionary<string, int> idsByPath = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<int, string> pair in paths)
+        {
+            if (idsByPath.ContainsKey(pair.Value)) throw new InvalidDataException("Duplicate ROM filename path: " + pair.Value);
+            idsByPath.Add(pair.Value, pair.Key);
+        }
+        Dictionary<string, DqixRomFileRange> result = new Dictionary<string, DqixRomFileRange>(StringComparer.OrdinalIgnoreCase);
+        foreach (string requested in relativePaths)
+        {
+            if (String.IsNullOrWhiteSpace(requested)) throw new ArgumentException("A requested ROM path is empty.", "relativePaths");
+            string normalized = requested.Replace('/', '\\').TrimStart('\\');
+            int fileId;
+            if (!idsByPath.TryGetValue(normalized, out fileId))
+                throw new FileNotFoundException("Named NDS FAT file is missing: " + normalized);
+            if (fileId < 0 || fileId >= fileCount) throw new InvalidDataException("NDS FNT file id is outside the FAT: " + normalized);
+            long start = ReadU32(rom, checked((int)fatOffset + fileId * 8));
+            long end = ReadU32(rom, checked((int)fatOffset + fileId * 8 + 4));
+            if (end < start || end - start > Int32.MaxValue || start + (end - start) > rom.Length)
+                throw new InvalidDataException("NDS FAT byte range is invalid: " + normalized);
+            int length = checked((int)(end - start));
+            byte[] copy = new byte[length];
+            Buffer.BlockCopy(rom, checked((int)start), copy, 0, length);
+            result[requested] = new DqixRomFileRange { Path = normalized, FileId = fileId, Offset = start, Length = length, Bytes = copy };
+        }
+        return result;
     }
 
     // Extracts every file from an NDS ROM's FAT/FNT into <workspace>\rom\<path>.

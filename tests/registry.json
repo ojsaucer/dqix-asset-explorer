@@ -32,6 +32,20 @@
                   "general"
               ],
     "Tests":  [                  {
+                      "Name":  "tests/Test-DqixNestedMemberData.ps1",
+                      "Area":  "archive",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": true, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "OptionalInputs":  true,
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixNestedMemberData.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31"
+                                   },
+                      "Note":  "Checks plain and packed nested-member ranges, exact stored bytes and explicit unavailable state. Optional RomPath runs six real monster-asset relations and writes evidence; no ROM is required by the gate run."
+                  }, {
                       "Name":  "tests/agent1/Test-DqixCandidateBatchSelector.ps1",
                       "Area":  "preparation",
                       "Classification":  "rom-free",
