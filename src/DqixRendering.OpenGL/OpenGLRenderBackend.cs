@@ -56,7 +56,7 @@ void main() {
         vec2 corner = id == 0 ? vec2(-1.0, -1.0) : id == 1 ? vec2(1.0, -1.0) :
                       id == 2 ? vec2(1.0, 1.0) : id == 3 ? vec2(-1.0, -1.0) :
                       id == 4 ? vec2(1.0, 1.0) : vec2(-1.0, 1.0);
-        float halfSize = max(uGridScale, 0.001) * 50.0;
+        float halfSize = max(uGridScale, 0.001) * 14.0;
         vec3 world = uFloorPoint.xyz + axisX * corner.x * halfSize + axisZ * corner.y * halfSize;
         vPosition = world;
         vUv = corner;
@@ -130,6 +130,7 @@ uniform int uGridPlane;
 uniform vec4 uFloorPoint;
 uniform vec4 uFloorUp;
 uniform float uGridScale;
+uniform vec4 uCameraPosition;
 out vec4 fragColor;
 int byteOf(float value) { return int(clamp(value, 0.0, 1.0) * 255.0 + 0.5); }
 void main() {
@@ -140,11 +141,30 @@ void main() {
         vec3 axisZ = normalize(cross(up, axisX));
         vec2 grid = vec2(dot(vPosition - uFloorPoint.xyz, axisX), dot(vPosition - uFloorPoint.xyz, axisZ)) / max(uGridScale, 0.001);
         vec2 cell = abs(fract(grid + 0.5) - 0.5);
-        float distanceToLine = min(cell.x, cell.y);
-        float lineWidth = max(fwidth(distanceToLine) * 1.25, 0.012);
-        float lineAlpha = 1.0 - smoothstep(lineWidth, lineWidth * 2.2, distanceToLine);
-        if (lineAlpha <= 0.01) discard;
-        fragColor = vec4(0.28, 0.82, 0.66, lineAlpha * 0.48);
+        vec2 pixelWidth = max(fwidth(grid), vec2(0.0001));
+        float minorX = 1.0 - smoothstep(pixelWidth.x * 0.45, pixelWidth.x * 1.05, cell.x);
+        float minorZ = 1.0 - smoothstep(pixelWidth.y * 0.45, pixelWidth.y * 1.05, cell.y);
+        vec2 majorGrid = grid * 0.1;
+        vec2 majorCell = abs(fract(majorGrid + 0.5) - 0.5);
+        vec2 majorWidth = max(fwidth(majorGrid), vec2(0.0001));
+        float majorX = 1.0 - smoothstep(majorWidth.x * 0.45, majorWidth.x * 1.05, majorCell.x);
+        float majorZ = 1.0 - smoothstep(majorWidth.y * 0.45, majorWidth.y * 1.05, majorCell.y);
+        float majorCoverage = max(majorX, majorZ);
+        float minorCoverage = max(minorX, minorZ);
+        // Fade cells before they collapse below roughly one screen pixel at grazing angles.
+        float pixelFootprint = max(pixelWidth.x, pixelWidth.y);
+        float aliasFade = 1.0 - smoothstep(0.55, 1.15, pixelFootprint);
+        float distanceInCells = length(vPosition - uCameraPosition.xyz) / max(uGridScale, 0.001);
+        float distanceFade = 1.0 - smoothstep(18.0, 60.0, distanceInCells);
+        float fade = aliasFade * distanceFade;
+        float lineAlpha = max(minorCoverage * 0.12, majorCoverage * 0.24) * fade;
+        float planeAlpha = 0.035 * distanceFade;
+        float alpha = max(lineAlpha, planeAlpha);
+        if (alpha <= 0.002) discard;
+        vec3 darkPlane = vec3(0.014, 0.020, 0.026);
+        vec3 mintLine = vec3(0.26, 0.68, 0.52);
+        float lineMix = majorCoverage * 0.7 + minorCoverage * 0.3;
+        fragColor = vec4(mix(darkPlane, mintLine, clamp(lineMix, 0.0, 1.0)), alpha);
         return;
     }
     if (uFloorEnabled != 0 && dot(vPosition - uFloorPoint.xyz, normalize(uFloorUp.xyz)) < 0.0) discard;
@@ -290,7 +310,7 @@ void main() {
         int uApplyMaterial, uMaterialTint, uApplyAmbient, uAmbientTint, uEmission, uSpecular;
         int uApplyNativeOpacity, uNativeAlpha, uIgnoreAlpha;
         int uLighting, uLightDirection, uFillDirection, uHighlight;
-        int uFloorEnabled, uGridPlane, uFloorPoint, uFloorUp, uGridScale;
+        int uFloorEnabled, uGridPlane, uFloorPoint, uFloorUp, uGridScale, uCameraPosition;
         RenderScene loadedScene;
         long uploadedVertexBytes, uploadedIndexBytes, uploadedTextureBytes;
         int uploadedTriangles, uploadedVertices;
@@ -506,6 +526,7 @@ void main() {
             uFloorPoint = glGetUniformLocation((uint)program, "uFloorPoint");
             uFloorUp = glGetUniformLocation((uint)program, "uFloorUp");
             uGridScale = glGetUniformLocation((uint)program, "uGridScale");
+            uCameraPosition = glGetUniformLocation((uint)program, "uCameraPosition");
         }
 
         int Compile(uint type, string source)
@@ -1146,6 +1167,7 @@ void main() {
             glUniform4f(uFloorPoint, options.GridFloorPoint.X, options.GridFloorPoint.Y, options.GridFloorPoint.Z, 0f);
             glUniform4f(uFloorUp, options.GridFloorUp.X, options.GridFloorUp.Y, options.GridFloorUp.Z, 0f);
             glUniform1f(uGridScale, Math.Max(0.001f, options.GridLineScale));
+            glUniform4f(uCameraPosition, camera.Position.X, camera.Position.Y, camera.Position.Z, 0f);
             glActiveTexture(Gl.GL_TEXTURE0);
             BindBoneTextureUnit();
 
