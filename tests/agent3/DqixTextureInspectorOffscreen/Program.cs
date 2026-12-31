@@ -1,5 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using Avalonia.Media.Imaging;
 using DqixAvalonia;
 using DqixAvalonia.Controls;
@@ -240,6 +243,7 @@ var semanticRecords = semantic.Entities.Where(entity => entity.EntityType == "mo
             _ => ResourceType.Item
         },
         EntityType = entity.EntityType,
+        ThumbnailPath = StringComparer.OrdinalIgnoreCase.Equals(entity.ModelCode, "z084b") ? GetPreparedZ084bThumbnail(workspace) : null,
         SharedModelGroup = entity.SharedModelGroup,
         Source = "SEMANTIC_INDEX/semantic-index.json",
         Relations = entity.Resources.Select(resource => new ResourceRelation(resource.Role, resource.RelativePath, resource.Confidence)).ToList()
@@ -377,11 +381,110 @@ Console.WriteLine("FILES-BROWSER-EVIDENCE|" + evidenceJson);
 fileWindow.Close();
 Avalonia.Threading.Dispatcher.UIThread.RunJobs();
 
+var densityOutput = Path.Combine(captureFolder, "thumbnail-density");
+Directory.CreateDirectory(densityOutput);
+var densityPreferencesPath = Path.Combine(densityOutput, "preferences.json");
+var densityPreferencesService = new PreferencesService(densityPreferencesPath);
+densityPreferencesService.Save(new AppPreferences { MonsterGridColumns = 3 });
+using var countedThumbnailsInner = new WorkspaceThumbnailService(workspace);
+var countedThumbnails = new CountingThumbnailService(countedThumbnailsInner);
+var densityOptions = AppLaunchOptions.Parse(new[] { "--workspace", workspace, "--category", "monsters", "--select", "monster:0263", "--prefs", densityPreferencesPath });
+var densityVm = new MainWindowViewModel(new FixedAssetCatalogService(fileSnapshot), countedThumbnails, densityPreferencesService,
+    densityPreferencesService.Load(), new WorkspaceLocation { Root = workspace, Source = "offscreen density evidence" }, densityOptions);
+PumpUiTask(densityVm.InitializeAsync());
+var densityWindow = new MainWindow(densityVm) { Width = 900, Height = 566.6667, Position = new PixelPoint(-5000, -5000) };
+densityWindow.Show();
+Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+densityWindow.Measure(new Size(900, 566.6667));
+densityWindow.Arrange(new Rect(0, 0, 900, 566.6667));
+var densityGrid = densityWindow.GetVisualDescendants().OfType<UniformGrid>().FirstOrDefault() ?? throw new InvalidDataException("Monster thumbnail UniformGrid was not found.");
+if (!densityWindow.FindControl<Control>("MonsterGridDensityPanel")!.IsVisible)
+    throw new InvalidDataException("Monster grid density controls are not visible on the monster grid page.");
+CaptureWindow(densityWindow, Path.Combine(densityOutput, "monster-grid-medium.png"));
+var callsBeforeDensity = countedThumbnails.ThumbnailCalls;
+var smallButton = densityWindow.FindControl<ToggleButton>("MonsterGridSmallButton") ?? throw new InvalidDataException("Small density button was not found.");
+smallButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+if (densityGrid.Columns != 4 || densityVm.MonsterGridColumns != 4 || countedThumbnails.ThumbnailCalls != callsBeforeDensity)
+    throw new InvalidDataException($"Small density changed columns or requested thumbnails: columns={densityGrid.Columns}; pref={densityVm.MonsterGridColumns}; calls={callsBeforeDensity}->{countedThumbnails.ThumbnailCalls}.");
+CaptureWindow(densityWindow, Path.Combine(densityOutput, "monster-grid-small.png"));
+var largeButton = densityWindow.FindControl<ToggleButton>("MonsterGridLargeButton") ?? throw new InvalidDataException("Large density button was not found.");
+var callsBeforeLarge = countedThumbnails.ThumbnailCalls;
+largeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+if (densityGrid.Columns != 2 || densityVm.MonsterGridColumns != 2 || countedThumbnails.ThumbnailCalls != callsBeforeLarge)
+    throw new InvalidDataException($"Large density changed columns or requested thumbnails: columns={densityGrid.Columns}; pref={densityVm.MonsterGridColumns}; calls={callsBeforeLarge}->{countedThumbnails.ThumbnailCalls}.");
+CaptureWindow(densityWindow, Path.Combine(densityOutput, "monster-grid-large.png"));
+var filesTab = densityVm.Tabs.FirstOrDefault(tab => tab.Kind == TabKind.Files) ?? throw new InvalidDataException("Files tab was not present during density persistence check.");
+densityVm.SelectTabCommand.Execute(filesTab);
+if (densityVm.MonsterGridColumns != 2) throw new InvalidDataException("Density reset after switching to Files.");
+var previewTab = densityVm.Tabs.First(tab => tab.Kind == TabKind.Preview);
+densityVm.SelectTabCommand.Execute(previewTab);
+var otherMonster = densityVm.BrowserItems.First(asset => !StringComparer.OrdinalIgnoreCase.Equals(asset.Id, "monster:0263"));
+PumpUiTask(densityVm.UpdateSelectionAsync(otherMonster, new[] { otherMonster }));
+if (densityVm.MonsterGridColumns != 2) throw new InvalidDataException("Density reset after selecting another monster.");
+var abyss = densityVm.BrowserItems.First(asset => StringComparer.OrdinalIgnoreCase.Equals(asset.Id, "monster:0263"));
+PumpUiTask(densityVm.UpdateSelectionAsync(abyss, new[] { abyss }));
+densityVm.FlushPreferences();
+var reopenedPreferences = densityPreferencesService.Load();
+if (reopenedPreferences.MonsterGridColumns != 2)
+    throw new InvalidDataException("Monster grid density did not persist to preferences.");
+var reopenedVm = new MainWindowViewModel(new FixedAssetCatalogService(fileSnapshot), countedThumbnails, densityPreferencesService,
+    reopenedPreferences, new WorkspaceLocation { Root = workspace, Source = "offscreen density reload" }, densityOptions);
+if (reopenedVm.MonsterGridColumns != 2) throw new InvalidDataException("Monster grid density did not reload with the reopened workspace.");
+var mediumButton = densityWindow.FindControl<ToggleButton>("MonsterGridMediumButton") ?? throw new InvalidDataException("Medium density button was not found.");
+mediumButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+densityWindow.Width = 760;
+densityWindow.Height = 420;
+densityWindow.Measure(new Size(760, 420));
+densityWindow.Arrange(new Rect(0, 0, 760, 420));
+using (var smallCapture = new RenderTargetBitmap(new PixelSize(1140, 630), new Vector(144, 144)))
+{
+    smallCapture.Render(densityWindow);
+    smallCapture.Save(Path.Combine(densityOutput, "monster-grid-small-window.png"));
+}
+if (densityGrid.Columns != 3 || !densityWindow.FindControl<Control>("MonsterGridDensityPanel")!.IsVisible)
+    throw new InvalidDataException("Density controls or medium layout disappeared at the minimum window size.");
+densityWindow.Close();
+Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+Console.WriteLine($"MONSTER-GRID-DENSITY|columns=4,3,2;thumbnailCalls={countedThumbnails.ThumbnailCalls};densityChangeDelta={countedThumbnails.ThumbnailCalls - callsBeforeDensity};persisted=2;reopened=2;tabSwitch=2;selection=2;smallWindow=760x420dip/1140x630px@150%;captures=4;folder={densityOutput}");
+
 void CaptureWindow(Window window, string path)
 {
     using var target = new RenderTargetBitmap(new PixelSize(1350, 850), new Vector(144, 144));
     target.Render(window);
     target.Save(path);
+}
+
+string? GetPreparedZ084bThumbnail(string root)
+{
+    const string verifiedNativeSha256 = "4feae8cdeb84d52031471b8f83393e1bb15abdba3f6b3097307bf5baeff57c77";
+    var indexPath = Path.Combine(root, "VIEWER_USER_DATA", "thumbnail-master-v1", "index-v1.json");
+    if (!File.Exists(indexPath)) return null;
+    using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(indexPath));
+    if (!document.RootElement.TryGetProperty("Entries", out var entries) || entries.ValueKind != System.Text.Json.JsonValueKind.Array) return null;
+    foreach (var entry in entries.EnumerateArray())
+    {
+        if (entry.TryGetProperty("NativeSha256", out var sha) && StringComparer.OrdinalIgnoreCase.Equals(sha.GetString(), verifiedNativeSha256)
+            && entry.TryGetProperty("File", out var file))
+        {
+            var relative = file.GetString();
+            if (!string.IsNullOrWhiteSpace(relative)) return "VIEWER_USER_DATA/thumbnail-master-v1/" + relative.Replace('\\', '/');
+        }
+    }
+    return null;
+}
+
+void PumpUiTask(Task task)
+{
+    while (!task.IsCompleted)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Thread.Sleep(1);
+    }
+    task.GetAwaiter().GetResult();
+    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
 }
 
 sealed class FixedAssetCatalogService(CatalogSnapshot snapshot) : IAssetCatalogService
@@ -391,4 +494,17 @@ sealed class FixedAssetCatalogService(CatalogSnapshot snapshot) : IAssetCatalogS
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(snapshot);
     }
+}
+
+sealed class CountingThumbnailService(IThumbnailService inner) : IThumbnailService
+{
+    private int _thumbnailCalls;
+    public int ThumbnailCalls => Volatile.Read(ref _thumbnailCalls);
+    public Task<ImageLoadResult> LoadThumbnailAsync(string? relativePath, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _thumbnailCalls);
+        return inner.LoadThumbnailAsync(relativePath, cancellationToken);
+    }
+    public Task<ImageLoadResult> LoadPreviewAsync(string? relativePath, CancellationToken cancellationToken) => inner.LoadPreviewAsync(relativePath, cancellationToken);
+    public Task<ImageLoadResult> LoadComposedPreviewAsync(IReadOnlyList<ResourceRecord> parts, CancellationToken cancellationToken) => inner.LoadComposedPreviewAsync(parts, cancellationToken);
 }

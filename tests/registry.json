@@ -2212,7 +2212,7 @@
                        "Name":  "tests/agent3/Test-DqixMaterialAnimationClipIdentity.ps1",
                        "Area":  "model",
                        "Classification":  "rom-free",
-                       "Gate":  false,
+                       "Gate":  true,
                        "Prerequisites":  [],
                        "Params":  {
                                       "RomPath":  false,
@@ -2220,8 +2220,41 @@
                                       "Workspace":  false,
                                       "UiSwitch":  false
                                   },
+                       "Evidence":  {
+                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixMaterialAnimationClipIdentity.ps1",
+                                        "Result":  "PASS",
+                                        "Date":  "2026-12-31"
+                                    },
                        "Note":  "Checks clip-specific material track selection, verified Admire Stand channel values, action-track selection, missing-clip refusal, and the legacy no-clip overload."
                    },
+                  {
+                      "Name":  "tests/agent3/Test-DqixTextureInspectorShell.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixTextureInspectorShell.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31"
+                                   },
+                      "Note":  "ROM-free UI contract checks for texture facts and export, UV overlays, verified Used By navigation, model-surface highlighting, and Files dependency navigation and state restoration."
+                  },
+                  {
+                      "Name":  "tests/agent3/Test-DqixMonsterGridDensity.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixMonsterGridDensity.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31"
+                                   },
+                      "Note":  "ROM-free density-layout contract checks that persisted small, medium and large steps change only grid columns/card heights and do not request or regenerate thumbnails. Offscreen image-size, persistence and reload coverage is in the J: evidence run."
+                  },
                   {
                       "Name":  "Test-DqixModelValidation.ps1",
                       "Area":  "model",

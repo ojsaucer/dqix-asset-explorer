@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     private bool _hasSavedPreferences;
     private bool _selectionSyncScheduled;
     private bool _monsterGridLayout = true;
+    private int _monsterGridColumns = 3;
     private string _lastDetailScrollAssetId = "";
     private readonly Dictionary<string, double> _detailScrollOffsets = new(StringComparer.OrdinalIgnoreCase);
     private bool _modelBrowserInitializationStarted;
@@ -60,6 +61,7 @@ public partial class MainWindow : Window
     public MainWindow(MainWindowViewModel viewModel) : this()
     {
         _vm = viewModel;
+        _monsterGridColumns = viewModel.MonsterGridColumns;
         _pendingModelContextName = viewModel.InitialModelContextName;
         DataContext = viewModel;
         UpdateMonsterBrowserPresentation();
@@ -371,6 +373,17 @@ public partial class MainWindow : Window
         UpdateMonsterBrowserPresentation();
     }
 
+    private void OnMonsterGridSmallClick(object? sender, RoutedEventArgs e) => SetMonsterGridDensity(4);
+    private void OnMonsterGridMediumClick(object? sender, RoutedEventArgs e) => SetMonsterGridDensity(3);
+    private void OnMonsterGridLargeClick(object? sender, RoutedEventArgs e) => SetMonsterGridDensity(2);
+
+    private void SetMonsterGridDensity(int columns)
+    {
+        _monsterGridColumns = Math.Clamp(columns, 2, 4);
+        _vm.UpdateMonsterGridColumns(_monsterGridColumns);
+        UpdateMonsterBrowserPresentation();
+    }
+
     private void UpdateMonsterBrowserPresentation()
     {
         if (_vm is null) return;
@@ -379,6 +392,13 @@ public partial class MainWindow : Window
         MonsterListModeButton.IsVisible = _vm.IsMonstersPage;
         MonsterGridModeButton.IsChecked = _monsterGridLayout;
         MonsterListModeButton.IsChecked = !_monsterGridLayout;
+        MonsterGridDensityPanel.IsVisible = showMonsterViews && _monsterGridLayout;
+        MonsterGridSmallButton.IsChecked = _monsterGridColumns == 4;
+        MonsterGridMediumButton.IsChecked = _monsterGridColumns == 3;
+        MonsterGridLargeButton.IsChecked = _monsterGridColumns == 2;
+        MonsterGridScroll.Classes.Set("densitySmall", _monsterGridColumns == 4);
+        MonsterGridScroll.Classes.Set("densityMedium", _monsterGridColumns == 3);
+        MonsterGridScroll.Classes.Set("densityLarge", _monsterGridColumns == 2);
         MonsterGridScroll.IsVisible = showMonsterViews && _monsterGridLayout;
         AssetList.IsVisible = _vm.ShowBrowserControls && !(_vm.IsMonstersPage && _monsterGridLayout);
     }

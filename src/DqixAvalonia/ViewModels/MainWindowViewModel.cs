@@ -205,6 +205,7 @@ public sealed class MainWindowViewModel : ObservableObject
     public event EventHandler<DependencyActionEventArgs>? DependencyActionRequested;
 
     public PreferencesService PreferencesService => _preferencesService;
+    public int MonsterGridColumns => Math.Clamp(_preferences.MonsterGridColumns, 2, 4);
     public int? InitialWindowWidth => _options.WindowWidth;
     public int? InitialWindowHeight => _options.WindowHeight;
 
@@ -2669,6 +2670,13 @@ public sealed class MainWindowViewModel : ObservableObject
         _preferences.BrowserWidth = browserWidth;
         _preferences.NavCollapsed = navCollapsed;
         _preferences.BrowserCollapsed = browserCollapsed;
+        QueueSavePrefs();
+    }
+
+    public void UpdateMonsterGridColumns(int columns)
+    {
+        _preferences.MonsterGridColumns = Math.Clamp(columns, 2, 4);
+        OnPropertyChanged(nameof(MonsterGridColumns));
         QueueSavePrefs();
     }
 
