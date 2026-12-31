@@ -483,12 +483,14 @@ public sealed class MainWindowViewModel : ObservableObject
                 if (_selectedAsset is not null)
                 {
                     _selectedAsset.PropertyChanged -= SelectedAssetOnPropertyChanged;
+                    _selectedAsset.IsSelected = false;
                 }
 
                 _selectedAsset = value;
                 if (_selectedAsset is not null)
                 {
                     _selectedAsset.PropertyChanged += SelectedAssetOnPropertyChanged;
+                    _selectedAsset.IsSelected = true;
                 }
 
                 OnPropertyChanged();
@@ -610,9 +612,9 @@ public sealed class MainWindowViewModel : ObservableObject
     public bool ShowModelBrowser => IsModelsPage;
     public bool ShowMapBrowser => IsMapsPage;
     public bool ShowMonsterWorkflow => IsMonstersPage;
-    public bool ShowModelWorkspace => IsModelsPage || (IsMonstersPage && (IsPreviewTab || ActiveTab?.Kind == TabKind.Animations));
+    public bool ShowModelWorkspace => IsModelsPage || (IsMonstersPage && (IsPreviewTab || ActiveTab?.Kind == TabKind.RigAndBones));
     public bool ShowDetailSections => IsDetailTab && !IsModelsPage && !IsMapsPage
-        && !(IsMonstersPage && ActiveTab?.Kind == TabKind.Animations);
+        && !(IsMonstersPage && ActiveTab?.Kind == TabKind.RigAndBones);
 
     public IReadOnlyList<TabSectionViewModel> TabSections
     {
@@ -1653,7 +1655,7 @@ public sealed class MainWindowViewModel : ObservableObject
     {
         TabKind[] kinds = record.Type switch
         {
-            ResourceType.Monster => new[] { TabKind.Preview, TabKind.Animations, TabKind.Textures, TabKind.Statistics, TabKind.Files },
+            ResourceType.Monster => new[] { TabKind.Preview, TabKind.RigAndBones, TabKind.Textures, TabKind.Statistics, TabKind.Files },
             ResourceType.Equipment => new[] { TabKind.Preview, TabKind.Recipes, TabKind.Availability, TabKind.Variants, TabKind.Textures, TabKind.Statistics, TabKind.Files },
             ResourceType.Item => new[] { TabKind.Preview, TabKind.Recipes, TabKind.Availability, TabKind.Textures, TabKind.Statistics, TabKind.Files },
             ResourceType.Map => new[] { TabKind.Preview, TabKind.Files },
@@ -1699,7 +1701,7 @@ public sealed class MainWindowViewModel : ObservableObject
         return kind switch
         {
             TabKind.Preview => "Preview",
-            TabKind.Animations => "Animations",
+            TabKind.RigAndBones => "Rig & Bones",
             TabKind.Textures => "Textures",
             TabKind.Statistics => "Statistics",
             TabKind.Files => "Files",
@@ -1742,7 +1744,7 @@ public sealed class MainWindowViewModel : ObservableObject
         var sections = new List<TabSectionViewModel>();
         switch (ActiveTab.Kind)
         {
-            case TabKind.Animations:
+            case TabKind.RigAndBones:
                 BuildAnimationsSection(record, sections);
                 break;
             case TabKind.Variants:

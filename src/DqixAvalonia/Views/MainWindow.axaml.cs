@@ -31,6 +31,7 @@ public partial class MainWindow : Window
     private bool _layoutReady;
     private bool _hasSavedPreferences;
     private bool _selectionSyncScheduled;
+    private bool _monsterGridLayout = true;
     private bool _modelBrowserInitializationStarted;
     private bool _mapSceneInitializationStarted;
     private string? _pendingModelContextName;
@@ -59,6 +60,7 @@ public partial class MainWindow : Window
         _vm = viewModel;
         _pendingModelContextName = viewModel.InitialModelContextName;
         DataContext = viewModel;
+        UpdateMonsterBrowserPresentation();
 
         if (_vm.InitialWindowWidth is { } width)
         {
@@ -263,15 +265,18 @@ public partial class MainWindow : Window
             or nameof(MainWindowViewModel.ActiveTab)
             or nameof(MainWindowViewModel.ShowModelWorkspace))
         {
+            UpdateMonsterBrowserPresentation();
             ModelWorkflowContainer.IsVisible = _vm.ShowModelWorkspace;
             MapScenePage.IsVisible = _vm.IsMapsPage;
             if (_vm.IsModelWorkspacePage) _ = InitializeModelBrowserAsync();
             if (_monsterWorkflowHost is not null)
             {
                 _monsterWorkflowHost.IsVisible = _vm.IsMonstersPage || _vm.IsModelsPage;
-                _monsterWorkflowHost.ShowAnimationList(_vm.ActiveTab?.Kind == TabKind.Animations);
-                if (_vm.IsMonstersPage) _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
-                else if (_vm.IsModelsPage) _monsterWorkflowHost.SelectModelCode(SelectedModelCode());
+                _monsterWorkflowHost.ShowRigAndBones(_vm.ActiveTab?.Kind == TabKind.RigAndBones);
+                if (e.PropertyName == nameof(MainWindowViewModel.IsMonstersPage) && _vm.IsMonstersPage)
+                    _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
+                else if (e.PropertyName == nameof(MainWindowViewModel.IsModelsPage) && _vm.IsModelsPage)
+                    _monsterWorkflowHost.SelectModelCode(SelectedModelCode());
             }
         }
         if (e.PropertyName is nameof(MainWindowViewModel.ShowMapBrowser) or nameof(MainWindowViewModel.IsMapsPage))
@@ -298,8 +303,37 @@ public partial class MainWindow : Window
             or nameof(MainWindowViewModel.ShowDetailView)
             or nameof(MainWindowViewModel.ShowBrowserControls))
         {
+            UpdateMonsterBrowserPresentation();
             ScheduleSelectionSync();
         }
+    }
+
+    private void OnMonsterGridModeClick(object? sender, RoutedEventArgs e) => SetMonsterGridLayout(true);
+
+    private void OnMonsterListModeClick(object? sender, RoutedEventArgs e) => SetMonsterGridLayout(false);
+
+    private void SetMonsterGridLayout(bool grid)
+    {
+        _monsterGridLayout = grid;
+        UpdateMonsterBrowserPresentation();
+    }
+
+    private void UpdateMonsterBrowserPresentation()
+    {
+        if (_vm is null) return;
+        var showMonsterViews = _vm.IsMonstersPage && _vm.ShowBrowserControls;
+        MonsterGridModeButton.IsVisible = _vm.IsMonstersPage;
+        MonsterListModeButton.IsVisible = _vm.IsMonstersPage;
+        MonsterGridModeButton.IsChecked = _monsterGridLayout;
+        MonsterListModeButton.IsChecked = !_monsterGridLayout;
+        MonsterGridScroll.IsVisible = showMonsterViews && _monsterGridLayout;
+        AssetList.IsVisible = _vm.ShowBrowserControls && !(_vm.IsMonstersPage && _monsterGridLayout);
+    }
+
+    private void OnMonsterGridItemClick(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is not AssetItemViewModel asset) return;
+        _ = _vm.UpdateSelectionAsync(asset, new[] { asset });
     }
 
     private async Task InitializeModelBrowserAsync()
@@ -328,7 +362,7 @@ public partial class MainWindow : Window
             {
                 IsVisible = _vm.IsMonstersPage || _vm.IsModelsPage
             };
-            _monsterWorkflowHost.ShowAnimationList(_vm.ActiveTab?.Kind == TabKind.Animations);
+            _monsterWorkflowHost.ShowRigAndBones(_vm.ActiveTab?.Kind == TabKind.RigAndBones);
             if (_vm.IsMonstersPage) _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
             else if (_vm.IsModelsPage) _monsterWorkflowHost.SelectModelCode(SelectedModelCode());
             ModelWorkflowContainer.IsVisible = _vm.ShowModelWorkspace;

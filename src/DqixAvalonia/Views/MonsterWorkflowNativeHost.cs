@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Numerics;
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
@@ -31,23 +32,33 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly ToggleButton _lightingToggle;
     private readonly ToggleButton _wireframeToggle;
     private readonly ToggleButton _texturesToggle;
+    private readonly ToggleButton _floorToggle;
+    private readonly ToggleButton _skeletonToggle;
+    private readonly ToggleButton _restPoseToggle;
     private readonly Button _playButton;
     private readonly Button _pauseButton;
+    private readonly Button _previousFrameButton;
+    private readonly Button _nextFrameButton;
     private readonly ListBox _animationList;
     private readonly WrapPanel _clipButtonPanel;
     private readonly List<(ClipChoice Clip, Button Button)> _clipButtons = new();
     private readonly Grid _pageGrid;
+    private readonly Border _rigSidebar;
+    private readonly ColumnDefinition _rigSidebarColumn;
+    private readonly TreeView _boneTree;
+    private readonly TextBlock _boneEmptyMessage;
     private DqixSemanticEntity? _selectedEntity;
     private string _pendingEntityId = "";
     private string _pendingModelCode = "";
     private string _selectedContextId = "";
     private string _clipsContextId = "";
-    private bool _showAnimationList;
     private bool _updatingControls;
     private bool _dragging;
     private bool _panDrag;
     private Point _lastPointer;
     private bool _disposed;
+    private bool _userLoopEnabled;
+    private bool _restPoseActive;
     private ClipChoice? _standClip;
     private string? _activeClipName;
     private string? _oneShotClipName;
@@ -116,9 +127,23 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _lightingToggle = Toggle("Lighting");
         _wireframeToggle = Toggle("Wireframe");
         _texturesToggle = Toggle("Textures");
+        _floorToggle = Toggle("Floor");
+        _skeletonToggle = Toggle("Show skeleton");
+        _restPoseToggle = Toggle("Rest pose");
         _playButton = Button("Play");
         _pauseButton = Button("Pause");
+        _previousFrameButton = Button("◀|", () => StepFrame(-1));
+        _nextFrameButton = Button("|▶", () => StepFrame(1));
         _animationList = new ListBox { MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
+        _boneTree = new TreeView { MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
+        _boneTree.SelectionChanged += (_, _) =>
+        {
+            if (_boneTree.SelectedItem is TreeViewItem item && item.Tag is int jointIndex)
+                _modelBrowser.SelectJoint(jointIndex);
+        };
+        _boneEmptyMessage = NewText("No verified skeleton is available for this model.", 11, FontWeight.Normal);
+        _boneEmptyMessage.TextWrapping = TextWrapping.Wrap;
+        _boneEmptyMessage.Foreground = Brush("#A7B4C2");
 
         _clipButtonPanel = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Stretch };
         var actionScroll = new ScrollViewer
@@ -131,8 +156,10 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         };
 
         var playbackRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        playbackRow.Children.Add(_previousFrameButton);
         playbackRow.Children.Add(_playButton);
         playbackRow.Children.Add(_pauseButton);
+        playbackRow.Children.Add(_nextFrameButton);
         _frameSlider.Width = 190;
         playbackRow.Children.Add(_frameSlider);
         playbackRow.Children.Add(_frameLabel);
@@ -149,6 +176,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         overlay.Children.Add(CompactToggle("Wire", _wireframeToggle));
         overlay.Children.Add(CompactToggle("Loop", _loopToggle));
         overlay.Children.Add(CompactToggle("Tex", _texturesToggle));
+        overlay.Children.Add(CompactToggle("Floor", _floorToggle));
         var stageContent = new Grid();
         stageContent.Children.Add(_viewport);
         stageContent.Children.Add(overlay);
@@ -169,21 +197,46 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         stage.PointerReleased += OnPointerReleased;
         stage.PointerCaptureLost += OnPointerCaptureLost;
         stage.PointerWheelChanged += OnPointerWheelChanged;
-        preview.Children.Add(stage);
-        Grid.SetRow(stage, 0);
+        var rigLayout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,0"), ColumnSpacing = 8, MinHeight = 0 };
+        rigLayout.Children.Add(stage);
+        Grid.SetColumn(stage, 0);
+        _rigSidebarColumn = rigLayout.ColumnDefinitions[1];
+        _rigSidebar = new Border
+        {
+            Background = Brush("#151D27"),
+            BorderBrush = Brush("#30404F"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(10),
+            ClipToBounds = true,
+            IsVisible = false
+        };
+        var rigPanel = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = 8, MinHeight = 0 };
+        rigPanel.Children.Add(NewText("Bone hierarchy", 13, FontWeight.SemiBold));
+        _boneTree.IsVisible = false;
+        rigPanel.Children.Add(_boneTree);
+        Grid.SetRow(_boneTree, 1);
+        _boneEmptyMessage.IsVisible = false;
+        rigPanel.Children.Add(_boneEmptyMessage);
+        Grid.SetRow(_boneEmptyMessage, 1);
+        _skeletonToggle.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _restPoseToggle.HorizontalAlignment = HorizontalAlignment.Stretch;
+        rigPanel.Children.Add(_skeletonToggle);
+        Grid.SetRow(_skeletonToggle, 2);
+        rigPanel.Children.Add(_restPoseToggle);
+        Grid.SetRow(_restPoseToggle, 3);
+        _rigSidebar.Child = rigPanel;
+        rigLayout.Children.Add(_rigSidebar);
+        Grid.SetColumn(_rigSidebar, 1);
+
+        preview.Children.Add(rigLayout);
+        Grid.SetRow(rigLayout, 0);
         preview.Children.Add(controls);
         Grid.SetRow(controls, 1);
 
-        var animationPage = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 8, MinHeight = 0 };
-        animationPage.Children.Add(NewText("Animation clips loaded from the selected verified model.", 11, FontWeight.Normal));
-        Grid.SetRow(_animationList, 1);
-        animationPage.Children.Add(_animationList);
-
         _pageGrid = new Grid { MinHeight = 0 };
         _pageGrid.Children.Add(preview);
-        _pageGrid.Children.Add(animationPage);
         preview.Name = "MonsterPreviewPage";
-        animationPage.Name = "MonsterAnimationsPage";
 
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
         header.Children.Add(_heading);
@@ -219,28 +272,20 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         };
         _rendererStatus.TextTrimming = TextTrimming.CharacterEllipsis;
         _rendererStatus.MaxWidth = 340;
-        // This toggle is the user's loop preference. Stand loops by policy even while
-        // the preference is off, so it must not make every picked action loop by default.
+        // This is user preference only. Renderer loop state also represents policy-driven
+        // Stand looping, so it must never drive the toggle's checked state.
         _loopToggle.IsChecked = false;
         _loopToggle.IsCheckedChanged += (_, _) =>
         {
             if (_updatingControls) return;
+            _userLoopEnabled = _loopToggle.IsChecked == true;
             var active = CurrentClipChoice;
             var isStand = active is not null && StringComparer.Ordinal.Equals(active.Name, _standClip?.Name);
-            var wasLooping = _modelBrowser.Loop;
-            var nowLooping = _loopToggle.IsChecked == true;
-            if (isStand)
+            if (_userLoopEnabled)
             {
-                _modelBrowser.Loop = true;
-                return;
+                if (active is not null) BeginLoop(active, restart: false);
             }
-            _modelBrowser.Loop = nowLooping;
-            if (nowLooping)
-            {
-                _oneShotCompletionExpected = false;
-                _oneShotClipName = null;
-            }
-            else if (wasLooping && active is not null && !isStand)
+            else if (active is not null && !isStand)
             {
                 BeginOneShot(active, restart: false);
             }
@@ -251,6 +296,27 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _wireframeToggle.IsCheckedChanged += (_, _) => _modelBrowser.Wireframe = _wireframeToggle.IsChecked == true;
         _texturesToggle.IsChecked = _modelBrowser.Textures;
         _texturesToggle.IsCheckedChanged += (_, _) => _modelBrowser.Textures = _texturesToggle.IsChecked == true;
+        _floorToggle.IsChecked = false;
+        _floorToggle.IsCheckedChanged += (_, _) => _modelBrowser.GridFloorEnabled = _floorToggle.IsChecked == true;
+        _skeletonToggle.IsChecked = _modelBrowser.Skeleton;
+        _skeletonToggle.IsCheckedChanged += (_, _) => _modelBrowser.Skeleton = _skeletonToggle.IsChecked == true;
+        _restPoseToggle.IsChecked = false;
+        _restPoseToggle.IsCheckedChanged += (_, _) =>
+        {
+            if (_updatingControls) return;
+            _restPoseActive = _restPoseToggle.IsChecked == true;
+            if (_restPoseActive)
+            {
+                _oneShotCompletionExpected = false;
+                _modelBrowser.ResetBindPose();
+            }
+            else if (CurrentClipChoice is { } clip)
+            {
+                if (_userLoopEnabled) BeginLoop(clip, restart: true);
+                else if (IsStand(clip.Name)) PlayStand(restart: true);
+                else BeginOneShot(clip, restart: true);
+            }
+        };
         _frameSlider.ValueChanged += (_, _) =>
         {
             if (_updatingControls || !_frameSlider.IsEnabled) return;
@@ -266,8 +332,6 @@ public sealed class MonsterWorkflowNativeHost : UserControl
                 PlayClipOnce(clip, restart: true);
             }
         };
-        _pageGrid.Children[1].IsVisible = false;
-
         if (_modelBrowser.IndexReady) OnIndexReady();
         else _modelBrowser.StartIndex();
     }
@@ -353,14 +417,10 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         if (_modelBrowser.IndexReady) SelectCatalogModel();
     }
 
-    public void ShowAnimationList(bool visible)
+    public void ShowRigAndBones(bool visible)
     {
-        _showAnimationList = visible;
-        if (_pageGrid.Children.Count > 1)
-        {
-            _pageGrid.Children[0].IsVisible = !visible;
-            _pageGrid.Children[1].IsVisible = visible;
-        }
+        _rigSidebar.IsVisible = visible;
+        _rigSidebarColumn.Width = visible ? new GridLength(250) : new GridLength(0);
     }
 
     public void DisposeWorkflow()
@@ -513,6 +573,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             ? Math.Clamp(_modelBrowser.AnimationFrame / Math.Max(1.0, DqixModelSkin.SampleRate(mesh.Clips[activeIndex])), 0, Math.Max(0, mesh.Clips[activeIndex].Duration))
             : 0;
         if (standIndex >= 0) DqixModelSkin.Pose(mesh, standIndex, 0);
+        UpdateGridFloorPlane(mesh);
         var target = DqixModelThumbnailFraming.Frame(mesh, resetAngle ? DqixModelThumbnailRecipe.CanonicalYaw : _modelBrowser.CurrentCamera.Yaw,
             resetAngle ? DqixModelThumbnailRecipe.CanonicalPitch : _modelBrowser.CurrentCamera.Pitch, width, height);
         if (activeIndex >= 0) DqixModelSkin.Pose(mesh, activeIndex, activeSeconds);
@@ -547,6 +608,53 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         if (Math.Abs(dx) > 1e-6 || Math.Abs(dy) > 1e-6) _modelBrowser.Pan(dx, dy);
     }
 
+    private void UpdateGridFloorPlane(DqixModelMesh mesh)
+    {
+        if (mesh is null) return;
+        var active = _animationList.SelectedItem as ClipChoice;
+        var activeIndex = active is null ? -1 : mesh.Clips.FindIndex(clip => StringComparer.Ordinal.Equals(clip.Name, active.Name));
+        var activeSeconds = activeIndex >= 0
+            ? Math.Clamp(_modelBrowser.AnimationFrame / Math.Max(1.0, DqixModelSkin.SampleRate(mesh.Clips[activeIndex])), 0, Math.Max(0, mesh.Clips[activeIndex].Duration))
+            : 0;
+        var standIndex = FindStandIndex(mesh.Clips);
+        var posedForFloor = DqixModelSkin.Supported(mesh);
+        if (posedForFloor) DqixModelSkin.Pose(mesh, standIndex >= 0 ? standIndex : -1, 0);
+
+        var minX = double.PositiveInfinity; var minY = double.PositiveInfinity; var minZ = double.PositiveInfinity;
+        var maxX = double.NegativeInfinity; var maxY = double.NegativeInfinity; var maxZ = double.NegativeInfinity;
+        foreach (var part in mesh.Parts)
+        {
+            if (part is null || part.HiddenByNodeVisibility || part.Positions is null || part.Indices is null) continue;
+            for (var i = 0; i + 2 < part.Indices.Count; i += 3)
+            {
+                var ia = part.Indices[i]; var ib = part.Indices[i + 1]; var ic = part.Indices[i + 2];
+                if ((uint)ia >= (uint)part.Positions.Count || (uint)ib >= (uint)part.Positions.Count || (uint)ic >= (uint)part.Positions.Count) continue;
+                var a = part.Positions[ia]; var b = part.Positions[ib]; var c = part.Positions[ic];
+                var ab = new Vector3((float)(b.X - a.X), (float)(b.Y - a.Y), (float)(b.Z - a.Z));
+                var ac = new Vector3((float)(c.X - a.X), (float)(c.Y - a.Y), (float)(c.Z - a.Z));
+                if (Vector3.Cross(ab, ac).LengthSquared() < 1e-16f) continue;
+                Include(a.X, a.Y, a.Z); Include(b.X, b.Y, b.Z); Include(c.X, c.Y, c.Z);
+            }
+        }
+
+        if (posedForFloor)
+        {
+            if (activeIndex >= 0) DqixModelSkin.Pose(mesh, activeIndex, activeSeconds);
+            else DqixModelSkin.Pose(mesh, -1, 0);
+        }
+
+        if (double.IsPositiveInfinity(minY)) return;
+        var height = Math.Max(0.01, maxY - minY);
+        var scale = Math.Max(0.01, height / 12.0);
+        _modelBrowser.SetGridFloorPlane(new Vector3((float)((minX + maxX) * 0.5), (float)minY, (float)((minZ + maxZ) * 0.5)), Vector3.UnitY, scale);
+
+        void Include(double x, double y, double z)
+        {
+            minX = Math.Min(minX, x); minY = Math.Min(minY, y); minZ = Math.Min(minZ, z);
+            maxX = Math.Max(maxX, x); maxY = Math.Max(maxY, y); maxZ = Math.Max(maxZ, z);
+        }
+    }
+
     private void RefreshModelState()
     {
         if (_disposed) return;
@@ -560,6 +668,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
                 : modelMesh.Parts.Count.ToString("N0", CultureInfo.InvariantCulture) + " parts · " + RenderedTextureCount.ToString("N0", CultureInfo.InvariantCulture) + " textures";
             UpdateModelNotice();
             RefreshClips();
+            RefreshBoneHierarchy();
             return;
         }
         var entity = _semanticIndex.Get(_pendingEntityId);
@@ -573,6 +682,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             : mesh.Parts.Count.ToString("N0", CultureInfo.InvariantCulture) + " parts · " + RenderedTextureCount.ToString("N0", CultureInfo.InvariantCulture) + " textures";
         UpdateModelNotice();
         RefreshClips();
+        RefreshBoneHierarchy();
     }
 
     private void UpdateModelNotice()
@@ -672,7 +782,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             PlayStand();
             return;
         }
-        if (_loopToggle.IsChecked == true) BeginLoop(clip, restart: false);
+        if (_userLoopEnabled) BeginLoop(clip, restart: false);
         else BeginOneShot(clip, restart: false);
     }
 
@@ -680,6 +790,13 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     // once and return to that loop unless the user has enabled Loop.
     private void StartMonsterAutoplay(ClipChoice? appear)
     {
+        if (_userLoopEnabled)
+        {
+            _autoplayNotice = "Loop is on; choose a clip to play it in a loop.";
+            _modelBrowser.Loop = false;
+            UpdateModelNotice();
+            return;
+        }
         if (appear is not null)
         {
             _autoplayNotice = _standClip is null
@@ -698,6 +815,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             _modelBrowser.ClearClip();
             _modelBrowser.Loop = false;
             _activeClipName = null;
+            SetRestPoseState(true);
             FlowDiagnostic("monster-autoplay-choice", $"context={_selectedContextId}; choice=native rest pose; reason=no appear, stand, or idle clip");
         }
         UpdateModelNotice();
@@ -706,6 +824,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private void PlayStand(bool restart = false)
     {
         if (_standClip is null) return;
+        SetRestPoseState(false);
         _playbackGeneration++;
         _oneShotClipName = null;
         _oneShotCompletionExpected = false;
@@ -722,12 +841,13 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private void PlayClipOnce(ClipChoice clip, bool restart)
     {
         if (IsStand(clip.Name)) { PlayStand(restart: true); return; }
-        if (_loopToggle.IsChecked == true) BeginLoop(clip, restart);
+        if (_userLoopEnabled) BeginLoop(clip, restart);
         else BeginOneShot(clip, restart);
     }
 
     private void BeginOneShot(ClipChoice clip, bool restart)
     {
+        SetRestPoseState(false);
         _playbackGeneration++;
         _oneShotClipName = clip.Name;
         _oneShotContextId = _selectedContextId;
@@ -744,6 +864,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
     private void BeginLoop(ClipChoice clip, bool restart)
     {
+        SetRestPoseState(false);
         _playbackGeneration++;
         _oneShotClipName = null;
         _oneShotCompletionExpected = false;
@@ -790,6 +911,64 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
     private ClipChoice? CurrentClipChoice => _animationList.SelectedItem as ClipChoice;
 
+    private void RefreshBoneHierarchy()
+    {
+        var mesh = _modelBrowser.CurrentResult?.Mesh;
+        var jointCount = mesh?.JointParent?.Length ?? 0;
+        var hasSkeleton = mesh is not null && jointCount > 0 && mesh.BindPositions is { Length: > 0 };
+        _boneTree.Items.Clear();
+        _boneTree.IsVisible = hasSkeleton;
+        _boneEmptyMessage.IsVisible = !hasSkeleton;
+        _skeletonToggle.IsEnabled = hasSkeleton;
+        _restPoseToggle.IsEnabled = hasSkeleton;
+        if (!hasSkeleton || mesh is null) return;
+
+        var nodes = new TreeViewItem[jointCount];
+        for (var index = 0; index < jointCount; index++)
+        {
+            var name = mesh.JointNames is { Count: > 0 } && index < mesh.JointNames.Count
+                ? mesh.JointNames[index]
+                : "Bone " + index.ToString(CultureInfo.InvariantCulture);
+            nodes[index] = new TreeViewItem { Header = name, Tag = index, IsExpanded = index == 0 };
+        }
+        var roots = new List<TreeViewItem>();
+        for (var index = 0; index < jointCount; index++)
+        {
+            var parent = mesh.JointParent![index];
+            if (parent >= 0 && parent < index)
+                nodes[parent].Items.Add(nodes[index]);
+            else
+                roots.Add(nodes[index]);
+        }
+        if (roots.Count == 0) roots.Add(nodes[0]);
+        foreach (var root in roots) _boneTree.Items.Add(root);
+        if (_modelBrowser.SelectedJointIndex >= 0 && _modelBrowser.SelectedJointIndex < jointCount
+            && _modelBrowser.SelectedJointIndex < mesh.BindPositions!.Length)
+        {
+            var selected = nodes[_modelBrowser.SelectedJointIndex];
+            selected.IsSelected = true;
+            _boneTree.SelectedItem = selected;
+        }
+    }
+
+    private void StepFrame(int delta)
+    {
+        var clip = CurrentClipChoice;
+        if (clip is null || clip.Frames <= 0) return;
+        var frame = Math.Clamp(_modelBrowser.AnimationFrame + delta, 0, clip.Frames - 1);
+        _oneShotCompletionExpected = false;
+        _modelBrowser.ScrubAnimation(frame);
+        UpdateFrameReadout();
+    }
+
+    private void SetRestPoseState(bool active)
+    {
+        _restPoseActive = active;
+        _updatingControls = true;
+        try { _restPoseToggle.IsChecked = active; }
+        finally { _updatingControls = false; }
+    }
+
     private void UpdateFrameControls()
     {
         var clip = CurrentClipChoice;
@@ -801,7 +980,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             _frameSlider.IsEnabled = frames > 0;
             _frameSlider.Value = Math.Clamp(_modelBrowser.AnimationFrame, 0, Math.Max(0, frames - 1));
             _frameLabel.Text = frames == 0 ? "0 / 0" : $"{_modelBrowser.AnimationFrame + 1} / {frames}";
-            _loopToggle.IsChecked = _modelBrowser.Loop;
+            _loopToggle.IsChecked = _userLoopEnabled;
         }
         finally { _updatingControls = false; }
     }

@@ -38,11 +38,33 @@ uniform vec4 uUvTransform;
 uniform sampler2D uBones;
 uniform int uSkinned;
 uniform int uBoneCount;
+uniform int uGridPlane;
+uniform vec4 uFloorPoint;
+uniform vec4 uFloorUp;
+uniform float uGridScale;
 out vec2 vUv;
 out vec4 vColor;
 out vec3 vNormal;
 out vec3 vPosition;
 void main() {
+    if (uGridPlane != 0) {
+        vec3 up = normalize(uFloorUp.xyz);
+        vec3 reference = abs(up.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        vec3 axisX = normalize(cross(up, reference));
+        vec3 axisZ = normalize(cross(up, axisX));
+        int id = gl_VertexID % 6;
+        vec2 corner = id == 0 ? vec2(-1.0, -1.0) : id == 1 ? vec2(1.0, -1.0) :
+                      id == 2 ? vec2(1.0, 1.0) : id == 3 ? vec2(-1.0, -1.0) :
+                      id == 4 ? vec2(1.0, 1.0) : vec2(-1.0, 1.0);
+        float halfSize = max(uGridScale, 0.001) * 50.0;
+        vec3 world = uFloorPoint.xyz + axisX * corner.x * halfSize + axisZ * corner.y * halfSize;
+        vPosition = world;
+        vUv = corner;
+        vColor = vec4(1.0);
+        vNormal = up;
+        gl_Position = uMvp * vec4(world, 1.0);
+        return;
+    }
     vec4 position = vec4(aPos, 1.0);
     if (uSkinned != 0) {
         ivec4 joints = ivec4(aJoints + 0.5);
@@ -103,9 +125,29 @@ uniform vec4 uLighting; // enabled, ambient, fill strength, reserved
 uniform vec4 uLightDirection;
 uniform vec4 uFillDirection;
 uniform vec4 uHighlight;
+uniform int uFloorEnabled;
+uniform int uGridPlane;
+uniform vec4 uFloorPoint;
+uniform vec4 uFloorUp;
+uniform float uGridScale;
 out vec4 fragColor;
 int byteOf(float value) { return int(clamp(value, 0.0, 1.0) * 255.0 + 0.5); }
 void main() {
+    if (uGridPlane != 0) {
+        vec3 up = normalize(uFloorUp.xyz);
+        vec3 reference = abs(up.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        vec3 axisX = normalize(cross(up, reference));
+        vec3 axisZ = normalize(cross(up, axisX));
+        vec2 grid = vec2(dot(vPosition - uFloorPoint.xyz, axisX), dot(vPosition - uFloorPoint.xyz, axisZ)) / max(uGridScale, 0.001);
+        vec2 cell = abs(fract(grid + 0.5) - 0.5);
+        float distanceToLine = min(cell.x, cell.y);
+        float lineWidth = max(fwidth(distanceToLine) * 1.25, 0.012);
+        float lineAlpha = 1.0 - smoothstep(lineWidth, lineWidth * 2.2, distanceToLine);
+        if (lineAlpha <= 0.01) discard;
+        fragColor = vec4(0.28, 0.82, 0.66, lineAlpha * 0.48);
+        return;
+    }
+    if (uFloorEnabled != 0 && dot(vPosition - uFloorPoint.xyz, normalize(uFloorUp.xyz)) < 0.0) discard;
     vec4 texel = uUseTexture != 0 ? texture(uTexture, vUv) : vec4(1.0, 1.0, 1.0, 1.0);
     int r = uUseTexture != 0 ? byteOf(texel.r) : 255;
     int g = uUseTexture != 0 ? byteOf(texel.g) : 255;
@@ -248,6 +290,7 @@ void main() {
         int uApplyMaterial, uMaterialTint, uApplyAmbient, uAmbientTint, uEmission, uSpecular;
         int uApplyNativeOpacity, uNativeAlpha, uIgnoreAlpha;
         int uLighting, uLightDirection, uFillDirection, uHighlight;
+        int uFloorEnabled, uGridPlane, uFloorPoint, uFloorUp, uGridScale;
         RenderScene loadedScene;
         long uploadedVertexBytes, uploadedIndexBytes, uploadedTextureBytes;
         int uploadedTriangles, uploadedVertices;
@@ -458,6 +501,11 @@ void main() {
             uLightDirection = glGetUniformLocation((uint)program, "uLightDirection");
             uFillDirection = glGetUniformLocation((uint)program, "uFillDirection");
             uHighlight = glGetUniformLocation((uint)program, "uHighlight");
+            uFloorEnabled = glGetUniformLocation((uint)program, "uFloorEnabled");
+            uGridPlane = glGetUniformLocation((uint)program, "uGridPlane");
+            uFloorPoint = glGetUniformLocation((uint)program, "uFloorPoint");
+            uFloorUp = glGetUniformLocation((uint)program, "uFloorUp");
+            uGridScale = glGetUniformLocation((uint)program, "uGridScale");
         }
 
         int Compile(uint type, string source)
@@ -1091,8 +1139,32 @@ void main() {
             glUniform1i(uTexture, 0);
             glUniform1i(uBones, 1);
             glUniform1i(uBoneCount, boneJointCount);
+            bool drawGridFloor = options.GridFloorEnabled && options.GridLineScale > 0f
+                && !float.IsNaN(options.GridLineScale) && !float.IsInfinity(options.GridLineScale)
+                && options.GridFloorUp.LengthSquared() > 1e-12f;
+            glUniform1i(uFloorEnabled, drawGridFloor ? 1 : 0);
+            glUniform4f(uFloorPoint, options.GridFloorPoint.X, options.GridFloorPoint.Y, options.GridFloorPoint.Z, 0f);
+            glUniform4f(uFloorUp, options.GridFloorUp.X, options.GridFloorUp.Y, options.GridFloorUp.Z, 0f);
+            glUniform1f(uGridScale, Math.Max(0.001f, options.GridLineScale));
             glActiveTexture(Gl.GL_TEXTURE0);
             BindBoneTextureUnit();
+
+            if (drawGridFloor)
+            {
+                // Draw only the grid fragments; discard leaves the framebuffer transparent between lines.
+                // It is behind model geometry, does not write depth, and is blended with the existing frame.
+                glUniform1i(uGridPlane, 1);
+                glUniform1i(uSkinned, 0);
+                Gl.glPolygonMode(0x0408u, 0x1B02u);
+                Gl.glEnable(Gl.GL_BLEND);
+                Gl.glBlendFunc(Gl.GL_SRC_ALPHA, Gl.GL_ONE_MINUS_SRC_ALPHA);
+                Gl.glDepthMask(false);
+                Gl.glDrawArrays(Gl.GL_TRIANGLES, 0, 6);
+                Gl.glDepthMask(true);
+                Gl.glDisable(Gl.GL_BLEND);
+                glUniform1i(uGridPlane, 0);
+                Gl.glPolygonMode(0x0408u, options.Wireframe ? 0x1B01u : 0x1B02u);
+            }
 
             FillFrustum(mvpArray);
             opaqueScratch.Clear();

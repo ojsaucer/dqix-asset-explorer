@@ -986,6 +986,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
     string gpuLastError;
     string lastRenderBackend = "", lastRenderBackendReason = "";
     readonly DqixModelRasterOptions raster = new DqixModelRasterOptions { TwoSided = false, HonorDoubleSided = true, FallbackTwoSidedWhenBlank = true, FallbackIgnoreAlphaWhenBlank = true };
+    bool gridFloorEnabled;
+    System.Numerics.Vector3 gridFloorPoint;
+    System.Numerics.Vector3 gridFloorUp = System.Numerics.Vector3.UnitY;
+    double gridLineScale = 1;
 
     readonly Dictionary<string, DqixModelTexture> textureByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);
     // Blank-model fallbacks (Jay 2026-12-23), set once per loaded model by ApplyBlankRestFallbacks.
@@ -1307,6 +1311,28 @@ public sealed class DqixModelBrowser : Forms.UserControl
         get { return raster.DrawTextured; }
         set { raster.DrawTextured = value; if (texturesToggle.Checked != value) texturesToggle.Checked = value; Rerender(); }
     }
+
+    // Opt-in transparent GPU grid and fragment clipping plane for the current model preview.
+    public bool GridFloorEnabled
+    {
+        get { return gridFloorEnabled; }
+        set { if (gridFloorEnabled == value) return; gridFloorEnabled = value; Rerender(); }
+    }
+
+    public void SetGridFloorPlane(System.Numerics.Vector3 point, System.Numerics.Vector3 up, double lineScale)
+    {
+        if (float.IsNaN(point.X) || float.IsInfinity(point.X) || float.IsNaN(point.Y) || float.IsInfinity(point.Y)
+            || float.IsNaN(point.Z) || float.IsInfinity(point.Z)) throw new ArgumentOutOfRangeException("point");
+        float upLengthSquared = up.LengthSquared();
+        if (upLengthSquared < 1e-12f || float.IsNaN(upLengthSquared) || float.IsInfinity(upLengthSquared))
+            throw new ArgumentOutOfRangeException("up");
+        if (lineScale <= 0 || Double.IsNaN(lineScale) || Double.IsInfinity(lineScale)) throw new ArgumentOutOfRangeException("lineScale");
+        gridFloorPoint = point;
+        gridFloorUp = System.Numerics.Vector3.Normalize(up);
+        gridLineScale = lineScale;
+        if (gpuViewport != null) gpuViewport.SetGridFloor(gridFloorEnabled, gridFloorPoint, gridFloorUp, gridLineScale);
+        if (gridFloorEnabled) Rerender();
+    }
     // Bounding-box overlay, drawn from the mesh's own bounds.
     public bool ShowBounds
     {
@@ -1470,17 +1496,24 @@ public sealed class DqixModelBrowser : Forms.UserControl
         raster.OverlayLines.Clear();
         raster.BoundsLines.Clear();
         raster.MarkerLines.Clear();
+        raster.OverlayR = 238; raster.OverlayG = 242; raster.OverlayB = 247;
+        raster.MarkerR = 82; raster.MarkerG = 198; raster.MarkerB = 154;
         if (result == null || result.Mesh == null) return;
         DqixModelMesh mesh = result.Mesh;
         if (skeletonToggle.Checked && mesh.BindPositions != null && mesh.JointParent != null)
         {
             int count = Math.Min(mesh.BindPositions.Length, mesh.JointParent.Length);
+            double jointMark = Math.Max(radius > 0 ? radius : 1.0, 0.01) * 0.025;
             for (int joint = 0; joint < count; joint++)
             {
                 int parent = mesh.JointParent[joint];
-                if (parent < 0 || parent >= count || parent == joint) continue;
-                if (mesh.BindPositions[joint] == null || mesh.BindPositions[parent] == null) continue;
-                raster.OverlayLines.Add(new Point3D[] { mesh.BindPositions[parent], mesh.BindPositions[joint] });
+                if (mesh.BindPositions[joint] == null) continue;
+                Point3D p = mesh.BindPositions[joint];
+                if (parent >= 0 && parent < count && parent != joint && mesh.BindPositions[parent] != null)
+                    raster.OverlayLines.Add(new Point3D[] { mesh.BindPositions[parent], p });
+                raster.OverlayLines.Add(new Point3D[] { new Point3D(p.X - jointMark, p.Y, p.Z), new Point3D(p.X + jointMark, p.Y, p.Z) });
+                raster.OverlayLines.Add(new Point3D[] { new Point3D(p.X, p.Y - jointMark, p.Z), new Point3D(p.X, p.Y + jointMark, p.Z) });
+                raster.OverlayLines.Add(new Point3D[] { new Point3D(p.X, p.Y, p.Z - jointMark), new Point3D(p.X, p.Y, p.Z + jointMark) });
             }
         }
         if (boundsToggle.Checked)
@@ -1499,7 +1532,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (selectedJointIndex >= 0 && mesh.BindPositions != null && selectedJointIndex < mesh.BindPositions.Length && mesh.BindPositions[selectedJointIndex] != null)
         {
             Point3D p = mesh.BindPositions[selectedJointIndex];
-            double length = Math.Max(radius > 0 ? radius : 1.0, 0.01) * 0.09;
+            double length = Math.Max(radius > 0 ? radius : 1.0, 0.01) * 0.11;
             raster.MarkerLines.Add(new Point3D[] { new Point3D(p.X - length, p.Y, p.Z), new Point3D(p.X + length, p.Y, p.Z) });
             raster.MarkerLines.Add(new Point3D[] { new Point3D(p.X, p.Y - length, p.Z), new Point3D(p.X, p.Y + length, p.Z) });
             raster.MarkerLines.Add(new Point3D[] { new Point3D(p.X, p.Y, p.Z - length), new Point3D(p.X, p.Y, p.Z + length) });
@@ -4170,6 +4203,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         {
             if (gpuViewport == null) gpuViewport = new DqixGpuViewport();
             gpuViewport.RestFallbackClipTime = restFallbackClipTime;
+            gpuViewport.SetGridFloor(gridFloorEnabled, gridFloorPoint, gridFloorUp, gridLineScale);
             int gpuTriangles = 0;
             Stopwatch gpuWatch = Stopwatch.StartNew();
             try
@@ -7811,6 +7845,17 @@ public sealed class DqixGpuViewport : IDisposable
     // Software rest fallback shows the first clip pose while clipIndex stays -1; the GPU renders
     // that pose through the skeletal skinning path so it matches DqixModelSkin.Pose.
     public double RestFallbackClipTime = double.NaN;
+    bool gridFloorEnabled;
+    System.Numerics.Vector3 gridFloorPoint;
+    System.Numerics.Vector3 gridFloorUp = System.Numerics.Vector3.UnitY;
+    float gridLineScale = 1f;
+    public void SetGridFloor(bool enabled, System.Numerics.Vector3 point, System.Numerics.Vector3 up, double lineScale)
+    {
+        gridFloorEnabled = enabled;
+        gridFloorPoint = point;
+        gridFloorUp = System.Numerics.Vector3.Normalize(up);
+        gridLineScale = (float)Math.Max(0.001, lineScale);
+    }
     public bool LastFrameBlank { get { return lastFrameBlank; } }
     public bool LastUsedIgnoreAlphaFallback { get { return lastUsedIgnoreAlphaFallback; } }
     public bool LastUsedNativeOpacityFallback { get { return lastUsedNativeOpacityFallback; } }
@@ -8038,6 +8083,10 @@ public sealed class DqixGpuViewport : IDisposable
         options.FallbackIgnoreAlphaWhenBlank = raster.FallbackIgnoreAlphaWhenBlank && !activeClip;
         options.FallbackTurnedYawWhenBlank = false;
         options.TurnedYaw = raster.TurnedYaw;
+        options.GridFloorEnabled = gridFloorEnabled;
+        options.GridFloorPoint = gridFloorPoint;
+        options.GridFloorUp = gridFloorUp;
+        options.GridLineScale = gridLineScale;
 
         Dqix.Rendering.RenderFrameResult frame = backend.RenderFrame(camera, options, framePose);
         LastFrameSetupMilliseconds = frame.FrameSetupMilliseconds;

@@ -22,6 +22,7 @@ public sealed class AssetItemViewModel : ObservableObject
     private Bitmap? _thumbnail;
     private ThumbnailState _state;
     private bool _isFavorite;
+    private bool _isSelected;
     private int _requestVersion;
 
     public AssetItemViewModel(ResourceRecord record, IThumbnailService thumbnails)
@@ -44,6 +45,12 @@ public sealed class AssetItemViewModel : ObservableObject
     {
         get => _isFavorite;
         set => SetProperty(ref _isFavorite, value);
+    }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => SetProperty(ref _isSelected, value);
     }
 
     public ThumbnailState State
