@@ -280,6 +280,7 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
                 ? metadataElement
                 : default;
             var statistics = new List<DetailRow>();
+            var statisticsGroups = entityType == "monster" ? BuildMonsterStatisticsGroups(entity, metadata) : new List<StatisticGroup>();
             var monsterFieldCount = entityType == "monster" ? AddMonsterDataFields(entity, statistics) : 0;
             var sharedGroup = GetString(metadata, "SharedModelGroup");
             var itemId = GetString(metadata, "ItemId") ?? GetString(metadata, "MonsterListNumbers");
@@ -367,6 +368,7 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
                 Source = "SEMANTIC_INDEX/semantic-index.json",
                 Relations = relations,
                 Statistics = statistics,
+                StatisticsGroups = statisticsGroups,
                 UnavailableMessage = entityType switch
                 {
                     "monster" => "No cached texture preview is mapped for this monster model group yet.",
@@ -881,6 +883,169 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
         }
 
         return count;
+    }
+
+    private static List<StatisticGroup> BuildMonsterStatisticsGroups(JsonElement entity, JsonElement metadata)
+    {
+        var groups = new List<StatisticGroup>();
+        JsonElement fields = default;
+        var hasFields = entity.TryGetProperty("MonsterData", out var monsterData)
+            && monsterData.ValueKind == JsonValueKind.Object
+            && monsterData.TryGetProperty("Fields", out fields)
+            && fields.ValueKind == JsonValueKind.Object;
+
+        StatisticRow Field(string key, string label)
+        {
+            if (!hasFields || !fields.TryGetProperty(key, out var field) || field.ValueKind != JsonValueKind.Object)
+                return UnknownStatistic(label, "MonsterData.Fields." + key + " is not recorded.");
+
+            var state = GetString(field, "State") ?? "Unknown";
+            var unit = key switch
+            {
+                "internalMonsterId" or "bestiaryNumber" or "localizedNames" or "modelCode" => "-",
+                "maxHp" => "HP",
+                "maxMp" => "MP",
+                "experience" => "XP",
+                "extraActions" => "actions/turn",
+                "commonDrop" or "rareDrop" => "item ID / chance step",
+                "actionNumbers" => "numeric action IDs",
+                _ => GetString(field, "Unit") ?? "-"
+            };
+            var source = "Unknown (not recorded in semantic index)";
+            var offset = "Unknown (not recorded in semantic index)";
+            var note = "";
+            if (field.TryGetProperty("Provenance", out var provenance) && provenance.ValueKind == JsonValueKind.Object)
+            {
+                source = GetString(provenance, "SourceTable") ?? source;
+                offset = GetString(provenance, "Offset") ?? offset;
+                note = GetString(provenance, "Note") ?? "";
+            }
+
+            var value = field.TryGetProperty("Value", out var rawValue) ? FormatMonsterFieldValue(key, rawValue) : "Unknown";
+            if (key == "bestiaryNumber" && rawValue.ValueKind == JsonValueKind.Number && rawValue.TryGetInt32(out var bestiary) && bestiary == 0)
+            {
+                value = "Unknown";
+                state = "Unknown";
+                note = "Stored zero is the semantic index sentinel for an unknown bestiary number.";
+            }
+            else if (!state.Equals("Verified", StringComparison.OrdinalIgnoreCase)
+                && !state.Equals("Corroborated", StringComparison.OrdinalIgnoreCase))
+            {
+                value = "Unknown";
+            }
+
+            return new StatisticRow(label, value, unit, state, source, offset, note);
+        }
+
+        StatisticRow MetadataRow(JsonElement owner, string property, string label, string unit, string source, string offset, string status, string note = "")
+        {
+            if (owner.ValueKind != JsonValueKind.Object || !owner.TryGetProperty(property, out var raw) || raw.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+                return UnknownStatistic(label, $"{property} is not recorded in the semantic index.", source, offset);
+            var value = raw.ValueKind == JsonValueKind.String ? raw.GetString() ?? "Unknown" : raw.ToString();
+            if (raw.ValueKind == JsonValueKind.Number && raw.TryGetDecimal(out var numeric))
+                value = numeric.ToString("N0", CultureInfo.InvariantCulture);
+            if (!status.Equals("Verified", StringComparison.OrdinalIgnoreCase)
+                && !status.Equals("Corroborated", StringComparison.OrdinalIgnoreCase))
+                value = "Unknown";
+            return new StatisticRow(label, value, unit, status, source, offset, note);
+        }
+
+        var modelResource = FindMonsterResource(entity, "model");
+        var modelSource = modelResource.Source;
+        var modelStatus = modelResource.Status;
+        var modelNote = modelResource.Note;
+        const string monsterDataSource = "UNPACKED/data/data/prm/mon_data.gp2!mon_data_en.nat";
+        var identityRows = new List<StatisticRow>
+        {
+            Field("internalMonsterId", "Internal monster ID"),
+            Field("bestiaryNumber", "Bestiary number"),
+            Field("localizedNames", "Localized names"),
+            MetadataRow(metadata, "Level", "Level", "levels", monsterDataSource, "Unknown (semantic index does not retain this field offset)", "Verified"),
+            MetadataRow(metadata, "Family", "Family code", "-", monsterDataSource, "Unknown (semantic index does not retain this field offset)", "Verified"),
+            MetadataRow(metadata, "Metal", "Metal body", "-", monsterDataSource, "Unknown (semantic index does not retain this field offset)", "Verified"),
+            Field("modelCode", "Shared model group"),
+            MetadataRow(metadata, "VariantCount", "Variant record count", "records", "Verified semantic-index relationships", "-", "Verified",
+                "Count follows the stored bestiary-number grouping, including zero-sentinel groups where present.")
+        };
+        groups.Add(new StatisticGroup("Counts and identity", "Record identifiers and localized-name coverage from the verified monster index.", identityRows));
+
+        var combatKeys = MonsterDataFieldOrder.Where(field => field.Key is "maxHp" or "maxMp" or "attack" or "defence" or "agility" or "experience" or "gold" or "elementResistances" or "plainAttackResistance" or "ailmentResistances" or "commonDrop" or "rareDrop" or "extraActions" or "actionNumbers");
+        groups.Add(new StatisticGroup("Combat", "Battle values and action data from the monster gameplay records.", combatKeys.Select(field => Field(field.Key, field.Label)).ToList()));
+
+        var geometry = metadata.ValueKind == JsonValueKind.Object && metadata.TryGetProperty("Geometry", out var geometryElement)
+            ? geometryElement
+            : default;
+        var geometryRows = new List<StatisticRow>
+        {
+            Field("modelCode", "Model code"),
+            MetadataRow(geometry, "VertexCount", "Vertices", "vertices", modelSource, "Unknown (model byte offset not recorded)", modelStatus, modelNote),
+            MetadataRow(geometry, "PolygonCount", "Polygons", "polygons", modelSource, "Unknown (model byte offset not recorded)", modelStatus, modelNote),
+            MetadataRow(geometry, "TriangleCount", "Triangles", "triangles", modelSource, "Unknown (model byte offset not recorded)", modelStatus, modelNote),
+            MetadataRow(geometry, "QuadCount", "Quads", "quads", modelSource, "Unknown (model byte offset not recorded)", modelStatus, modelNote),
+            MetadataRow(metadata, "RenderingSupport", "Rendering support", "-", modelSource, "Unknown (not recorded)", "Unknown"),
+            MetadataRow(metadata, "ExportSupport", "Export support", "-", modelSource, "Unknown (not recorded)", "Unknown")
+        };
+        groups.Add(new StatisticGroup("Geometry", "Decoded mesh totals from the exact linked model member.", geometryRows));
+
+        var materialRows = new List<StatisticRow>
+        {
+            MetadataRow(metadata, "TextureCount", "Texture entries", "textures", modelSource, "Unknown (model byte offset not recorded)", modelStatus, modelNote),
+            MetadataRow(geometry, "MaterialCount", "Materials", "materials", modelSource, "Unknown (model byte offset not recorded)", modelStatus, modelNote),
+            MetadataRow(geometry, "BoundTextureCount", "Bound textures", "textures", modelSource, "Unknown (model byte offset not recorded)", modelStatus, modelNote),
+            MetadataRow(geometry, "Tex0Present", "Embedded TEX0", "-", modelSource, "Unknown (model byte offset not recorded)", modelStatus, modelNote)
+        };
+        groups.Add(new StatisticGroup("Materials and textures", "Material and embedded texture counts decoded from the linked model.", materialRows));
+
+        var animationResource = FindMonsterResource(entity, "animation");
+        var animationKinds = metadata.ValueKind == JsonValueKind.Object && metadata.TryGetProperty("AnimationKinds", out var kinds)
+            ? kinds
+            : default;
+        var animationRows = new List<StatisticRow>
+        {
+            MetadataRow(metadata, "AnimationCount", "Animation resources", "clips", animationResource.Source, "Unknown (animation byte offset not recorded)", animationResource.Status, animationResource.Note),
+            MetadataRow(animationKinds, "BCA0", "Joint animation (BCA0)", "files", animationResource.Source, "Unknown (animation byte offset not recorded)", animationResource.Status, animationResource.Note),
+            MetadataRow(animationKinds, "BTA0", "Texture animation (BTA0)", "files", animationResource.Source, "Unknown (animation byte offset not recorded)", animationResource.Status, animationResource.Note),
+            MetadataRow(animationKinds, "BMA0", "Material animation (BMA0)", "files", animationResource.Source, "Unknown (animation byte offset not recorded)", animationResource.Status, animationResource.Note),
+            MetadataRow(animationKinds, "BCFG", "Animation config (BCFG)", "files", animationResource.Source, "Unknown (animation byte offset not recorded)", animationResource.Status, animationResource.Note)
+        };
+        groups.Add(new StatisticGroup("Animation", "Animation package counts and kinds linked to the monster model.", animationRows));
+
+        var fileRows = new List<StatisticRow>();
+        foreach (var role in new[] { "model-package", "model", "gameplay-record" })
+        {
+            var resource = FindMonsterResource(entity, role);
+            fileRows.Add(new StatisticRow(role, resource.Path.Length == 0 ? "Unknown" : resource.Path, "-", resource.Status, resource.Source, resource.Offset, resource.Note));
+        }
+        groups.Add(new StatisticGroup("File layout", "Exact semantic-index members and source containers; offsets appear only when recorded.", fileRows));
+        return groups;
+    }
+
+    private static StatisticRow UnknownStatistic(string label, string note, string source = "Unknown (not recorded in semantic index)", string offset = "Unknown (not recorded in semantic index)")
+        => new(label, "Unknown", "-", "Unknown", source, offset, note);
+
+    private static (string Path, string Source, string Offset, string Status, string Note) FindMonsterResource(JsonElement entity, string role)
+    {
+        if (entity.ValueKind != JsonValueKind.Object || !entity.TryGetProperty("Resources", out var resources) || resources.ValueKind != JsonValueKind.Array)
+            return ("", "Unknown (not recorded in semantic index)", "Unknown (not recorded in semantic index)", "Unknown", "No resource list is recorded.");
+
+        foreach (var resource in resources.EnumerateArray())
+        {
+            if (!string.Equals(GetString(resource, "Role"), role, StringComparison.OrdinalIgnoreCase)) continue;
+            var evidence = resource.TryGetProperty("Evidence", out var evidenceElement) && evidenceElement.ValueKind == JsonValueKind.Object ? evidenceElement : default;
+            var record = GetString(evidence, "Record") ?? "";
+            var offset = Regex.Match(record, @"(?:^|;)offset=([^;]+)", RegexOptions.IgnoreCase);
+            var confidence = GetString(resource, "Confidence") ?? "Unknown";
+            var status = confidence.Equals("verified", StringComparison.OrdinalIgnoreCase)
+                ? "Verified"
+                : confidence.Equals("corroborated", StringComparison.OrdinalIgnoreCase)
+                    ? "Corroborated"
+                    : confidence.Equals("inferred", StringComparison.OrdinalIgnoreCase) ? "Inferred" : "Unknown";
+            return (GetString(resource, "RelativePath") ?? "", GetString(evidence, "Source") ?? "Unknown (not recorded in semantic index)",
+                offset.Success ? offset.Groups[1].Value : "Unknown (not recorded in semantic index)", status,
+                string.Join("; ", new[] { record, GetString(evidence, "Note") }.Where(value => !string.IsNullOrWhiteSpace(value))));
+        }
+
+        return ("", "Unknown (not recorded in semantic index)", "Unknown (not recorded in semantic index)", "Unknown", $"No {role} resource is recorded.");
     }
 
     private static string FormatMonsterFieldValue(string key, JsonElement value)

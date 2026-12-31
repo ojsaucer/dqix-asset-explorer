@@ -35,10 +35,13 @@ public sealed class TabSectionViewModel
     public string Title { get; init; } = "";
     public string Subtitle { get; init; } = "";
     public List<DetailRow> Rows { get; init; } = new();
+    public List<StatisticGroup> StatisticGroups { get; init; } = new();
     public List<AssetItemViewModel> Related { get; init; } = new();
     public string EmptyMessage { get; init; } = "";
 
     public bool HasRows => Rows.Count > 0;
+    public bool HasStatisticGroups => StatisticGroups.Count > 0;
+    public bool ShowRows => HasRows && !HasStatisticGroups;
     public bool HasRelated => Related.Count > 0;
     public bool HasEmptyMessage => string.IsNullOrEmpty(Title) == false && Rows.Count == 0 && Related.Count == 0 && !string.IsNullOrEmpty(EmptyMessage);
     public bool ShowHeader => !string.IsNullOrEmpty(Title);
