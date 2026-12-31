@@ -6285,6 +6285,23 @@
                       "Note":  "Headless WGL lifetime regression: runs 20 synthetic model-swap/playback/teardown cycles, rejects cross-thread viewport disposal, and checks the WGL context, HDC and HWND are cleared on every teardown."
                   },
                   {
+                      "Name":  "tests/agent2/Test-DqixMonsterSwitchNavigation.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  null,
+                      "Note":  "Checks that the Avalonia model-selection path clears only the presented frame and lets the verified replacement load clear the prior GPU scene, avoiding an eager outgoing-model WGL redraw."
+                  },
+                  {
                       "Name":  "Test-DqixRoutedGpuParity.ps1",
                       "Area":  "model",
                       "Classification":  "real-checkpoint",
