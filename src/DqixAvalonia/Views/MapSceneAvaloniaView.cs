@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Numerics;
@@ -27,6 +28,7 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
     private readonly ModelViewport _viewport;
     private readonly TextBlock _status;
     private readonly object _sceneGate = new();
+    private readonly MapRenderTaskScheduler _renderScheduler = new();
     private DqixAreaScenes.Scene? _scene;
     private DqixModelCamera? _camera;
     private IReadOnlyList<CameraPoint> _cameraFitPoints = Array.Empty<CameraPoint>();
@@ -381,9 +383,8 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
 
     private static double MinimumMapCameraDistance(IReadOnlyList<CameraPoint> points, DqixModelCamera camera)
     {
-        // Keep the old 8% radius safety floor, but do not let the depth of every projected map
-        // vertex raise it. Wheel zoom keeps the eye above the scene's highest surface point, so
-        // the view can approach the terrain without dropping below the map.
+        // Keep a stable 8% camera-distance floor. Terrain clearance is handled by raising the
+        // target as needed during the wheel step, so tall maps do not get an unusable far clamp.
         return Math.Max(1e-4, camera.Radius * 0.08);
     }
 
@@ -410,7 +411,7 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
         }
         if (scene is null || camera is null) return;
 
-        _ = Task.Run(() =>
+        _ = Task.Factory.StartNew(() =>
         {
             try
             {
@@ -491,7 +492,7 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
                     }
                 });
             }
-        });
+        }, CancellationToken.None, TaskCreationOptions.DenyChildAttach, _renderScheduler);
     }
 
     private void SetStatus(string message)
@@ -558,18 +559,24 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
         {
             if (_camera is not null)
             {
-                var factor = Math.Pow(0.88, e.Delta.Y / 120.0);
+                // Avalonia normalizes PointerWheelEventArgs.Delta to wheel steps (normally 1
+                // per notch), unlike WinForms' raw 120-unit MouseWheelEventArgs.Delta. Using
+                // the WinForms divisor made every real notch almost inert. Exponentiating the
+                // normalized delta keeps high-resolution partial steps smooth and makes the
+                // 8% floor reachable in a handful of ordinary notches.
+                var factor = Math.Pow(0.5, e.Delta.Y);
                 var minimum = Math.Max(1e-4, _minimumZoomDistance);
                 var maximum = Math.Max(minimum, _camera.Radius * 20.0);
                 var distance = Math.Clamp(_camera.Distance * factor, minimum, maximum);
                 if (_cameraFitPoints.Count > 0)
                 {
-                    // Keep the eye above the map surface envelope. The old lowest-point floor let
-                    // the camera pass below nearly all terrain and look across it edge-on.
+                    // Keep the eye above the highest map surface. The distance floor is computed
+                    // from the current target so zoom never moves the target up into the sky.
                     var terrainFloor = _cameraFitPoints.Max(point => point.Y) + Math.Max(1e-4, _camera.Radius * 0.002);
                     var eyeHeight = _camera.Center.Y + Math.Sin(_camera.Pitch) * distance;
                     if (eyeHeight < terrainFloor)
                         _camera.Center = new(_camera.Center.X, _camera.Center.Y + terrainFloor - eyeHeight, _camera.Center.Z);
+                    _minimumZoomDistance = MinimumMapCameraDistance(_cameraFitPoints, _camera);
                 }
                 _camera.Distance = distance;
             }
@@ -583,6 +590,7 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
         if (_disposed) return;
         _disposed = true;
         Interlocked.Increment(ref _generation);
+        DqixGpuViewport? gpuViewport;
         lock (_sceneGate)
         {
             _loadCancellation?.Cancel();
@@ -592,8 +600,50 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
             _scene = null;
             _cameraFitPoints = Array.Empty<CameraPoint>();
             _minimumZoomDistance = 0;
-            _gpuViewport?.Dispose();
+            gpuViewport = _gpuViewport;
             _gpuViewport = null;
+        }
+        if (gpuViewport is not null)
+            Task.Factory.StartNew(gpuViewport.Dispose, CancellationToken.None,
+                TaskCreationOptions.DenyChildAttach, _renderScheduler).GetAwaiter().GetResult();
+        _renderScheduler.Dispose();
+    }
+
+    private sealed class MapRenderTaskScheduler : TaskScheduler, IDisposable
+    {
+        private readonly BlockingCollection<Task> _tasks = new();
+        private readonly Thread _thread;
+        private bool _disposed;
+
+        public MapRenderTaskScheduler()
+        {
+            _thread = new Thread(Run) { IsBackground = true, Name = "DQIX map GPU render" };
+            _thread.Start();
+        }
+
+        protected override IEnumerable<Task>? GetScheduledTasks() => _tasks.ToArray();
+
+        protected override void QueueTask(Task task)
+        {
+            if (_disposed) throw new InvalidOperationException("Map render scheduler is disposed.");
+            _tasks.Add(task);
+        }
+
+        protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) =>
+            Thread.CurrentThread == _thread && TryExecuteTask(task);
+
+        private void Run()
+        {
+            foreach (var task in _tasks.GetConsumingEnumerable()) TryExecuteTask(task);
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _tasks.CompleteAdding();
+            if (Thread.CurrentThread != _thread) _thread.Join();
+            _tasks.Dispose();
         }
     }
 
