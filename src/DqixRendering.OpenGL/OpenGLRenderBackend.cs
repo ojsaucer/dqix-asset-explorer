@@ -270,6 +270,7 @@ void main() {
         RenderFrameResult reusableResult = new RenderFrameResult();
         byte[] bottomUp = new byte[0];
         byte[] topDown = new byte[0];
+        byte[] rowSwap = new byte[0];
         IntPtr readBuffer = IntPtr.Zero;
         int readCapacity;
         readonly List<GpuPart> opaqueScratch = new List<GpuPart>();
@@ -1176,15 +1177,13 @@ void main() {
             }
             else
             {
+                if (rowSwap.Length != stride) rowSwap = new byte[stride];
                 for (int y = 0; y < height / 2; y++)
                 {
                     int top = y * stride, bottom = (height - 1 - y) * stride;
-                    for (int x = 0; x < stride; x++)
-                    {
-                        byte value = targetBgra[top + x];
-                        targetBgra[top + x] = targetBgra[bottom + x];
-                        targetBgra[bottom + x] = value;
-                    }
+                    Buffer.BlockCopy(targetBgra, top, rowSwap, 0, stride);
+                    Buffer.BlockCopy(targetBgra, bottom, targetBgra, top, stride);
+                    Buffer.BlockCopy(rowSwap, 0, targetBgra, bottom, stride);
                 }
                 pixels = targetBgra;
             }
