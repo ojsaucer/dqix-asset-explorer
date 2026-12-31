@@ -41,8 +41,19 @@ $payload = Join-Path $stageRoot 'payload.zip'
 New-Item -ItemType Directory -Path $stageRoot | Out-Null
 
 Write-Host "Publishing Avalonia shell from $commit"
+# The Desktop project writes the stage manifest after its build. Generate it before publishing the
+# Avalonia host, then pass it into the referenced project so it is embedded in the app assembly.
+$desktopProject = Join-Path $repo 'src\DqixDesktop\DqixDesktop.csproj'
+& $dotnet build $desktopProject -c Release -r win-x64 -p:SourceCommit=$commit
+if ($LASTEXITCODE -ne 0) { throw "Desktop manifest build failed with exit code $LASTEXITCODE; no executable was written." }
+$preparationManifest = Join-Path $repo 'src\DqixDesktop\bin\Release\net10.0-windows\win-x64\dqix-preparation-manifest.json'
+if (-not (Test-Path -LiteralPath $preparationManifest -PathType Leaf)) {
+    throw "Desktop build did not create the required preparation manifest at $preparationManifest; no executable was written."
+}
+
 & $dotnet publish (Join-Path $repo 'src\DqixAvalonia\DqixAvalonia.csproj') -c Release -r win-x64 `
     --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+    -p:SourceCommit=$commit -p:DqixPreparationManifest=$preparationManifest `
     -p:DebugType=None -o $appStage
 if ($LASTEXITCODE -ne 0) { throw "Avalonia publish failed with exit code $LASTEXITCODE" }
 
@@ -50,6 +61,12 @@ $appExe = Join-Path $appStage 'DQIXAssetExplorer.Avalonia.exe'
 if (-not (Test-Path -LiteralPath $appExe)) { throw "Avalonia publish did not create $appExe" }
 $appExeLength = (Get-Item -LiteralPath $appExe).Length
 if ($appExeLength -le 0) { throw "Avalonia publish created an empty app host at $appExe" }
+$stagedManifest = Join-Path $appStage 'dqix-preparation-manifest.json'
+Copy-Item -LiteralPath $preparationManifest -Destination $stagedManifest
+$sourceManifestHash = (Get-FileHash -LiteralPath $preparationManifest -Algorithm SHA256).Hash.ToLowerInvariant()
+$stagedManifestHash = (Get-FileHash -LiteralPath $stagedManifest -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($stagedManifestHash -ne $sourceManifestHash) { throw "Staged preparation manifest hash mismatch: expected $sourceManifestHash, found $stagedManifestHash. No executable was written." }
+Write-Host "Preparation manifest: $stagedManifest ($((Get-Item -LiteralPath $stagedManifest).Length) bytes, SHA-256 $stagedManifestHash)"
 $apiculaDirectory = Join-Path $appStage 'apicula-latest-windows'
 if (-not (Test-Path -LiteralPath $apiculaDirectory)) {
     New-Item -ItemType Directory -Path $apiculaDirectory | Out-Null

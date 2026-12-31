@@ -50,12 +50,12 @@ namespace Dqix.Preparation
             this.sourceRoot = sourceRoot;
             this.workspaceRoot = workspaceRoot ?? "";
             Text = "DQIX Asset Explorer - prepare a workspace";
-            Width = 720; Height = 454; StartPosition = FormStartPosition.CenterScreen;
-            MinimumSize = new Size(620, 394);
+            Width = 720; Height = 474; StartPosition = FormStartPosition.CenterScreen;
+            MinimumSize = new Size(620, 414);
 
             Label intro = new Label
             {
-                Dock = DockStyle.Top, Height = 44, Padding = new Padding(10, 8, 10, 0),
+                Name = "Introduction", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(10, 8, 10, 8),
                 Text = "Choose your Dragon Quest IX (USA, YDQE) ROM and a workspace folder with at least 5 GB free. The ROM is only read. Data is written to the workspace, never beside the program."
             };
             TableLayoutPanel pick = new TableLayoutPanel { Dock = DockStyle.Top, Height = 68, ColumnCount = 3, RowCount = 2, Padding = new Padding(10, 0, 10, 0) };

@@ -120,11 +120,13 @@ namespace Dqix.Working
         $wsBox = Find-Control $picker 'WorkspacePathBox'
         $romBox = Find-Control $picker 'RomPathBox'
         $prepare = Find-Control $picker 'Prepare'
+        $intro = Find-Control $picker 'Introduction'
         $start = Find-Control $picker 'StartWorkspace'
         Assert ($wsBox.Text -eq $workspace -and $picker.WorkspacePath -eq $workspace) 'workspace field displays the chosen workspace path'
         Assert (-not $start.Enabled) 'Start stays disabled when the workspace has no prepared checkpoint'
         $romBox.Text = $rom
         Assert ($prepare.Enabled) 'Prepare turns on when a supported ROM and a valid workspace are chosen'
+        Assert ($null -ne $intro -and $intro.AutoSize -and $intro.Dock -eq [Windows.Forms.DockStyle]::Top) 'the first-run introduction sizes to its wrapped text instead of clipping at larger display scaling'
         $romBox.Text = (Join-Path $run 'unsupported.nds')
         $status = Find-Control $picker 'Status'
         Assert (-not $prepare.Enabled -and $status.Text.Contains('not a supported ROM')) 'an unsupported ROM is refused with the plain validator reason before preparation starts'

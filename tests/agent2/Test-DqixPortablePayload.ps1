@@ -14,6 +14,7 @@ $publishScript = Join-Path $repo 'scripts\Publish-DqixAvaloniaPortable.ps1'
 $legacyScript = Join-Path $repo 'scripts\Build-DqixSingleFile.ps1'
 $expectedApp = 'DQIXAssetExplorer.Avalonia.exe'
 $expectedApiculaPath = 'apicula-latest-windows\apicula.exe'
+$expectedManifestName = 'dqix-preparation-manifest.json'
 
 function Assert([bool]$Ok, [string]$Message) {
     if (-not $Ok) { throw "FAIL: $Message" }
@@ -28,6 +29,8 @@ $appNameMatch = [regex]::Match($launcherText, '(?m)^\s*const string AppExe = "([
 Assert $appNameMatch.Success 'Could not read the launcher app name.'
 Assert ($appNameMatch.Groups[1].Value -ceq $expectedApp) "Launcher expects '$($appNameMatch.Groups[1].Value)', not '$expectedApp'."
 Assert ($launcherText.Contains('apicula-latest-windows\\apicula.exe')) 'Launcher RuntimeTools no longer names the apicula payload path.'
+Assert ($publishText.Contains('-p:DqixPreparationManifest=$preparationManifest')) 'Portable publisher does not pass the generated preparation manifest into the Avalonia publish.'
+Assert ($publishText.Contains("Join-Path `$appStage '$expectedManifestName'")) 'Portable publisher does not stage the preparation manifest beside the extracted Avalonia app.'
 $movieToolsText = [IO.File]::ReadAllText($movieToolsSource)
 Assert ($movieToolsText.Contains('DQIXAssetExplorer.Tools.ffmpeg.exe')) 'Movie runtime no longer names the pinned FFmpeg resource.'
 $desktopProjectText = [IO.File]::ReadAllText($desktopProject)
@@ -155,6 +158,27 @@ try {
     $appEntry = $entries[$expectedApp]
     Assert ($null -ne $appEntry -and $appEntry.Length -gt 0) "Embedded payload is missing $expectedApp. EXE bytes=$exeBytes sha256=$exeSha payload bytes=$payloadBytes sha256=$payloadSha"
 
+    $manifestEntry = $entries[$expectedManifestName]
+    Assert ($null -ne $manifestEntry -and $manifestEntry.Length -gt 0) "Embedded payload is missing $expectedManifestName. EXE bytes=$exeBytes sha256=$exeSha"
+    $manifestStream = $manifestEntry.Open()
+    try {
+        $manifestMemory = [IO.MemoryStream]::new()
+        try {
+            $manifestStream.CopyTo($manifestMemory)
+            $manifestBytes = $manifestMemory.ToArray()
+        }
+        finally { $manifestMemory.Dispose() }
+    }
+    finally { $manifestStream.Dispose() }
+    $manifestText = [Text.Encoding]::UTF8.GetString($manifestBytes)
+    $manifestHasher = [Security.Cryptography.SHA256]::Create()
+    try { $manifestSha = [BitConverter]::ToString($manifestHasher.ComputeHash($manifestBytes)).Replace('-', '').ToLowerInvariant() }
+    finally { $manifestHasher.Dispose() }
+    try { $manifestObject = ConvertFrom-Json -InputObject $manifestText -ErrorAction Stop }
+    catch { throw "Packaged preparation manifest is not valid JSON: $($_.Exception.Message)" }
+    Assert ($manifestObject.SchemaVersion -eq 1 -and @($manifestObject.Stages).Count -gt 0) 'Packaged preparation manifest has schema 1 and names preparation stages.'
+    Write-Host "PAYLOAD_PREPARATION_MANIFEST|bytes=$($manifestEntry.Length)|sha256=$manifestSha|stages=$(@($manifestObject.Stages).Count)"
+
     $apiculaEntry = $entries[$expectedApiculaPath]
     Assert ($null -ne $apiculaEntry -and $apiculaEntry.Length -gt 0) "Embedded payload is missing $expectedApiculaPath. EXE bytes=$exeBytes sha256=$exeSha"
     $apiculaStream = $apiculaEntry.Open()
@@ -247,6 +271,8 @@ if (-not $SkipAppStart) {
     Assert ($fresh.ExitCode -eq 0) "Fresh-workspace launcher probe failed ($($fresh.ExitCode)): $($fresh.Output)"
     Assert (Test-Path -LiteralPath $freshApp -PathType Leaf) "Fresh workspace did not materialise $freshApp. $($fresh.Output)"
     Assert ($fresh.Output -match [regex]::Escape("FFMPEG_RESOURCE|DQIXAssetExplorer.Tools.ffmpeg.exe|139274240|$expectedFfmpegSha")) "Fresh-workspace child did not confirm FFmpeg: $($fresh.Output)"
+    Assert ($fresh.Output -match 'PREPARATION_MANIFEST\|b-[0-9a-f]{12}\|stages=[1-9][0-9]*') "Fresh-workspace child did not resolve the packaged preparation manifest through the preparation identity path: $($fresh.Output)"
+    Assert (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $freshApp) $expectedManifestName) -PathType Leaf) 'Fresh workspace materialised the preparation manifest beside the app executable.'
 
     $existingWorkspace = Join-Path $EvidenceRoot 'workspace-existing-stale'
     $staleApp = Join-Path $existingWorkspace 'Runtime\app\0000000000000000'
@@ -256,6 +282,7 @@ if (-not $SkipAppStart) {
     $existingApp = Join-Path $existingWorkspace ("Runtime\app\{0}\{1}" -f $expectedFolder, $expectedApp)
     Assert ($existing.ExitCode -eq 0) "Existing-workspace launcher probe failed ($($existing.ExitCode)): $($existing.Output)"
     Assert (Test-Path -LiteralPath $existingApp -PathType Leaf) "Existing workspace did not materialise the current payload folder. $($existing.Output)"
+    Assert (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $existingApp) $expectedManifestName) -PathType Leaf) 'Stale workspace update materialised the preparation manifest beside the app executable.'
     Assert (Test-Path -LiteralPath (Join-Path $staleApp 'old-build.marker')) 'Old hash folder was not preserved during update.'
 
     $corruptWorkspace = Join-Path $EvidenceRoot 'workspace-existing-corrupt-current'

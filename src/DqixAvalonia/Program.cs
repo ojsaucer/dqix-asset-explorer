@@ -38,11 +38,18 @@ internal static class Program
 
             var hash = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
             Console.WriteLine($"FFMPEG_RESOURCE|{FfmpegResourceName}|{stream.Length}|{hash}");
-            return string.Equals(hash, FfmpegSha256, StringComparison.OrdinalIgnoreCase) ? 0 : 3;
+            if (!string.Equals(hash, FfmpegSha256, StringComparison.OrdinalIgnoreCase)) return 3;
+
+            // Exercise the same manifest selection path used by preparation. In a portable payload,
+            // BaseDirectory is Runtime\\app\\<payload-hash>, where the publisher places the manifest.
+            var identity = Dqix.Preparation.PreparationIdentityCalculator.Compute(
+                AppDomain.CurrentDomain.BaseDirectory, new string('0', 64));
+            Console.WriteLine($"PREPARATION_MANIFEST|{identity.Build}|stages={identity.StageKeys.Count}");
+            return identity.StageKeys.Count > 0 ? 0 : 5;
         }
         catch (Exception error)
         {
-            Console.Error.WriteLine($"FFMPEG_RESOURCE_ERROR|{error.GetType().Name}|{error.Message}");
+            Console.Error.WriteLine($"PORTABLE_PAYLOAD_ERROR|{error.GetType().Name}|{error.Message}");
             return 4;
         }
     }
