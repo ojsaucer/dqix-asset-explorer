@@ -1470,17 +1470,24 @@ public sealed class DqixModelBrowser : Forms.UserControl
         raster.OverlayLines.Clear();
         raster.BoundsLines.Clear();
         raster.MarkerLines.Clear();
+        raster.OverlayR = 238; raster.OverlayG = 242; raster.OverlayB = 247;
+        raster.MarkerR = 82; raster.MarkerG = 198; raster.MarkerB = 154;
         if (result == null || result.Mesh == null) return;
         DqixModelMesh mesh = result.Mesh;
         if (skeletonToggle.Checked && mesh.BindPositions != null && mesh.JointParent != null)
         {
             int count = Math.Min(mesh.BindPositions.Length, mesh.JointParent.Length);
+            double jointMark = Math.Max(radius > 0 ? radius : 1.0, 0.01) * 0.025;
             for (int joint = 0; joint < count; joint++)
             {
                 int parent = mesh.JointParent[joint];
-                if (parent < 0 || parent >= count || parent == joint) continue;
-                if (mesh.BindPositions[joint] == null || mesh.BindPositions[parent] == null) continue;
-                raster.OverlayLines.Add(new Point3D[] { mesh.BindPositions[parent], mesh.BindPositions[joint] });
+                if (mesh.BindPositions[joint] == null) continue;
+                Point3D p = mesh.BindPositions[joint];
+                if (parent >= 0 && parent < count && parent != joint && mesh.BindPositions[parent] != null)
+                    raster.OverlayLines.Add(new Point3D[] { mesh.BindPositions[parent], p });
+                raster.OverlayLines.Add(new Point3D[] { new Point3D(p.X - jointMark, p.Y, p.Z), new Point3D(p.X + jointMark, p.Y, p.Z) });
+                raster.OverlayLines.Add(new Point3D[] { new Point3D(p.X, p.Y - jointMark, p.Z), new Point3D(p.X, p.Y + jointMark, p.Z) });
+                raster.OverlayLines.Add(new Point3D[] { new Point3D(p.X, p.Y, p.Z - jointMark), new Point3D(p.X, p.Y, p.Z + jointMark) });
             }
         }
         if (boundsToggle.Checked)
@@ -1499,7 +1506,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (selectedJointIndex >= 0 && mesh.BindPositions != null && selectedJointIndex < mesh.BindPositions.Length && mesh.BindPositions[selectedJointIndex] != null)
         {
             Point3D p = mesh.BindPositions[selectedJointIndex];
-            double length = Math.Max(radius > 0 ? radius : 1.0, 0.01) * 0.09;
+            double length = Math.Max(radius > 0 ? radius : 1.0, 0.01) * 0.11;
             raster.MarkerLines.Add(new Point3D[] { new Point3D(p.X - length, p.Y, p.Z), new Point3D(p.X + length, p.Y, p.Z) });
             raster.MarkerLines.Add(new Point3D[] { new Point3D(p.X, p.Y - length, p.Z), new Point3D(p.X, p.Y + length, p.Z) });
             raster.MarkerLines.Add(new Point3D[] { new Point3D(p.X, p.Y, p.Z - length), new Point3D(p.X, p.Y, p.Z + length) });

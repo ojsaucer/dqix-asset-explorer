@@ -212,6 +212,25 @@
     <Setter Property="MinHeight" Value="58" />
     <Setter Property="Background" Value="Transparent" />
   </Style>
+
+  <Style Selector="Button.monsterGridCard">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Border.monsterGridCardFrame">
+    <Setter Property="Background" Value="#151D27" />
+    <Setter Property="BorderBrush" Value="{StaticResource BorderSoft}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="MinHeight" Value="112" />
+  </Style>
+  <Style Selector="Border.monsterGridCardFrame.selected">
+    <Setter Property="BorderBrush" Value="{StaticResource Accent}" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="Background" Value="#123B2D" />
+  </Style>
   <Style Selector="ListBox.assetList ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{StaticResource BgHover}" />
   </Style>

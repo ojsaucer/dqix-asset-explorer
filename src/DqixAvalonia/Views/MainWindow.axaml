@@ -141,6 +141,12 @@
                        VerticalAlignment="Center" Margin="0,0,7,0" IsVisible="{Binding ShowBrowserControls}"
                        AutomationProperties.AutomationId="BrowserCount" />
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="1" VerticalAlignment="Center" IsVisible="{Binding ShowBrowserControls}">
+              <ToggleButton x:Name="MonsterGridModeButton" Classes="iconToggle" IsChecked="True" Click="OnMonsterGridModeClick"
+                            IsVisible="{Binding IsMonstersPage}" ToolTip.Tip="Grid view"
+                            AutomationProperties.AutomationId="MonsterGridModeButton" AutomationProperties.Name="Grid view">▦</ToggleButton>
+              <ToggleButton x:Name="MonsterListModeButton" Classes="iconToggle" IsChecked="False" Click="OnMonsterListModeClick"
+                            IsVisible="{Binding IsMonstersPage}" ToolTip.Tip="List view"
+                            AutomationProperties.AutomationId="MonsterListModeButton" AutomationProperties.Name="List view">☷</ToggleButton>
               <ToggleButton x:Name="FavoritesFilterToggle" Classes="iconToggle" IsChecked="{Binding FavoritesOnly, Mode=TwoWay}" ToolTip.Tip="Show favorites only"
                             AutomationProperties.AutomationId="FavoritesFilterToggle" AutomationProperties.Name="Show favorites only">
                 <Path Data="{StaticResource IconFilter}" Fill="{StaticResource TextSecondary}" Width="15" Height="15" Stretch="Uniform" />
@@ -189,6 +195,37 @@
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
+
+            <ScrollViewer x:Name="MonsterGridScroll" IsVisible="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <ItemsControl x:Name="MonsterGrid" ItemsSource="{Binding BrowserItems}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <UniformGrid Columns="3" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button Classes="monsterGridCard" Click="OnMonsterGridItemClick" Padding="0" Margin="4"
+                            AutomationProperties.Name="{Binding DisplayName}">
+                      <Border Classes="monsterGridCardFrame" Classes.selected="{Binding IsSelected}">
+                        <Grid RowDefinitions="*,Auto" MinHeight="110">
+                          <Border Grid.Row="0" Background="#0C141C" CornerRadius="7" Margin="5,5,5,2">
+                            <Grid>
+                              <TextBlock Text="{Binding PlaceholderGlyph}" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowPlaceholder}" />
+                              <Image Source="{Binding Thumbnail}" controls:ThumbnailLoader.Asset="{Binding}"
+                                     Stretch="Uniform" Margin="2" RenderOptions.BitmapInterpolationMode="HighQuality" IsVisible="{Binding HasThumbnail}" />
+                            </Grid>
+                          </Border>
+                          <TextBlock Grid.Row="1" Text="{Binding DisplayName}" FontSize="11.5" FontWeight="Medium"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center" Margin="4,3,4,7" Classes="ellipsis" />
+                        </Grid>
+                      </Border>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
 
             <StackPanel IsVisible="{Binding IsLoading}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="220">
               <ProgressBar IsIndeterminate="True" Width="120" Height="3" Foreground="{StaticResource Accent}" />

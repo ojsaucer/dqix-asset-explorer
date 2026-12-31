@@ -4,7 +4,7 @@ namespace DqixAvalonia.Models;
 public enum TabKind
 {
     Preview,
-    Animations,
+    RigAndBones,
     Textures,
     Statistics,
     Files,
