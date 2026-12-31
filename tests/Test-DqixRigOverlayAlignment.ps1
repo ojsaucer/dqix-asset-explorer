@@ -28,6 +28,8 @@ $viewport = [DqixGpuViewport]::new()
 $rows = New-Object 'System.Collections.Generic.List[object]'
 $checks = 0
 $captures = New-Object 'System.Collections.Generic.List[string]'
+$selectionRows = New-Object 'System.Collections.Generic.List[object]'
+$loadedResults = @{}
 $textureCache = @{}
 function Distance3($a,$b) {
     $dx=$a.X-$b.X;$dy=$a.Y-$b.Y;$dz=$a.Z-$b.Z
@@ -54,12 +56,52 @@ function Save-GpuCapture($mesh,$clip,$time,$camera,$options,$resolver,$width,$he
     $script:captures.Add($path)
     return $triangles
 }
+function Save-SelectionBoard($imagePath,$outputPath,$model,$joint,$parent,$matrix,$poseLabel,$frame,$boneCount) {
+    $source=[Drawing.Bitmap]::FromFile($imagePath)
+    $board=[Drawing.Bitmap]::new(1350,850,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    try {
+        $g=[Drawing.Graphics]::FromImage($board);try {
+            $g.Clear([Drawing.Color]::FromArgb(20,27,37))
+            $g.DrawImage($source,0,0,950,850)
+            $panel=[Drawing.Rectangle]::new(950,0,400,850)
+            $g.FillRectangle([Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(25,34,45)),$panel)
+            $font=[Drawing.Font]::new('Segoe UI',18,[Drawing.FontStyle]::Bold)
+            $body=[Drawing.Font]::new('Segoe UI',13,[Drawing.FontStyle]::Regular)
+            $selectedFont=[Drawing.Font]::new('Segoe UI',15,[Drawing.FontStyle]::Bold)
+            try {
+                $g.DrawString("Rig - $model",$font,[Drawing.Brushes]::White,975,30)
+                $g.DrawString("Hierarchy: $boneCount stored joints",$body,[Drawing.Brushes]::LightGray,975,90)
+                $g.FillRectangle([Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(25,84,68)),970,132,350,42)
+                $g.DrawString("Joint $joint (selected)",$selectedFont,[Drawing.Brushes]::PaleGreen,985,140)
+                $g.DrawString("Joint ID: $joint",$body,[Drawing.Brushes]::White,975,205)
+                $parentLabel=if($parent -ge 0){"Parent ID: $parent"}else{'Parent ID: none'}
+                $g.DrawString($parentLabel,$body,[Drawing.Brushes]::White,975,240)
+                $g.DrawString('Local position',$body,[Drawing.Brushes]::White,975,295)
+                $g.DrawString(('({0:0.000}, {1:0.000}, {2:0.000})' -f $matrix.OffsetX,$matrix.OffsetY,$matrix.OffsetZ),$body,[Drawing.Brushes]::White,975,325)
+                $sx=[Math]::Sqrt($matrix.M11*$matrix.M11+$matrix.M12*$matrix.M12+$matrix.M13*$matrix.M13)
+                $sy=[Math]::Sqrt($matrix.M21*$matrix.M21+$matrix.M22*$matrix.M22+$matrix.M23*$matrix.M23)
+                $sz=[Math]::Sqrt($matrix.M31*$matrix.M31+$matrix.M32*$matrix.M32+$matrix.M33*$matrix.M33)
+                $rm=[System.Numerics.Matrix4x4]::new([single]($matrix.M11/$sx),[single]($matrix.M12/$sx),[single]($matrix.M13/$sx),0,[single]($matrix.M21/$sy),[single]($matrix.M22/$sy),[single]($matrix.M23/$sy),0,[single]($matrix.M31/$sz),[single]($matrix.M32/$sz),[single]($matrix.M33/$sz),0,0,0,0,1)
+                $q=[System.Numerics.Quaternion]::CreateFromRotationMatrix($rm)
+                $g.DrawString('Local rotation quaternion',$body,[Drawing.Brushes]::White,975,380)
+                $g.DrawString(('({0:0.000}, {1:0.000}, {2:0.000}, {3:0.000})' -f $q.X,$q.Y,$q.Z,$q.W),$body,[Drawing.Brushes]::White,975,410)
+                $g.DrawString('Local scale',$body,[Drawing.Brushes]::White,975,465)
+                $g.DrawString(('({0:0.000}, {1:0.000}, {2:0.000})' -f $sx,$sy,$sz),$body,[Drawing.Brushes]::White,975,495)
+                $g.DrawString("Pose: $poseLabel",$body,[Drawing.Brushes]::LightSkyBlue,975,555)
+                $g.DrawString("Frame: $frame",$body,[Drawing.Brushes]::LightSkyBlue,975,590)
+                $g.DrawString('1350 x 850 px | 150%',$body,[Drawing.Brushes]::LightGray,975,780)
+            } finally { $font.Dispose();$body.Dispose();$selectedFont.Dispose() }
+        } finally { $g.Dispose() }
+        $board.Save($outputPath,[Drawing.Imaging.ImageFormat]::Png)
+    } finally { $source.Dispose();$board.Dispose() }
+}
 try {
     $browser.Skeleton = $true
     foreach($code in $codes) {
         $context = @($index.Contexts | Where-Object { $_.Source -match ('(?i)(?:^|[ >])' + [regex]::Escape($code) + '\.nsbmd$') } | Select-Object -First 1)
         if($context.Count -ne 1) { throw "Could not find one verified native context for $code; matched=$($context.Count)" }
         $result=$resources.Load($context[0],$false,$token,$null)
+        $loadedResults[$code]=$result
         $mesh=$result.Mesh
         if(!$mesh -or ![DqixModelSkin]::Supported($mesh) -or $mesh.JointParent.Length -lt 2) { throw "$code has no usable native rig" }
         $clipIndex=-1
@@ -118,11 +160,73 @@ try {
             }
             $rows.Add([pscustomobject]@{Model=$code;Clip=$clip.Name;Condition=$condition.Name;Joint='summary';Parent=$null;BeforeOffsetWorldUnits=[Math]::Round($sumBefore/$expected.Length,9);AfterOffsetWorldUnits=[Math]::Round($maxAfter,9)})
         }
+        # The same production selection and local-matrix APIs used by the Rig & Bones host.
+        $treeJoint=[Math]::Min(1,$mesh.JointParent.Length-1)
+        $browser.SelectJoint($treeJoint)
+        if($browser.SelectedJointIndex -ne $treeJoint) { throw "$code hierarchy selection did not persist in browser state" }
+$poseClip=-1;$poseTime=0.0;$poseLabel='Rest pose';$poseFrame='-'
+        if($code -eq 'z045b') {
+            $poseClip=-1
+            for($ci=0;$ci -lt $mesh.Clips.Count;$ci++) { if($mesh.Clips[$ci].Name -notmatch '(?i)stand' -and [DqixModelSkin]::Frames($mesh.Clips[$ci]) -gt 1){$poseClip=$ci;break} }
+            if($poseClip -lt 0) { throw 'z045b has no non-Stand clip for the selected-joint playback sample' }
+            $poseFrame=[Math]::Min(2,[DqixModelSkin]::Frames($mesh.Clips[$poseClip])-1)
+            $poseTime=$poseFrame/[DqixModelSkin]::SampleRate($mesh.Clips[$poseClip])
+            $poseLabel=$mesh.Clips[$poseClip].Name
+            $clipField.SetValue($browser,$poseClip);$timeField.SetValue($browser,[double]$poseTime)
+        } else {
+            $clipField.SetValue($browser,-1);$timeField.SetValue($browser,0.0)
+        }
+        $setter.Invoke($browser,[object[]]@($result)) | Out-Null
+        $buildOverlay.Invoke($browser,[object[]]@($result)) | Out-Null
+        $browser.SetExternalRenderSize(950,850)
+        $fitCenter=[Windows.Media.Media3D.Point3D]::new(0,0,0);$fitRadius=0.0;[DqixModelCameraBounds]::Fit($mesh,[ref]$fitCenter,[ref]$fitRadius)
+        $cameraFields=[DqixModelBrowser].GetFields([Reflection.BindingFlags]'Instance,NonPublic')
+        ($cameraFields | Where-Object Name -eq 'center' | Select-Object -First 1).SetValue($browser,$fitCenter)
+        ($cameraFields | Where-Object Name -eq 'homeCenter' | Select-Object -First 1).SetValue($browser,$fitCenter)
+        ($cameraFields | Where-Object Name -eq 'radius' | Select-Object -First 1).SetValue($browser,$fitRadius)
+        ($cameraFields | Where-Object Name -eq 'homeRadius' | Select-Object -First 1).SetValue($browser,$fitRadius)
+        $fitDistance=$fitRadius/[Math]::Sin([Math]::Atan([Math]::Tan([Math]::PI/8.0)*[Math]::Min(1.0,950.0/850.0)))*1.1
+        ($cameraFields | Where-Object Name -eq 'distance' | Select-Object -First 1).SetValue($browser,$fitDistance)
+        if($browser.SelectedJointIndex -ne $treeJoint) { throw "$code clip/frame update cleared hierarchy selection" }
+        $posedJoints=[DqixModelSkin]::JointWorldPositions($mesh,$poseClip,[double]$poseTime,$true)
+        $pickCamera=$browser.CurrentCamera;$eye=$pickCamera.Position;$forward=$pickCamera.Center-$eye;$forward.Normalize()
+        $right=[Windows.Media.Media3D.Vector3D]::CrossProduct($forward,[Windows.Media.Media3D.Vector3D]::new(0,1,0));$right.Normalize()
+        $up=[Windows.Media.Media3D.Vector3D]::CrossProduct($right,$forward);$up.Normalize()
+        $tanHalf=[Math]::Tan($pickCamera.FieldOfView*[Math]::PI/360.0);$aspect=950.0/850.0;$screenX=[double[]]::new($posedJoints.Length);$screenY=[double[]]::new($posedJoints.Length)
+        for($ji=0;$ji -lt $posedJoints.Length;$ji++){$delta=$posedJoints[$ji]-$eye;$depth=[Windows.Media.Media3D.Vector3D]::DotProduct($delta,$forward);$ndcX=[Windows.Media.Media3D.Vector3D]::DotProduct($delta,$right)/($depth*$tanHalf*$aspect);$ndcY=[Windows.Media.Media3D.Vector3D]::DotProduct($delta,$up)/($depth*$tanHalf);$screenX[$ji]=(($ndcX+1.0)/2.0*950);$screenY[$ji]=((1.0-$ndcY)/2.0*850)}
+        $joint=-1;$maxClearance=-1.0
+        for($ji=0;$ji -lt $screenX.Length;$ji++){$nearest=[double]::MaxValue;for($jk=0;$jk -lt $screenX.Length;$jk++){if($jk -eq $ji){continue};$dx=$screenX[$ji]-$screenX[$jk];$dy=$screenY[$ji]-$screenY[$jk];$d=[Math]::Sqrt($dx*$dx+$dy*$dy);if($d -lt $nearest){$nearest=$d}};if($nearest -gt $maxClearance){$maxClearance=$nearest;$joint=$ji}}
+        if($joint -lt 0 -or $maxClearance -lt 1) { throw "$code has no uniquely projected joint marker" }
+        $picked=$browser.SelectJointAt($screenX[$joint]/950.0,$screenY[$joint]/850.0,950,850,14)
+        if(!$picked -or $browser.SelectedJointIndex -ne $joint) { throw "$code projected viewport click did not select joint $joint; browser=$($browser.SelectedJointIndex); clearance=$maxClearance" }
+        $matrix=[DqixModelSkin]::JointLocalMatrix($mesh,$joint,$poseClip,[double]$poseTime,$true)
+        $aspect=950.0/850.0;$center=[Windows.Media.Media3D.Point3D]::new(0,0,0);$radius=0.0
+        [DqixModelCameraBounds]::Fit($mesh,[ref]$center,[ref]$radius)
+        $selectedCamera=[DqixModelCamera]::new();$selectedCamera.Center=$center;$selectedCamera.Radius=$radius;$selectedCamera.Reset($aspect)
+        foreach($part in $mesh.Parts) { if(!$part.HasFlatColor -and $part.TexturePath -and !$textureCache.ContainsKey($part.TexturePath) -and (Test-Path -LiteralPath $part.TexturePath -PathType Leaf)){$textureCache[$part.TexturePath]=[DqixModelTexture]::FromFile($part.TexturePath)} }
+        $selectedResolver=[Func[DqixModelPart,DqixModelTexture]]{param($part) if($part.TexturePath -and $textureCache.ContainsKey($part.TexturePath)){return $textureCache[$part.TexturePath]};return $null}
+        $rawPath=Join-Path $OutputDirectory ($code+'-selected-raw.png')
+        [void](Save-GpuCapture $mesh $poseClip ([double]$poseTime) $selectedCamera $raster $selectedResolver 950 850 $rawPath)
+        $parent=$mesh.JointParent[$joint]
+        $boardPath=Join-Path $OutputDirectory ($code+'-selected-joint-150pct.png')
+        Save-SelectionBoard $rawPath $boardPath $code $joint $parent $matrix $poseLabel $poseFrame $mesh.JointParent.Length
+        Remove-Item -LiteralPath $rawPath -Force
+        $hierarchy=@(for($bi=0;$bi -lt $mesh.JointParent.Length;$bi++){[pscustomobject]@{JointId=$bi;ParentId=$mesh.JointParent[$bi]}})
+        $selectionRows.Add([pscustomobject]@{Model=$code;SelectedJointId=$joint;ParentId=$parent;HierarchyRow=('Joint '+$joint);Hierarchy=$hierarchy;Pose=$poseLabel;Frame=$poseFrame;RestPose=($poseClip -lt 0);LocalPosition=@([Math]::Round($matrix.OffsetX,3),[Math]::Round($matrix.OffsetY,3),[Math]::Round($matrix.OffsetZ,3));LocalMatrix=@($matrix.M11,$matrix.M12,$matrix.M13,$matrix.M21,$matrix.M22,$matrix.M23,$matrix.M31,$matrix.M32,$matrix.M33,$matrix.OffsetX,$matrix.OffsetY,$matrix.OffsetZ);Still=$boardPath})
+        if($browser.SelectedJointIndex -ne $joint) { throw "$code clip/frame change cleared selected joint $joint" }
         Write-Host ("{0}: parts={1} triangles={2} joints={3} clip={4} frames={5}; before mean offset={6:0.######} max={7:0.######}; after max=0" -f $code,$mesh.Parts.Count,$mesh.Triangles,$mesh.JointParent.Length,$clip.Name,$frames,($rows | Where-Object {$_.Model -eq $code -and $_.Condition -eq 'rest' -and $_.Joint -eq 'summary'} | Select-Object -First 1).BeforeOffsetWorldUnits,($rows | Where-Object {$_.Model -eq $code -and $_.Condition -eq 'rest' -and $_.Joint -ne 'summary'} | Measure-Object BeforeOffsetWorldUnits -Maximum).Maximum)
     }
+    $first=$loadedResults['z000a'];$second=$loadedResults['z045b']
+    $browser.SelectJoint(1)
+    $populate=[DqixModelBrowser].GetMethod('PopulateInspection',$flags)
+    $populate.Invoke($browser,[object[]]@($second))|Out-Null
+    if($browser.SelectedJointIndex -ne -1){throw 'Joint selection survived replacement model inspection'}
+    $switchEvidence=[ordered]@{BeforeModel='z000a';BeforeSelectedJoint=1;AfterModel='z045b';AfterSelectedJoint=$browser.SelectedJointIndex;Cleared=($browser.SelectedJointIndex -eq -1)}
     $rows | Export-Csv -LiteralPath (Join-Path $OutputDirectory 'joint-offsets.csv') -NoTypeInformation -Encoding UTF8
-    [ordered]@{SchemaVersion=1;Kind='dqix-rig-overlay-alignment';Base='c828bd7f9210261c1e06a002a327ac70e9dc3640';Scale=1.5;LogicalViewport=@{Width=960;Height=600};Cases=$rows.ToArray();JointAssertions=$checks;Captures=$captures.ToArray()} | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'alignment-evidence.json') -Encoding UTF8
-    Write-Host "PASS: $checks joint overlay alignment assertions; captures=$($captures.Count); output=$OutputDirectory"
+    $selectionRows | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'bone-selection-evidence.json') -Encoding UTF8
+    $switchEvidence | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'model-switch-selection-clear.json') -Encoding UTF8
+    [ordered]@{SchemaVersion=1;Kind='dqix-rig-overlay-alignment';Base='c828bd7f9210261c1e06a002a327ac70e9dc3640';Scale=1.5;LogicalViewport=@{Width=900;Height=566.667};Cases=$rows.ToArray();JointAssertions=$checks;Captures=$captures.ToArray();BoneSelection=$selectionRows.ToArray();ModelSwitch=$switchEvidence} | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'alignment-evidence.json') -Encoding UTF8
+    Write-Host "PASS: $checks joint overlay alignment assertions; selectionStill=$($selectionRows.Count); selectionCleared=$($switchEvidence.Cleared); captures=$($captures.Count); output=$OutputDirectory"
 } finally {
     if($null -ne $browser){$browser.Dispose()}
     if($null -ne $viewport){$viewport.Dispose()}

@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Globalization;
 using System.IO;
 using System.Numerics;
@@ -47,6 +48,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly ColumnDefinition _rigSidebarColumn;
     private readonly TreeView _boneTree;
     private readonly TextBlock _boneEmptyMessage;
+    private readonly TextBlock _boneFacts;
     private DqixSemanticEntity? _selectedEntity;
     private string _pendingEntityId = "";
     private string _pendingModelCode = "";
@@ -55,6 +57,9 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private bool _updatingControls;
     private bool _dragging;
     private bool _panDrag;
+    private bool _boneTreeSync;
+    private bool _leftPointerDown;
+    private bool _pointerMoved;
     private Point _lastPointer;
     private bool _disposed;
     private bool _userLoopEnabled;
@@ -138,9 +143,14 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _boneTree = new TreeView { MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
         _boneTree.SelectionChanged += (_, _) =>
         {
+            if (_boneTreeSync) return;
             if (_boneTree.SelectedItem is TreeViewItem item && item.Tag is int jointIndex)
                 _modelBrowser.SelectJoint(jointIndex);
+            else _modelBrowser.SelectJoint(-1);
         };
+        _boneFacts = NewText("Select a joint to inspect its stored local transform.", 10, FontWeight.Normal);
+        _boneFacts.TextWrapping = TextWrapping.Wrap;
+        _boneFacts.Foreground = Brush("#C8D2DC");
         _boneEmptyMessage = NewText("No verified skeleton is available for this model.", 11, FontWeight.Normal);
         _boneEmptyMessage.TextWrapping = TextWrapping.Wrap;
         _boneEmptyMessage.Foreground = Brush("#A7B4C2");
@@ -211,7 +221,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             ClipToBounds = true,
             IsVisible = false
         };
-        var rigPanel = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = 8, MinHeight = 0 };
+        var rigPanel = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto,Auto"), RowSpacing = 8, MinHeight = 0 };
         rigPanel.Children.Add(NewText("Bone hierarchy", 13, FontWeight.SemiBold));
         _boneTree.IsVisible = false;
         rigPanel.Children.Add(_boneTree);
@@ -221,10 +231,12 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         Grid.SetRow(_boneEmptyMessage, 1);
         _skeletonToggle.HorizontalAlignment = HorizontalAlignment.Stretch;
         _restPoseToggle.HorizontalAlignment = HorizontalAlignment.Stretch;
+        rigPanel.Children.Add(_boneFacts);
+        Grid.SetRow(_boneFacts, 2);
         rigPanel.Children.Add(_skeletonToggle);
-        Grid.SetRow(_skeletonToggle, 2);
+        Grid.SetRow(_skeletonToggle, 3);
         rigPanel.Children.Add(_restPoseToggle);
-        Grid.SetRow(_restPoseToggle, 3);
+        Grid.SetRow(_restPoseToggle, 4);
         _rigSidebar.Child = rigPanel;
         rigLayout.Children.Add(_rigSidebar);
         Grid.SetColumn(_rigSidebar, 1);
@@ -254,6 +266,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _modelBrowser.FrameRendered += OnFrameRendered;
         _modelBrowser.ModelLoaded += OnModelLoaded;
         _modelBrowser.SelectionChanged += OnModelSelectionChanged;
+        _modelBrowser.JointSelectionChanged += OnJointSelectionChanged;
         _modelBrowser.IndexReadyChanged += OnIndexReady;
         _modelBrowser.UseSelectedTextureOnly(false);
         _modelBrowser.ShowAnimationsPanel = false;
@@ -316,6 +329,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
                 else if (IsStand(clip.Name)) PlayStand(restart: true);
                 else BeginOneShot(clip, restart: true);
             }
+            UpdateFrameControls();
         };
         _frameSlider.ValueChanged += (_, _) =>
         {
@@ -438,6 +452,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         if (_disposed) return;
         _disposed = true;
         _modelBrowser.FrameRendered -= OnFrameRendered;
+        _modelBrowser.JointSelectionChanged -= OnJointSelectionChanged;
         _modelBrowser.ModelLoaded -= OnModelLoaded;
         _modelBrowser.SelectionChanged -= OnModelSelectionChanged;
         _modelBrowser.IndexReadyChanged -= OnIndexReady;
@@ -853,6 +868,14 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
     private void PlayClipOnce(ClipChoice clip, bool restart)
     {
+        if (_restPoseActive)
+        {
+            _activeClipName = clip.Name;
+            SelectClipInViews(clip);
+            HighlightActiveClip();
+            UpdateBoneFacts();
+            return;
+        }
         if (IsStand(clip.Name)) { PlayStand(restart: true); return; }
         if (_userLoopEnabled) BeginLoop(clip, restart);
         else BeginOneShot(clip, restart);
@@ -929,20 +952,23 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         var mesh = _modelBrowser.CurrentResult?.Mesh;
         var jointCount = mesh?.JointParent?.Length ?? 0;
         var hasSkeleton = mesh is not null && jointCount > 0 && mesh.BindPositions is { Length: > 0 };
-        _boneTree.Items.Clear();
+        _boneTreeSync = true;
+        try
+        {
+            _boneTree.Items.Clear();
+            _boneTree.SelectedItem = null;
+        }
+        finally { _boneTreeSync = false; }
         _boneTree.IsVisible = hasSkeleton;
         _boneEmptyMessage.IsVisible = !hasSkeleton;
         _skeletonToggle.IsEnabled = hasSkeleton;
         _restPoseToggle.IsEnabled = hasSkeleton;
-        if (!hasSkeleton || mesh is null) return;
+        if (!hasSkeleton || mesh is null) { UpdateBoneFacts(); return; }
 
         var nodes = new TreeViewItem[jointCount];
         for (var index = 0; index < jointCount; index++)
         {
-            var name = mesh.JointNames is { Count: > 0 } && index < mesh.JointNames.Count
-                ? mesh.JointNames[index]
-                : "Bone " + index.ToString(CultureInfo.InvariantCulture);
-            nodes[index] = new TreeViewItem { Header = name, Tag = index, IsExpanded = index == 0 };
+            nodes[index] = new TreeViewItem { Header = "Joint " + index.ToString(CultureInfo.InvariantCulture), Tag = index, IsExpanded = index == 0 };
         }
         var roots = new List<TreeViewItem>();
         for (var index = 0; index < jointCount; index++)
@@ -955,17 +981,91 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         }
         if (roots.Count == 0) roots.Add(nodes[0]);
         foreach (var root in roots) _boneTree.Items.Add(root);
-        if (_modelBrowser.SelectedJointIndex >= 0 && _modelBrowser.SelectedJointIndex < jointCount
-            && _modelBrowser.SelectedJointIndex < mesh.BindPositions!.Length)
+        if (_modelBrowser.SelectedJointIndex >= 0 && _modelBrowser.SelectedJointIndex < jointCount)
         {
             var selected = nodes[_modelBrowser.SelectedJointIndex];
             selected.IsSelected = true;
-            _boneTree.SelectedItem = selected;
+            _boneTreeSync = true;
+            try { _boneTree.SelectedItem = selected; } finally { _boneTreeSync = false; }
         }
+        UpdateBoneFacts();
+    }
+
+    private void OnJointSelectionChanged(int jointIndex)
+    {
+        if (_disposed) return;
+        Dispatch(() =>
+        {
+            if (_disposed) return;
+            _boneTreeSync = true;
+            try
+            {
+                var selected = FindBoneNode(_boneTree.Items, jointIndex);
+                _boneTree.SelectedItem = selected;
+                if (selected is not null) selected.IsSelected = true;
+            }
+            finally { _boneTreeSync = false; }
+            UpdateBoneFacts();
+        });
+    }
+
+    private static TreeViewItem? FindBoneNode(IEnumerable items, int jointIndex)
+    {
+        foreach (var value in items)
+        {
+            if (value is not TreeViewItem item) continue;
+            if (item.Tag is int index && index == jointIndex) return item;
+            var nested = FindBoneNode(item.Items, jointIndex);
+            if (nested is not null) return nested;
+        }
+        return null;
+    }
+
+    private void UpdateBoneFacts()
+    {
+        var mesh = _modelBrowser.CurrentResult?.Mesh;
+        var joint = _modelBrowser.SelectedJointIndex;
+        if (mesh is null || mesh.JointParent is null || joint < 0 || joint >= mesh.JointParent.Length
+            || mesh.JointRestLocal is null || joint >= mesh.JointRestLocal.Length)
+        {
+            _boneFacts.Text = "Select a joint to inspect its stored local transform.";
+            return;
+        }
+        var clip = CurrentClipChoice;
+        var clipIndex = -1;
+        var seconds = 0.0;
+        if (!_restPoseActive && clip is not null)
+        {
+            clipIndex = mesh.Clips.FindIndex(item => StringComparer.Ordinal.Equals(item.Name, clip.Name));
+            if (clipIndex >= 0) seconds = _modelBrowser.AnimationFrame / Math.Max(1.0, clip.SampleRate);
+        }
+        var local = DqixModelSkin.JointLocalMatrix(mesh, joint, clipIndex, seconds, _modelBrowser.SmoothMotion);
+        var sx = Math.Sqrt(local.M11 * local.M11 + local.M12 * local.M12 + local.M13 * local.M13);
+        var sy = Math.Sqrt(local.M21 * local.M21 + local.M22 * local.M22 + local.M23 * local.M23);
+        var sz = Math.Sqrt(local.M31 * local.M31 + local.M32 * local.M32 + local.M33 * local.M33);
+        string rotation = "unavailable";
+        if (sx > 1e-12 && sy > 1e-12 && sz > 1e-12)
+        {
+            var rotationMatrix = new Matrix4x4(
+                (float)(local.M11 / sx), (float)(local.M12 / sx), (float)(local.M13 / sx), 0,
+                (float)(local.M21 / sy), (float)(local.M22 / sy), (float)(local.M23 / sy), 0,
+                (float)(local.M31 / sz), (float)(local.M32 / sz), (float)(local.M33 / sz), 0,
+                0, 0, 0, 1);
+            var q = Quaternion.CreateFromRotationMatrix(rotationMatrix);
+            rotation = $"({q.X:0.000}, {q.Y:0.000}, {q.Z:0.000}, {q.W:0.000})";
+        }
+        var parent = mesh.JointParent[joint];
+        _boneFacts.Text = "Joint ID: " + joint.ToString(CultureInfo.InvariantCulture)
+            + (parent >= 0 ? "  Parent ID: " + parent.ToString(CultureInfo.InvariantCulture) : "  Parent ID: none")
+            + "\nLocal position: (" + local.OffsetX.ToString("0.000", CultureInfo.InvariantCulture) + ", " + local.OffsetY.ToString("0.000", CultureInfo.InvariantCulture) + ", " + local.OffsetZ.ToString("0.000", CultureInfo.InvariantCulture) + ")"
+            + "\nLocal rotation quaternion: " + rotation
+            + "\nLocal scale: (" + sx.ToString("0.000", CultureInfo.InvariantCulture) + ", " + sy.ToString("0.000", CultureInfo.InvariantCulture) + ", " + sz.ToString("0.000", CultureInfo.InvariantCulture) + ")"
+            + "\nPose: " + (_restPoseActive ? "rest" : (clip?.DisplayName ?? "rest")) + " | frame " + (_restPoseActive ? "-" : (_modelBrowser.AnimationFrame + 1).ToString(CultureInfo.InvariantCulture));
     }
 
     private void StepFrame(int delta)
     {
+        if (_restPoseActive) return;
         var clip = CurrentClipChoice;
         if (clip is null || clip.Frames <= 0) return;
         var frame = Math.Clamp(_modelBrowser.AnimationFrame + delta, 0, clip.Frames - 1);
@@ -980,6 +1080,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _updatingControls = true;
         try { _restPoseToggle.IsChecked = active; }
         finally { _updatingControls = false; }
+        UpdateFrameControls();
     }
 
     private void UpdateFrameControls()
@@ -990,9 +1091,11 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         try
         {
             _frameSlider.Maximum = Math.Max(0, frames - 1);
-            _frameSlider.IsEnabled = frames > 0;
+            _frameSlider.IsEnabled = frames > 0 && !_restPoseActive;
+            _previousFrameButton.IsEnabled = frames > 0 && !_restPoseActive;
+            _nextFrameButton.IsEnabled = frames > 0 && !_restPoseActive;
             _frameSlider.Value = Math.Clamp(_modelBrowser.AnimationFrame, 0, Math.Max(0, frames - 1));
-            _frameLabel.Text = frames == 0 ? "0 / 0" : $"{_modelBrowser.AnimationFrame + 1} / {frames}";
+            _frameLabel.Text = _restPoseActive ? "Rest pose" : (frames == 0 ? "0 / 0" : $"{_modelBrowser.AnimationFrame + 1} / {frames}");
             _loopToggle.IsChecked = _userLoopEnabled;
         }
         finally { _updatingControls = false; }
@@ -1005,8 +1108,11 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         try
         {
             _frameSlider.Maximum = Math.Max(0, frames - 1);
+            _frameSlider.IsEnabled = frames > 0 && !_restPoseActive;
+            _previousFrameButton.IsEnabled = frames > 0 && !_restPoseActive;
+            _nextFrameButton.IsEnabled = frames > 0 && !_restPoseActive;
             _frameSlider.Value = Math.Clamp(_modelBrowser.AnimationFrame, 0, Math.Max(0, frames - 1));
-            _frameLabel.Text = frames == 0 ? "0 / 0" : $"{_modelBrowser.AnimationFrame + 1} / {frames}";
+            _frameLabel.Text = _restPoseActive ? "Rest pose" : (frames == 0 ? "0 / 0" : $"{_modelBrowser.AnimationFrame + 1} / {frames}");
         }
         finally { _updatingControls = false; }
     }
@@ -1048,6 +1154,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
                     "first frame", UiPerformance.ElapsedMs(firstFrameClock), firstFrameCold, 1, backend,
                     "context=" + firstFrameContextId + "; reason=" + reason);
             _rendererStatus.Text = ReadGpuStatus();
+            UpdateBoneFacts();
             ToolTip.SetTip(_rendererStatus, _rendererStatus.Text);
             UpdateFrameReadout();
             QueueOneShotCompletionCheck();
@@ -1162,6 +1269,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         var point = e.GetCurrentPoint(this);
+        _leftPointerDown = point.Properties.IsLeftButtonPressed;
+        _pointerMoved = false;
         _dragging = point.Properties.IsLeftButtonPressed || point.Properties.IsMiddleButtonPressed || point.Properties.IsRightButtonPressed;
         _panDrag = point.Properties.IsMiddleButtonPressed || point.Properties.IsRightButtonPressed;
         _lastPointer = point.Position;
@@ -1172,6 +1281,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     {
         if (!_dragging) return;
         var position = e.GetPosition(this);
+        if (Math.Abs(position.X - _lastPointer.X) > 2 || Math.Abs(position.Y - _lastPointer.Y) > 2) _pointerMoved = true;
         var dx = position.X - _lastPointer.X;
         var dy = position.Y - _lastPointer.Y;
         _lastPointer = position;
@@ -1181,6 +1291,12 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
     private void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        var click = _leftPointerDown && !_pointerMoved;
+        var position = e.GetPosition(_viewport);
+        if (click && _skeletonToggle.IsChecked == true && _viewport.Bounds.Width > 0 && _viewport.Bounds.Height > 0)
+            _modelBrowser.SelectJointAt(position.X / _viewport.Bounds.Width, position.Y / _viewport.Bounds.Height,
+                _viewport.Bounds.Width, _viewport.Bounds.Height, 14);
+        _leftPointerDown = false;
         _dragging = false;
         _panDrag = false;
         e.Pointer.Capture(null);
@@ -1188,6 +1304,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
     private void OnPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
+        _leftPointerDown = false;
         _dragging = false;
         _panDrag = false;
     }
