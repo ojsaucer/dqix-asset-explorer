@@ -326,8 +326,6 @@ void main() {
         RenderScene loadedScene;
         long uploadedVertexBytes, uploadedIndexBytes, uploadedTextureBytes;
         int uploadedTriangles, uploadedVertices;
-        GpuMaterial currentMaterialState;
-        bool currentMaterialStateBound;
         readonly List<RenderTexture> uploadedTextures = new List<RenderTexture>();
         RenderSkeleton uploadedSkeleton;
 
@@ -1149,8 +1147,6 @@ void main() {
             usedNativeOpacity = false;
             finalResult.RenderAttempts++;
             var result = new RenderAttemptResult();
-            currentMaterialState = null;
-            currentMaterialStateBound = false;
             result.IgnoredAlpha = ignoreAlpha; result.DisabledNativeOpacity = disableNativeOpacity; result.ForcedTwoSided = forceTwoSided;
             FrameBufferTarget fbo = target;
             glBindFramebuffer(Gl.GL_FRAMEBUFFER, (uint)fbo.Framebuffer);
@@ -1497,38 +1493,33 @@ void main() {
             glEnableVertexAttribArray(5);
             glVertexAttribPointer(5, 4, Gl.GL_FLOAT, false, stride, OffsetPtr(64));
 
-            if (!currentMaterialStateBound || !ReferenceEquals(currentMaterialState, material))
+            bool useTexture = options.DrawTextured && material.Texture >= 0 && material.Texture < textureIds.Count;
+            if (useTexture)
             {
-                bool useTexture = options.DrawTextured && material.Texture >= 0 && material.Texture < textureIds.Count;
-                if (useTexture)
-                {
-                    Gl.glBindTexture(Gl.GL_TEXTURE_2D, (uint)textureIds[material.Texture]);
-                    glUniform1i(uUseTexture, 1);
-                }
-                else glUniform1i(uUseTexture, 0);
-                float colorAlpha = (ignoreAlpha || disableNativeOpacity) ? 1f : material.Color.W;
-                glUniform4f(uColor, material.Color.X, material.Color.Y, material.Color.Z, colorAlpha);
-                RenderAlphaMode mode = EffectiveAlphaMode(material, disableNativeOpacity, ignoreAlpha);
-                int glMode = 0;
-                if (!ignoreAlpha)
-                {
-                    if (mode == RenderAlphaMode.Mask) glMode = 1;
-                    else if (mode == RenderAlphaMode.Blend && options.AlphaBlending) glMode = 2;
-                }
-                glUniform1i(uAlphaMode, glMode);
-                glUniform1f(uAlphaCutoff, material.AlphaCutoff);
-                glUniform1i(uApplyMaterial, material.ApplyMaterial ? 1 : 0);
-                glUniform4f(uMaterialTint, material.MaterialTint.X, material.MaterialTint.Y, material.MaterialTint.Z, 0f);
-                glUniform1i(uApplyAmbient, material.ApplyAmbient ? 1 : 0);
-                glUniform4f(uAmbientTint, material.AmbientTint.X, material.AmbientTint.Y, material.AmbientTint.Z, 0f);
-                glUniform4f(uEmission, material.Emission.X, material.Emission.Y, material.Emission.Z, 0f);
-                glUniform4f(uSpecular, material.Specular.X, material.Specular.Y, material.Specular.Z, 0f);
-                glUniform1i(uApplyNativeOpacity, (!ignoreAlpha && !disableNativeOpacity && material.ApplyNativeOpacity) ? 1 : 0);
-                glUniform1i(uNativeAlpha, material.NativeAlpha);
-                glUniform1i(uIgnoreAlpha, ignoreAlpha ? 1 : 0);
-                currentMaterialState = material;
-                currentMaterialStateBound = true;
+                Gl.glBindTexture(Gl.GL_TEXTURE_2D, (uint)textureIds[material.Texture]);
+                glUniform1i(uUseTexture, 1);
             }
+            else glUniform1i(uUseTexture, 0);
+            float colorAlpha = (ignoreAlpha || disableNativeOpacity) ? 1f : material.Color.W;
+            glUniform4f(uColor, material.Color.X, material.Color.Y, material.Color.Z, colorAlpha);
+            RenderAlphaMode mode = EffectiveAlphaMode(material, disableNativeOpacity, ignoreAlpha);
+            int glMode = 0;
+            if (!ignoreAlpha)
+            {
+                if (mode == RenderAlphaMode.Mask) glMode = 1;
+                else if (mode == RenderAlphaMode.Blend && options.AlphaBlending) glMode = 2;
+            }
+            glUniform1i(uAlphaMode, glMode);
+            glUniform1f(uAlphaCutoff, material.AlphaCutoff);
+            glUniform1i(uApplyMaterial, material.ApplyMaterial ? 1 : 0);
+            glUniform4f(uMaterialTint, material.MaterialTint.X, material.MaterialTint.Y, material.MaterialTint.Z, 0f);
+            glUniform1i(uApplyAmbient, material.ApplyAmbient ? 1 : 0);
+            glUniform4f(uAmbientTint, material.AmbientTint.X, material.AmbientTint.Y, material.AmbientTint.Z, 0f);
+            glUniform4f(uEmission, material.Emission.X, material.Emission.Y, material.Emission.Z, 0f);
+            glUniform4f(uSpecular, material.Specular.X, material.Specular.Y, material.Specular.Z, 0f);
+            glUniform1i(uApplyNativeOpacity, (!ignoreAlpha && !disableNativeOpacity && material.ApplyNativeOpacity) ? 1 : 0);
+            glUniform1i(uNativeAlpha, material.NativeAlpha);
+            glUniform1i(uIgnoreAlpha, ignoreAlpha ? 1 : 0);
             // Texture transforms remain per-part, including for parts that share a material.
             glUniform4f(uUvTransform, material.UvScaleX, material.UvScaleY, material.UvTranslateX, material.UvTranslateY);
             glUniform1i(uSkinned, part.Skinned ? 1 : 0);

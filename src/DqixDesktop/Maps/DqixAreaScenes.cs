@@ -5,6 +5,7 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Windows;
@@ -935,6 +936,9 @@ public static class DqixAreaScenes
     public sealed class Scene : IDisposable
     {
         public string Area, Directory, Evidence;
+        public int ConversionCacheHits, ConversionCacheMisses;
+        public double ConversionMilliseconds, GeometryDecodeMilliseconds, CacheIoAndValidationMilliseconds;
+        public readonly SortedDictionary<string, string> ConversionOutputSHA256 = new SortedDictionary<string, string>(StringComparer.Ordinal);
         // The two archives the scene was decoded from, with their hashes, so an export can name its source.
         public string AmblPath, AmblSHA256, AmdjPath, AmdjSHA256;
         public int SourceFrames = 1, Resources, Instances, CollisionResources, MissingResources, OmittedPlacements;
@@ -1141,7 +1145,8 @@ public static class DqixAreaScenes
         string codeRoot = String.IsNullOrEmpty(options.CodeDirectory) ? options.Workspace : options.CodeDirectory;
         foreach (var h in options.HelperHashes) Need(DqixModelResources.Hash(DqixModelResources.HelperFile(options, codeRoot, h.Key), token).Equals(h.Value, StringComparison.OrdinalIgnoreCase), "Viewer helper changed; restart viewer.");
         string converter = ResolveConverter(options, codeRoot);
-        Need(DqixModelResources.Hash(converter, token) == DqixModelResources.ConverterSHA256, "Unsupported scene converter: " + converter);
+        string converterHash = DqixModelResources.Hash(converter, token);
+        Need(converterHash == DqixModelResources.ConverterSHA256, "Unsupported scene converter: " + converter);
         string map = DqixAreaScenes.MapFolder(options.Workspace);
         string amblPath = ResolveAmblPath(map, area, token);
         Need(amblPath != null, "No BMBL companion for area.");
@@ -1244,10 +1249,36 @@ public static class DqixAreaScenes
                     var extra = new List<string>(); Member skeletal;
                     if ((record.Flags & 1) != 0 && amdj.Members.TryGetValue(record.Name + ".nsbca", out skeletal))
                     { string path = System.IO.Path.Combine(folder, "source.nsbca"); File.WriteAllBytes(path, skeletal.Data); extra.Add(path); }
-                    DqixModelResources.ConvertBounded(converter, input, extra, System.IO.Path.Combine(folder, "converted"), token, progress);
-                    string[] daes = System.IO.Directory.GetFiles(System.IO.Path.Combine(folder, "converted"), "*.dae");
-                    Need(daes.Length == 1, "Scene resource must contain one converted model.");
-                    var mesh = DqixModelGeometry.Read(daes[0], token); meshes.Add(record.Key, mesh);
+                    var animationInputs = new List<Tuple<string, byte[]>>();
+                    foreach (Member animation in extra.Select(path => new Member { Name = Path.GetFileName(path), Data = File.ReadAllBytes(path) }))
+                        animationInputs.Add(Tuple.Create(animation.Name, animation.Data));
+                    string arguments = "convert <source.nsbmd>" + String.Concat(extra.Select(path => " <" + Path.GetFileName(path) + ">"))
+                        + (extra.Count > 0 ? " --all-animations" : "") + " -o <converted-directory>";
+                    string conversionKey = DqixMapConversionCache.BuildKey(model.Data, animationInputs, converterHash, "3d4e91e", arguments);
+                    bool conversionCacheHit; string convertedSHA256; DqixModelMesh mesh; double converterMs = 0, geometryMs = 0;
+                    var conversionClock = System.Diagnostics.Stopwatch.StartNew();
+                    DqixMapConversionCache.GetOrConvert(options.Workspace, conversionKey,
+                        System.IO.Path.Combine(folder, "converted"),
+                        delegate(string output)
+                        {
+                            var phase = System.Diagnostics.Stopwatch.StartNew();
+                            DqixModelResources.ConvertBounded(converter, input, extra, output, token, progress);
+                            phase.Stop(); converterMs += phase.Elapsed.TotalMilliseconds;
+                        },
+                        delegate(string path)
+                        {
+                            var phase = System.Diagnostics.Stopwatch.StartNew();
+                            DqixModelMesh decoded = DqixModelGeometry.Read(path, token);
+                            phase.Stop(); geometryMs += phase.Elapsed.TotalMilliseconds; return decoded;
+                        },
+                        token, out conversionCacheHit, out convertedSHA256, out mesh);
+                    conversionClock.Stop();
+                    scene.ConversionMilliseconds += converterMs;
+                    scene.GeometryDecodeMilliseconds += geometryMs;
+                    scene.CacheIoAndValidationMilliseconds += Math.Max(0, conversionClock.Elapsed.TotalMilliseconds - converterMs - geometryMs);
+                    if (conversionCacheHit) scene.ConversionCacheHits++; else scene.ConversionCacheMisses++;
+                    scene.ConversionOutputSHA256[record.Name] = convertedSHA256;
+                    meshes.Add(record.Key, mesh);
                     var pairs = DqixTextureEvidence.ReadStaticMaterialBindings(input);
                     var addresses = DqixModelResources.MaterialAddresses(model.Data, pairs);
                     var own = DqixTextureEvidence.ReadRawNamesForInspection(input);
@@ -1586,6 +1617,274 @@ public sealed class DqixAreaCamera
 }
 
 // Separate inspection window keeps the admitted-texture selection/export contracts untouched.
+public static class DqixMapConversionCache
+{
+    public const int SchemaVersion = 2;
+    public const long BudgetBytes = 128L * 1024 * 1024;
+    public const int EntryLimit = 128;
+    const int MaxEntryBytes = 16 * 1024 * 1024;
+    const string CacheFolder = "VIEWER_USER_DATA/map-conversion-cache-v2";
+
+    static string Sha256(byte[] bytes)
+    {
+        using (SHA256 sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
+    }
+    static string Sha256Text(string text) { return Sha256(Encoding.UTF8.GetBytes(text)); }
+
+    public static string BuildKey(byte[] modelBytes, IList<Tuple<string, byte[]>> animationInputs,
+        string converterSHA256, string converterVersion, string converterArguments, int schemaVersion = SchemaVersion)
+    {
+        if (modelBytes == null) throw new ArgumentNullException("modelBytes");
+        if (animationInputs == null) throw new ArgumentNullException("animationInputs");
+        if (String.IsNullOrWhiteSpace(converterSHA256) || String.IsNullOrWhiteSpace(converterVersion) || String.IsNullOrWhiteSpace(converterArguments))
+            throw new ArgumentException("Converter hash, version and arguments are required.");
+        if (schemaVersion <= 0) throw new ArgumentOutOfRangeException("schemaVersion");
+        var identity = new StringBuilder("dqix-map-conversion\n")
+            .Append("schema=").Append(schemaVersion).Append('\n')
+            .Append("converter-sha256=").Append(converterSHA256.ToLowerInvariant()).Append('\n')
+            .Append("converter-version=").Append(converterVersion).Append('\n')
+            .Append("arguments=").Append(converterArguments).Append('\n')
+            .Append("model-length=").Append(modelBytes.LongLength).Append('\n')
+            .Append("model-sha256=").Append(Sha256(modelBytes)).Append('\n');
+        for (int i = 0; i < animationInputs.Count; i++)
+        {
+            var animation = animationInputs[i];
+            if (animation == null || animation.Item1 == null || animation.Item2 == null) throw new ArgumentException("Animation cache input is incomplete.");
+            identity.Append("animation-").Append(i).Append("-name=").Append(animation.Item1).Append('\n')
+                .Append("animation-").Append(i).Append("-length=").Append(animation.Item2.LongLength).Append('\n')
+                .Append("animation-").Append(i).Append("-sha256=").Append(Sha256(animation.Item2)).Append('\n');
+        }
+        return Sha256Text(identity.ToString());
+    }
+
+    static string Root(string workspace)
+    {
+        if (String.IsNullOrWhiteSpace(workspace)) throw new ArgumentException("Workspace root is required.");
+        string fullWorkspace = Path.GetFullPath(workspace).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string root = Path.GetFullPath(Path.Combine(fullWorkspace, CacheFolder.Replace('/', Path.DirectorySeparatorChar)));
+        if (!root.StartsWith(fullWorkspace + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Conversion cache escaped the workspace.");
+        return root;
+    }
+    static string EntryPath(string root, string key)
+    {
+        if (key == null || key.Length != 64 || key.Any(c => !Uri.IsHexDigit(c))) throw new InvalidDataException("Invalid conversion cache key.");
+        return Path.Combine(root, key.ToLowerInvariant());
+    }
+    static bool IsReparse(string path)
+    {
+        try { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
+        catch { return true; }
+    }
+
+    public static string GetOrConvert<T>(string workspace, string key, string convertedDirectory,
+        Action<string> convert, Func<string, T> parse, CancellationToken token,
+        out bool cacheHit, out string outputSHA256, out T parsed)
+    {
+        if (convert == null) throw new ArgumentNullException("convert");
+        if (parse == null) throw new ArgumentNullException("parse");
+        cacheHit = false; outputSHA256 = null; parsed = default(T);
+        string root;
+        try { root = Root(workspace); } catch { root = null; }
+        if (root != null)
+        {
+            CleanupOrphanedTemps(root);
+            string restored = null, restoredHash = null;
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                if (TryRestore(root, key, convertedDirectory, token, out restored, out restoredHash))
+                {
+                    parsed = parse(restored); // Identical normal decoder on hit and miss.
+                    cacheHit = true; outputSHA256 = restoredHash;
+                    return restored;
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch
+            {
+                parsed = default(T); cacheHit = false; outputSHA256 = null;
+                try { if (Directory.Exists(convertedDirectory)) Directory.Delete(convertedDirectory, true); } catch { }
+                try { string entry = EntryPath(root, key); if (Directory.Exists(entry) && !IsReparse(entry)) Directory.Delete(entry, true); } catch { }
+            }
+        }
+
+        token.ThrowIfCancellationRequested();
+        convert(convertedDirectory);
+        token.ThrowIfCancellationRequested();
+        string[] daeFiles = Directory.GetFiles(convertedDirectory, "*.dae", SearchOption.TopDirectoryOnly);
+        if (daeFiles.Length != 1) throw new InvalidDataException("Scene resource must contain one converted model.");
+        string[] files = Directory.GetFiles(convertedDirectory, "*", SearchOption.TopDirectoryOnly);
+        long total = 0;
+        foreach (string file in files)
+        {
+            if (IsReparse(file)) throw new InvalidDataException("Unsafe converter output file.");
+            total += new FileInfo(file).Length;
+        }
+        if (files.Length == 0 || files.Length > 64 || total <= 0 || total > MaxEntryBytes) throw new InvalidDataException("Converted scene output is outside the cacheable size bound.");
+        parsed = parse(daeFiles[0]);
+        SortedDictionary<string, Tuple<long, string>> fileDigests;
+        outputSHA256 = BundleDigest(files, out fileDigests);
+        if (root != null) TryStore(root, key, files, fileDigests, token);
+        return daeFiles[0];
+    }
+
+    // Non-generic string adapter keeps the cache's failure and byte-validation paths
+    // testable from PowerShell without exposing a test-only storage implementation.
+    public static string GetOrConvert(string workspace, string key, string convertedDirectory,
+        Action<string> convert, Func<string, string> parse, CancellationToken token,
+        out bool cacheHit, out string outputSHA256, out string parsed)
+    {
+        return GetOrConvert<string>(workspace, key, convertedDirectory, convert, parse, token, out cacheHit, out outputSHA256, out parsed);
+    }
+
+    static string BundleDigest(IEnumerable<string> files, out SortedDictionary<string, Tuple<long, string>> fileDigests)
+    {
+        var identity = new StringBuilder();
+        fileDigests = new SortedDictionary<string, Tuple<long, string>>(StringComparer.Ordinal);
+        foreach (string file in files.OrderBy(Path.GetFileName, StringComparer.Ordinal))
+        {
+            byte[] bytes = File.ReadAllBytes(file);
+            string name = Path.GetFileName(file), digest = Sha256(bytes);
+            fileDigests.Add(name, Tuple.Create(bytes.LongLength, digest));
+            identity.Append(name).Append('\t').Append(bytes.LongLength).Append('\t').Append(digest).Append('\n');
+        }
+        return Sha256Text(identity.ToString());
+    }
+
+    static bool TryRestore(string root, string key, string convertedDirectory, CancellationToken token, out string daePath, out string digest)
+    {
+        daePath = null; digest = null;
+        string entry = null;
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            entry = EntryPath(root, key);
+            if (!Directory.Exists(entry)) return false;
+            if (IsReparse(entry)) throw new InvalidDataException("Reparse point cache entry.");
+            string payload = Path.Combine(entry, "payload"), metaPath = Path.Combine(entry, "entry.meta");
+            if (!Directory.Exists(payload) || IsReparse(payload) || !File.Exists(metaPath) || IsReparse(metaPath)) throw new InvalidDataException("Incomplete conversion cache entry.");
+            string[] meta = File.ReadAllLines(metaPath, Encoding.UTF8);
+            if (meta.Length < 4 || meta[0] != "dqix-map-conversion-cache" || meta[1] != SchemaVersion.ToString(CultureInfo.InvariantCulture) || meta[2] != key)
+                throw new InvalidDataException("Invalid conversion cache metadata.");
+            if (meta.Length - 3 > 64) throw new InvalidDataException("Conversion cache file count exceeded.");
+            if (Directory.GetDirectories(payload).Length != 0 || Directory.GetFiles(payload).Length != meta.Length - 3)
+                throw new InvalidDataException("Unexpected conversion cache payload members.");
+            Directory.CreateDirectory(convertedDirectory);
+            long total = 0; var restoredFiles = new List<string>(); var bundleIdentity = new StringBuilder();
+            for (int i = 3; i < meta.Length; i++)
+            {
+                string[] fields = meta[i].Split('\t'); long declared;
+                if (fields.Length != 3 || String.IsNullOrEmpty(fields[0]) || Path.GetFileName(fields[0]) != fields[0]
+                    || fields[0] == "." || fields[0] == ".." || !Int64.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out declared)
+                    || declared <= 0 || declared > MaxEntryBytes) throw new InvalidDataException("Invalid conversion cache file record.");
+                string source = Path.Combine(payload, fields[0]);
+                if (!File.Exists(source) || IsReparse(source)) throw new InvalidDataException("Missing or unsafe cached output file.");
+                byte[] bytes = File.ReadAllBytes(source);
+                if (bytes.LongLength != declared || !String.Equals(Sha256(bytes), fields[2], StringComparison.Ordinal)) throw new InvalidDataException("Cached output file digest mismatch.");
+                total += bytes.LongLength;
+                if (total > MaxEntryBytes) throw new InvalidDataException("Cached output size exceeded.");
+                bundleIdentity.Append(fields[0]).Append('\t').Append(declared).Append('\t').Append(fields[2]).Append('\n');
+                string target = Path.Combine(convertedDirectory, fields[0]); File.WriteAllBytes(target, bytes); restoredFiles.Add(target);
+            }
+            if (restoredFiles.Count == 0 || restoredFiles.Count(f => String.Equals(Path.GetExtension(f), ".dae", StringComparison.OrdinalIgnoreCase)) != 1)
+                throw new InvalidDataException("Cached conversion output must contain one DAE.");
+            daePath = restoredFiles.Single(f => String.Equals(Path.GetExtension(f), ".dae", StringComparison.OrdinalIgnoreCase));
+            digest = Sha256Text(bundleIdentity.ToString());
+            try { Directory.SetLastWriteTimeUtc(entry, DateTime.UtcNow); } catch { }
+            return true;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch
+        {
+            try { if (Directory.Exists(convertedDirectory)) Directory.Delete(convertedDirectory, true); } catch { }
+            if (entry != null) try { if (Directory.Exists(entry) && !IsReparse(entry)) Directory.Delete(entry, true); } catch { }
+            daePath = null; digest = null; return false;
+        }
+    }
+
+    static void TryStore(string root, string key, string[] files, SortedDictionary<string, Tuple<long, string>> fileDigests, CancellationToken token)
+    {
+        string temporary = null;
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            string final = EntryPath(root, key);
+            Directory.CreateDirectory(root);
+            if (IsReparse(root) || Directory.Exists(final)) return;
+            temporary = Path.Combine(root, key + ".tmp-" + System.Diagnostics.Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(temporary);
+            string payload = Path.Combine(temporary, "payload"); Directory.CreateDirectory(payload);
+            var records = new StringBuilder("dqix-map-conversion-cache\n").Append(SchemaVersion.ToString(CultureInfo.InvariantCulture)).Append('\n').Append(key).Append('\n');
+            foreach (string file in files.OrderBy(Path.GetFileName, StringComparer.Ordinal))
+            {
+                token.ThrowIfCancellationRequested();
+                string name = Path.GetFileName(file); if (String.IsNullOrEmpty(name) || name == "." || name == ".." || IsReparse(file)) throw new InvalidDataException("Unsafe converter output name.");
+                Tuple<long, string> identity;
+                if (!fileDigests.TryGetValue(name, out identity) || identity.Item1 != new FileInfo(file).Length) throw new InvalidDataException("Converter output changed during cache publication.");
+                string target = Path.Combine(payload, name); File.Copy(file, target, false);
+                records.Append(name).Append('\t').Append(identity.Item1.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(identity.Item2).Append('\n');
+            }
+            File.WriteAllText(Path.Combine(temporary, "entry.meta"), records.ToString(), new UTF8Encoding(false));
+            token.ThrowIfCancellationRequested();
+            Directory.Move(temporary, final); // Atomic publication: readers never see the temporary directory.
+            temporary = null;
+            Evict(root, final);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { /* Cache write failures do not make a successful conversion fail. */ }
+        finally { if (temporary != null) try { if (Directory.Exists(temporary)) Directory.Delete(temporary, true); } catch { } }
+    }
+
+    static void Evict(string root, string newest)
+    {
+        try
+        {
+            var entries = new List<Tuple<string, long, DateTime>>(); long total = 0;
+            foreach (string directory in Directory.GetDirectories(root))
+            {
+                string name = Path.GetFileName(directory);
+                if (name.Contains(".tmp-")) { if (IsOrphanTemp(name)) try { Directory.Delete(directory, true); } catch { } continue; }
+                if (name.Length != 64 || name.Any(c => !Uri.IsHexDigit(c)) || IsReparse(directory)) continue;
+                long size = 0;
+                foreach (string file in Directory.GetFiles(directory, "*", SearchOption.AllDirectories)) if (!IsReparse(file)) size += new FileInfo(file).Length;
+                total += size; entries.Add(Tuple.Create(directory, size, Directory.GetLastWriteTimeUtc(directory)));
+            }
+            while (entries.Count > EntryLimit || total > BudgetBytes)
+            {
+                var victim = entries.Where(e => !String.Equals(e.Item1, newest, StringComparison.OrdinalIgnoreCase)).OrderBy(e => e.Item3).FirstOrDefault();
+                if (victim == null) break;
+                try { Directory.Delete(victim.Item1, true); total -= victim.Item2; entries.Remove(victim); } catch { break; }
+            }
+        }
+        catch { }
+    }
+
+    static bool IsOrphanTemp(string name)
+    {
+        int marker = name.IndexOf(".tmp-", StringComparison.Ordinal);
+        if (marker < 0) return false;
+        string[] parts = name.Substring(marker + 5).Split('-'); int pid;
+        if (parts.Length != 2 || !Int32.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out pid) || pid <= 0) return true;
+        try { using (var process = System.Diagnostics.Process.GetProcessById(pid)) return process.HasExited; }
+        catch { return true; }
+    }
+
+    static void CleanupOrphanedTemps(string root)
+    {
+        try
+        {
+            if (!Directory.Exists(root) || IsReparse(root)) return;
+            foreach (string directory in Directory.GetDirectories(root))
+            {
+                string name = Path.GetFileName(directory);
+                if (name.Contains(".tmp-") && !IsReparse(directory) && IsOrphanTemp(name))
+                    try { Directory.Delete(directory, true); } catch { }
+            }
+        }
+        catch { }
+    }
+}
+
 // Reads the generated area slices, never runs the generator or guesses a binding.
 // Each lookup verifies the slice receipt and the selected original archives before
 // allowing the inspector to display associations. No scene conversion is involved.

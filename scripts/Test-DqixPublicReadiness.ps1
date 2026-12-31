@@ -350,6 +350,7 @@ try {
             } catch {
                 throw "Could not start $($suite.File)."
             }
+            Write-Output ("GATE-SUITE-START|" + $suite.File + "|" + ($nextLaunch + 1) + "/" + $suites.Count)
             $process.StandardInput.Close()
             $stdoutTask = $process.StandardOutput.ReadToEndAsync()
             $stderrTask = $process.StandardError.ReadToEndAsync()
@@ -362,6 +363,7 @@ try {
                 Stderr = $stderrTask
                 Clock = $clock
                 WallClock = $wallClock
+                LastHeartbeatMilliseconds = 0
             })
             $nextLaunch++
         }
@@ -371,6 +373,11 @@ try {
             $exited = $false
             try { $exited = $job.Process.HasExited } catch { $exited = $true }
             if (!$exited) {
+                $elapsedMilliseconds = [int][Math]::Round($job.Clock.Elapsed.TotalMilliseconds)
+                if ($elapsedMilliseconds -ge ($job.LastHeartbeatMilliseconds + 30000)) {
+                    Write-Output ("GATE-SUITE-WAIT|" + $job.File + "|ms=" + $elapsedMilliseconds)
+                    $job.LastHeartbeatMilliseconds = $elapsedMilliseconds
+                }
                 if ($job.Clock.Elapsed.TotalMinutes -gt $SuiteTimeoutMinutes) {
                     [void]$script:suiteTimings.Add([pscustomobject]@{
                         Index = $job.Index

@@ -35,8 +35,8 @@ public static class DqixTextureEvidence
     }
     public sealed class StaticMaterialBinding
     {
-        public int BlockOffset, ModelIndex, MaterialIndex;
-        public byte[] ModelNameBytes, TextureNameBytes, PaletteNameBytes;
+        public int BlockOffset, ModelIndex, MaterialIndex, MaterialNameOffset;
+        public byte[] ModelNameBytes, MaterialNameBytes, TextureNameBytes, PaletteNameBytes;
         public string Reason;
         // Asset-link chain id from dqix-asset-links.json (e.g. "monster-to-model", "texture-to-model").
         // Null when no chain matches the binding's model name.
@@ -112,7 +112,7 @@ public static class DqixTextureEvidence
         while (end > 0 && nameBytes[end - 1] == 0) end--;
         return Encoding.ASCII.GetString(nameBytes, 0, end);
     }
-    static List<StaticMaterialBinding> ReadStaticMaterialBindings(byte[] b)
+    public static List<StaticMaterialBinding> ReadStaticMaterialBindings(byte[] b)
     {
         Bounds(b, 0, 16);
         string magic = Encoding.ASCII.GetString(b, 0, 4);
@@ -157,8 +157,9 @@ public static class DqixTextureEvidence
                 for (int j = 0; j < mats.Count; j++)
                 {
                     StaticMaterialBinding binding = new StaticMaterialBinding();
-                    binding.BlockOffset = start; binding.ModelIndex = model; binding.MaterialIndex = j;
+                    binding.BlockOffset = start; binding.ModelIndex = model; binding.MaterialIndex = j; binding.MaterialNameOffset = mats.Names + j * 16;
                     binding.ModelNameBytes = Slice(b, models.Names + model * 16, 16);
+                    binding.MaterialNameBytes = Slice(b, mats.Names + j * 16, 16);
                     binding.TextureNameBytes = tn[j]; binding.PaletteNameBytes = pn[j];
                     binding.Reason = tc[j] || pc[j] ? "conflicting-material-index-lists" :
                         tn[j] == null ? "material-has-no-texture-list-reference" :
@@ -242,6 +243,11 @@ public static class DqixTextureEvidence
     public static Resource ReadRawNamesForInspection(string path)
     {
         return ReadCore(path, true);
+    }
+    public static Resource ReadRawNamesForInspection(byte[] bytes)
+    {
+        if (bytes == null) throw new ArgumentNullException("bytes");
+        return ReadCore(bytes, true);
     }
     public sealed class VerifiedMaterial
     {

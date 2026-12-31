@@ -154,6 +154,42 @@ public sealed class MainWindowViewModel : ObservableObject
                 _ = OpenRelatedAsync(asset);
             }
         });
+        OpenDependencyCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is FileDependencyRowViewModel row && row.MemberPath.Contains('!'))
+                DependencyActionRequested?.Invoke(this, new DependencyActionEventArgs(DependencyAction.OpenPreview, row));
+            else if (parameter is FileDependencyRowViewModel { TargetRecord: not null } topLevel)
+                _ = OpenDependencyAsync(topLevel.TargetRecord!);
+        });
+        RevealDependencyCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is FileDependencyRowViewModel { TargetRecord: { Type: ResourceType.InventoryFile } record })
+                _ = NavigateToCategoryCoreAsync("all", record.Id, "", "", false, SelectedSort.Key, pushHistory: true, initial: false);
+        });
+        OpenDependencyUseCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is DependencyAssetViewModel asset) _ = OpenRelatedAsync(GetOrCreateVm(asset.Record));
+        });
+        CopyDependencyPathCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is FileDependencyRowViewModel row)
+                DependencyActionRequested?.Invoke(this, new DependencyActionEventArgs(DependencyAction.CopyPath, row));
+        });
+        ExportDependencyCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is FileDependencyRowViewModel row)
+                DependencyActionRequested?.Invoke(this, new DependencyActionEventArgs(DependencyAction.Export, row));
+        });
+        ExportRawDependencyCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is FileDependencyRowViewModel row)
+                DependencyActionRequested?.Invoke(this, new DependencyActionEventArgs(DependencyAction.ExportRaw, row));
+        });
+        ExportConvertedDependencyCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is FileDependencyRowViewModel row)
+                DependencyActionRequested?.Invoke(this, new DependencyActionEventArgs(DependencyAction.ExportConverted, row));
+        });
         MarkFavoritesCommand = new RelayCommand(MarkSelectedAsFavorites, () => SelectedAssets.Count > 0);
         ClearSelectionCommand = new RelayCommand(RequestClearSelection, () => SelectedAssets.Count > 0);
         ClearFavoritesCommand = new RelayCommand(ClearFavorites);
@@ -178,8 +214,10 @@ public sealed class MainWindowViewModel : ObservableObject
     }
 
     public event EventHandler? ClearSelectionRequested;
+    public event EventHandler<DependencyActionEventArgs>? DependencyActionRequested;
 
     public PreferencesService PreferencesService => _preferencesService;
+    public int MonsterGridColumns => Math.Clamp(_preferences.MonsterGridColumns, 2, 4);
     public int? InitialWindowWidth => _options.WindowWidth;
     public int? InitialWindowHeight => _options.WindowHeight;
 
@@ -190,6 +228,13 @@ public sealed class MainWindowViewModel : ObservableObject
     public RelayCommand SelectTabCommand { get; }
     public RelayCommand ToggleFavoriteCommand { get; }
     public RelayCommand OpenRelatedCommand { get; }
+    public RelayCommand OpenDependencyCommand { get; }
+    public RelayCommand RevealDependencyCommand { get; }
+    public RelayCommand OpenDependencyUseCommand { get; }
+    public RelayCommand CopyDependencyPathCommand { get; }
+    public RelayCommand ExportDependencyCommand { get; }
+    public RelayCommand ExportRawDependencyCommand { get; }
+    public RelayCommand ExportConvertedDependencyCommand { get; }
     public RelayCommand MarkFavoritesCommand { get; }
     public RelayCommand ClearSelectionCommand { get; }
     public RelayCommand ClearFavoritesCommand { get; }
@@ -1763,8 +1808,9 @@ public sealed class MainWindowViewModel : ObservableObject
                 sections.Add(new TabSectionViewModel
                 {
                     Title = "Statistics",
-                    Subtitle = "Values from the existing semantic index.",
+                    Subtitle = "Verified facts from the semantic index, grouped by resource detail.",
                     Rows = record.Statistics.ToList(),
+                    StatisticGroups = record.StatisticsGroups.ToList(),
                     EmptyMessage = "No statistics are recorded for this resource."
                 });
                 break;
@@ -2021,31 +2067,13 @@ public sealed class MainWindowViewModel : ObservableObject
             AddIf(identity, "Display category", record.DisplayCategory);
             AddIf(identity, "Source", record.Source);
             sections.Add(new TabSectionViewModel { Title = "Identity", Rows = identity });
-
-            var resources = record.Relations
-                .GroupBy(r => r.Role + "|" + r.RelativePath, StringComparer.OrdinalIgnoreCase)
-                .Select(g => g.First())
-                .ToList();
-            const int cap = 80;
-            var resourceRows = resources.Take(cap)
-                .Select(r => new DetailRow(PrettifyRole(r.Role), r.RelativePath))
-                .ToList();
-            if (record.Type == ResourceType.Monster && StringComparer.Ordinal.Equals(record.Id, "monster:0263"))
-            {
-                resourceRows.Add(new DetailRow("Related effect model (outside index)",
-                    "eb0000 · effect model identified in the supplied capture; kept separate from the verified z084b body model."));
-            }
-            if (resources.Count > cap)
-            {
-                resourceRows.Add(new DetailRow("More", $"{resources.Count - cap} more relationships are recorded in the semantic index."));
-            }
-
+            var groups = BuildDependencyGroups(record);
             sections.Add(new TabSectionViewModel
             {
-                Title = "Recorded resources",
-                Subtitle = $"{resources.Count:N0} relationships from the semantic index.",
-                Rows = resourceRows,
-                EmptyMessage = "No resource relationships are recorded for this entity."
+                Title = "Dependencies",
+                Subtitle = "Verified members grouped by relationship. Size and offset appear only when the index records them; Used By links are exact.",
+                Dependencies = groups,
+                EmptyMessage = "No verified dependency links are recorded for this entity."
             });
             return;
         }
@@ -2069,6 +2097,148 @@ public sealed class MainWindowViewModel : ObservableObject
         });
     }
 
+    private List<FileDependencyGroupViewModel> BuildDependencyGroups(ResourceRecord owner)
+    {
+        var relations = owner.Relations
+            .Where(relation => !string.IsNullOrWhiteSpace(relation.RelativePath)
+                && string.Equals(relation.Confidence, "verified", StringComparison.OrdinalIgnoreCase))
+            .DistinctBy(relation => relation.Role + "|" + relation.RelativePath, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (relations.Count == 0) return new List<FileDependencyGroupViewModel>();
+
+        var grouped = relations.GroupBy(relation => DependencyGroupTitle(relation.Role))
+            .OrderBy(group => DependencyGroupOrder(group.Key))
+            .ThenBy(group => group.Key, StringComparer.OrdinalIgnoreCase);
+        var result = new List<FileDependencyGroupViewModel>();
+        foreach (var group in grouped)
+        {
+            var rows = group.Select(relation =>
+            {
+                var normalized = NormalizeMemberPath(relation.RelativePath);
+                var parts = normalized.Split('!', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var memberName = parts.Length == 0 ? relation.RelativePath : parts[^1];
+                var container = parts.Length <= 1 ? "Workspace file" : string.Join(" → ", parts.Take(parts.Length - 1));
+                var target = FindInventoryContainer(normalized);
+                var physicalPath = GetPhysicalContainerPath(normalized);
+                var nested = normalized.Contains('!');
+                var size = nested
+                    ? target?.ByteSize is { } containerBytes ? $"member size not indexed · container {FormatBytes(containerBytes)}" : "member size not indexed"
+                    : target?.ByteSize is { } bytes ? FormatBytes(bytes) : "not indexed";
+                var storedSize = nested ? "unavailable" : size;
+                var decodedSize = nested ? "unavailable" : size;
+                var compression = nested ? "unavailable" : "not nested";
+                var decodeStatus = nested ? "unavailable" : "top-level file";
+                if (nested && physicalPath is not null)
+                {
+                    try
+                    {
+                        var outerBytes = File.ReadAllBytes(physicalPath);
+                        var memberData = DqixArchiveMemberActions.ReadContainerRelation(outerBytes, 0, physicalPath, normalized);
+                        if (!string.Equals(memberData.Layout, "unavailable", StringComparison.OrdinalIgnoreCase))
+                        {
+                            storedSize = FormatBytes(memberData.StoredLength);
+                            size = storedSize;
+                            decodedSize = memberData.DecodedBytes is { } decoded ? FormatBytes(decoded.Length) : "decode unavailable";
+                            var parentPath = normalized[..normalized.LastIndexOf('!')];
+                            var parentData = DqixArchiveMemberActions.ReadContainerRelation(outerBytes, 0, physicalPath, parentPath);
+                            compression = string.Equals(parentData.Layout, "unavailable", StringComparison.OrdinalIgnoreCase)
+                                || parentData.DecodedBytes is null || parentData.StoredBytes is null
+                                ? "unavailable: " + parentData.Reason
+                                : !string.Equals(parentData.StoredSha256, parentData.DecodedSha256, StringComparison.OrdinalIgnoreCase)
+                                    ? "yes (stored and decoded bytes differ)" : "no (stored and decoded bytes match)";
+                            decodeStatus = memberData.DecodedBytes is { Length: > 0 } ? "decoded" : "decode unavailable";
+                        }
+                        else decodeStatus = "unavailable: " + memberData.Reason;
+                    }
+                    catch (Exception ex) { decodeStatus = "unavailable: " + ex.GetBaseException().Message; }
+                }
+                var usedBy = _catalog?.SearchPool
+                    .Where(asset => asset.Relations.Any(other =>
+                        string.Equals(other.Confidence, "verified", StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(NormalizeMemberPath(other.RelativePath), normalized, StringComparison.OrdinalIgnoreCase)))
+                    .DistinctBy(asset => asset.Id, StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(asset => asset.Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(asset => new DependencyAssetViewModel { Id = asset.Id, Name = asset.Name, Record = asset })
+                    .ToList() ?? new List<DependencyAssetViewModel>();
+                return new FileDependencyRowViewModel
+                {
+                    Name = memberName,
+                    Type = Path.GetExtension(memberName).TrimStart('.').ToUpperInvariant() is { Length: > 0 } extension ? extension : PrettifyRole(relation.Role),
+                    Role = relation.Role,
+                    Size = size,
+                    Container = container,
+                    Offset = "not recorded",
+                    MemberPath = relation.RelativePath,
+                    Confidence = relation.Confidence ?? "verified",
+                    TargetRecord = target,
+                    PhysicalContainerPath = physicalPath,
+                    StoredSize = storedSize,
+                    DecodedSize = decodedSize,
+                    ParentCompression = compression,
+                    DecodeStatus = decodeStatus,
+                    UsedBy = usedBy
+                };
+            }).ToList();
+            if (rows.Count > 0) result.Add(new FileDependencyGroupViewModel { Title = group.Key, Rows = rows });
+        }
+        return result;
+    }
+
+    private ResourceRecord? FindInventoryContainer(string normalizedMemberPath)
+    {
+        var outer = normalizedMemberPath.Split('!', 2)[0];
+        return _catalog?.SearchPool.FirstOrDefault(record => record.Type == ResourceType.InventoryFile
+            && string.Equals(InventoryRelativePath(record.SourcePath), outer, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private string? GetPhysicalContainerPath(string normalizedMemberPath)
+    {
+        var root = _catalog?.WorkspaceRoot;
+        if (string.IsNullOrWhiteSpace(root)) return null;
+        var outer = normalizedMemberPath.Split('!', 2)[0].Replace('/', Path.DirectorySeparatorChar);
+        var full = Path.GetFullPath(Path.Combine(root, outer));
+        var prefix = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        return full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && File.Exists(full) ? full : null;
+    }
+
+    private static string InventoryRelativePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return "";
+        var normalized = path.Replace('\\', '/');
+        var marker = normalized.IndexOf("UNPACKED/", StringComparison.OrdinalIgnoreCase);
+        return marker >= 0 ? normalized[marker..].TrimStart('/') : normalized.TrimStart('/');
+    }
+
+    private static string NormalizeMemberPath(string path) => (path ?? "").Replace('\\', '/').TrimStart('/');
+
+    private static string FormatBytes(long bytes) => bytes < 1024 ? $"{bytes:N0} B" : bytes < 1024 * 1024
+        ? $"{bytes / 1024.0:0.#} KB" : $"{bytes / (1024.0 * 1024.0):0.##} MB";
+
+    private static string DependencyGroupTitle(string role)
+    {
+        var value = role ?? "";
+        if (value.Contains("model-package", StringComparison.OrdinalIgnoreCase)) return "Model container";
+        if (value.Contains("palette", StringComparison.OrdinalIgnoreCase)) return "Palettes";
+        if (value.Contains("texture", StringComparison.OrdinalIgnoreCase)) return "Textures";
+        if (value.Contains("animation", StringComparison.OrdinalIgnoreCase) || value.Contains("clip", StringComparison.OrdinalIgnoreCase)) return "Animations";
+        if (value.Contains("model", StringComparison.OrdinalIgnoreCase)) return "Models";
+        if (value.Contains("name-table", StringComparison.OrdinalIgnoreCase)) return "Names";
+        if (value.Contains("list-table", StringComparison.OrdinalIgnoreCase)) return "Lists";
+        if (value.Contains("gameplay", StringComparison.OrdinalIgnoreCase)) return "Gameplay data";
+        return "Other members";
+    }
+
+    private static int DependencyGroupOrder(string title) => title switch
+    {
+        "Model container" => 0,
+        "Models" => 1,
+        "Textures" => 2,
+        "Palettes" => 3,
+        "Animations" => 4,
+        _ => 5
+    };
+
     private static void AddIf(List<DetailRow> rows, string label, string? value)
     {
         if (!string.IsNullOrWhiteSpace(value))
@@ -2089,6 +2259,15 @@ public sealed class MainWindowViewModel : ObservableObject
     }
 
     // ----- Related navigation -----
+    private async Task OpenDependencyAsync(ResourceRecord record)
+    {
+        if (_catalog is null) return;
+        var category = CategoryForRecord(record);
+        if (string.IsNullOrEmpty(category) || !_catalog.Categories.ContainsKey(category)) category = "all";
+        if (!_catalog.Categories.ContainsKey(category)) return;
+        await NavigateToCategoryCoreAsync(category, record.Id, "", "", false, SelectedSort.Key, pushHistory: true, initial: false);
+    }
+
     private async Task OpenRelatedAsync(AssetItemViewModel asset)
     {
         if (_catalog is null)
@@ -2538,6 +2717,13 @@ public sealed class MainWindowViewModel : ObservableObject
         _preferences.BrowserWidth = browserWidth;
         _preferences.NavCollapsed = navCollapsed;
         _preferences.BrowserCollapsed = browserCollapsed;
+        QueueSavePrefs();
+    }
+
+    public void UpdateMonsterGridColumns(int columns)
+    {
+        _preferences.MonsterGridColumns = Math.Clamp(columns, 2, 4);
+        OnPropertyChanged(nameof(MonsterGridColumns));
         QueueSavePrefs();
     }
 

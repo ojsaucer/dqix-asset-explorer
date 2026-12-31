@@ -19,7 +19,7 @@ public static class DqixMonsterNamingPilot
     public const string SourceIndexSHA256 = "5f20e69d42b9e70040b5965b4088b7106fbc566709c9f8daead090dfef407d37";
     const int ArchiveLimit = 64 * 1024 * 1024;
     static readonly Encoding StrictAscii = Encoding.GetEncoding(20127, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
-    static readonly MethodInfo BindingReader = typeof(DqixTextureEvidence).GetMethod("ReadStaticMaterialBindings", BindingFlags.NonPublic | BindingFlags.Static, null, new Type[] { typeof(byte[]) }, null);
+    static readonly MethodInfo BindingReader = typeof(DqixTextureEvidence).GetMethod("ReadStaticMaterialBindings", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, null, new Type[] { typeof(byte[]) }, null);
     static readonly MethodInfo TextureReader = typeof(DqixTextureEvidence).GetMethod("ReadCore", BindingFlags.NonPublic | BindingFlags.Static, null, new Type[] { typeof(byte[]), typeof(bool) }, null);
 
     public sealed class Inputs
