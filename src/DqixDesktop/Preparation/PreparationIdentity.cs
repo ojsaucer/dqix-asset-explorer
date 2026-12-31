@@ -299,6 +299,7 @@ namespace Dqix.Preparation
                 if (!entries.TryGetValue(stage.Name, out entry)) throw new InvalidDataException("The preparation manifest names no stage: " + stage.Name);
                 if (entry.Files.Count != entry.FileHashes.Count) throw new InvalidDataException("The preparation manifest has an unpaired file hash for stage " + stage.Name);
                 List<KeyValuePair<string, string>> pairs = new List<KeyValuePair<string, string>>();
+                HashSet<string> stageDependencyNames = new HashSet<string>(StringComparer.Ordinal);
                 for (int index = 0; index < entry.Files.Count; index++)
                 {
                     string name = entry.Files[index];
@@ -335,7 +336,13 @@ namespace Dqix.Preparation
                             throw new InvalidDataException("The preparation manifest gives two hashes for " + name + ".");
                         hashes[dependencyKey] = hash;
                         identity.DependencyHashes[dependencyKey] = hash;
-                        pairs.Add(new KeyValuePair<string, string>(dependencyKey, hash));
+                        // A flat Files declaration can point at the same moved helper as a
+                        // source-path Bodies declaration. The manifest then contains the same
+                        // source-root path twice; expansion may recover both dependency names
+                        // from each row. Keep each reconstructed stage input once, as the
+                        // source-tree identity does.
+                        if (stageDependencyNames.Add(dependencyKey))
+                            pairs.Add(new KeyValuePair<string, string>(dependencyKey, hash));
                     }
                 }
                 // Every file the stage table declares must be in the manifest, or the stage key would be

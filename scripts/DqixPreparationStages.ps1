@@ -115,12 +115,12 @@ function Get-DqixPreparationRegistry {
 function Get-DqixPreparationApplicationFiles {
     return @(
         'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'README.md', 'DEPENDENCIES.md',
-        'dqix-release-files.json',
+        'dqix-release-files.json', 'dqix-empty-geometry-label-evidence.tsv',
         'Open-DqixTextureViewer.cmd', 'Open-DqixTextureViewer.vbs',
         'DqixSpritePreview.cs', 'DqixTextureExport.cs', 'DqixTextureViewer.cs', 'DqixBrowserAdapter.cs',
         'DqixPreviewTiming.cs', 'DqixSavedSelections.cs', 'DqixViewerStartup.cs',
         'DqixRuntimeResourceRoles.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs', 'DqixNestedMemberData.cs', 'DqixTextureInspectorModels.cs', 'DqixTextureInspector.cs', 'DqixThumbnailMasterStore.cs', 'DqixThumbnailCache.cs', 'DqixAreaModelManifest.cs',
-        'DqixModelPreview.cs','DqixThumbnailIdentity.cs','DqixThumbnailGenerator.cs','DqixThumbnailScheduler.cs', 'DqixModelRaster.cs', 'DqixPlayerAnimationSampler.cs',
+        'DqixModelPreview.cs', 'DqixEmptyGeometryLabelCatalog.cs', 'DqixThumbnailIdentity.cs','DqixThumbnailGenerator.cs','DqixThumbnailScheduler.cs', 'DqixModelRaster.cs', 'DqixPlayerAnimationSampler.cs',
         'DqixPreviewExport.cs', 'DqixAnimatedExport.cs', 'DqixPaletteContexts.cs', 'DqixAssetLinks.cs',
         'DqixAreaScenes.cs','DqixMapGeometryExport.cs', 'DqixExportRules.cs', 'DqixDiagnostics.cs', 'DqixAssetCapability.cs',
         'DqixAssetCapabilityAdapter.cs', 'DqixAudioInventory.cs', 'DqixMovieTools.cs', 'DqixMovieResource.cs', 'DqixMobiclip.cs', 'DqixNitroCell.cs', 'DqixNitroCellView.cs', 'DqixCollision.cs', 'DqixCollisionView.cs', 'DqixPlayerAssemblyEvidence.cs',

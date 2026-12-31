@@ -1,4 +1,4 @@
-﻿{
+{
     "Generated":  "2026-12-31",
     "Mode":  "single-source",
     "BaseCommit":  "ea59b806",
@@ -44,9 +44,9 @@
                       "File":  "DqixTextureViewer.cs",
                       "RootPresent":  false,
                       "SourcePath":  "src\\DqixDesktop\\DqixTextureViewer.cs",
-                      "SourceSHA256":  "f9be6dc22a1d0d096728ecc2b400b2162f97170ed76388f1178e1b6bdc5619ae",
-                      "SourceBytes":  877688,
-                      "SourceLines":  15100,
+                      "SourceSHA256":  "458256d8dad533574bfcc4475dccad66a44742e9e2582b1932d57b31d5edc2c5",
+                      "SourceBytes":  878057,
+                      "SourceLines":  15107,
                       "RemovedRootSHA256":  "94479540117d6bcdf2de3c1bd8f2e8b9de9b188eeef088c51e0702d4101803a1"
                   },
                   {
