@@ -381,13 +381,10 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
 
     private static double MinimumMapCameraDistance(IReadOnlyList<CameraPoint> points, DqixModelCamera camera)
     {
-        if (points.Count == 0) return Math.Max(1e-4, camera.Radius * 0.08);
-        var forward = AvaloniaCameraMath.Normalize(AvaloniaCameraMath.Vector(-Math.Sin(camera.Yaw) * Math.Cos(camera.Pitch),
-            -Math.Sin(camera.Pitch), -Math.Cos(camera.Yaw) * Math.Cos(camera.Pitch)));
-        var center = new CameraPoint(camera.Center.X, camera.Center.Y, camera.Center.Z);
-        var depth = 0.0;
-        foreach (var point in points) depth = Math.Max(depth, -Dot(point - center, forward));
-        return Math.Max(1e-4, depth + Math.Max(camera.Radius * 0.05, 1e-4));
+        // Keep the old 8% radius safety floor, but do not let the depth of every projected map
+        // vertex raise it. The camera recentres vertically during wheel zoom to keep its eye over
+        // the map's terrain floor, so buildings on the far side no longer block close inspection.
+        return Math.Max(1e-4, camera.Radius * 0.08);
     }
 
     private void RenderCurrentFrame(int width, int height)
@@ -451,12 +448,14 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
                         gpuDrawn = _gpuViewport.TryRenderStaticParts(_renderMesh, camera, raster,
                             ResolveTexture, frame, out _);
                         backend = gpuDrawn ? "GPU" : "software";
-                        if (!gpuDrawn) reason = "GPU init/draw failed; software fallback: " +
+                        if (!gpuDrawn) reason = "GPU init/draw failed: " +
                             (!string.IsNullOrEmpty(_gpuViewport.FailureReason) ? _gpuViewport.FailureReason : _gpuViewport.FallbackReason);
                     }
-                    if (!gpuDrawn)
+                    if (!gpuDrawn && !requested)
                         DqixModelRasterizer.Render(frame, camera, sceneParts, scene.Texture,
                             raster, CancellationToken.None);
+                    else if (!gpuDrawn)
+                        throw new InvalidOperationException("GPU map rendering failed: " + reason);
                 }
                 Dispatcher.UIThread.Post(() =>
                 {
@@ -559,10 +558,21 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
         {
             if (_camera is not null)
             {
-                var factor = e.Delta.Y > 0 ? 0.88 : 1.14;
-                var minimum = Math.Max(Math.Max(1e-4, _camera.Radius * 0.08), _minimumZoomDistance);
+                var factor = Math.Pow(0.88, e.Delta.Y / 120.0);
+                var minimum = Math.Max(1e-4, _minimumZoomDistance);
                 var maximum = Math.Max(minimum, _camera.Radius * 20.0);
-                _camera.Distance = Math.Clamp(_camera.Distance * factor, minimum, maximum);
+                var distance = Math.Clamp(_camera.Distance * factor, minimum, maximum);
+                if (_cameraFitPoints.Count > 0)
+                {
+                    // Keep the eye just above the map's lowest terrain height. Moving the camera
+                    // target up by the missing height lets zoom approach the ground instead of
+                    // clamping to the farthest projected vertex in the scene.
+                    var terrainFloor = _cameraFitPoints.Min(point => point.Y) + Math.Max(1e-4, _camera.Radius * 0.002);
+                    var eyeHeight = _camera.Center.Y + Math.Sin(_camera.Pitch) * distance;
+                    if (eyeHeight < terrainFloor)
+                        _camera.Center = new(_camera.Center.X, _camera.Center.Y + terrainFloor - eyeHeight, _camera.Center.Z);
+                }
+                _camera.Distance = distance;
             }
         }
         var (width, height) = ViewportPixelSize();
