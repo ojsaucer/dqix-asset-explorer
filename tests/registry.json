@@ -2569,6 +2569,26 @@
                                    }
                   },
                   {
+                      "Name":  "tests/agent2/Test-DqixPortablePayload.ps1",
+                      "Area":  "release",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixPortablePayload.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31",
+                                       "DurationSeconds":  180
+                                   },
+                      "Note":  "The suite inspects the launcher PE payload and exercises its fresh, stale and corrupt-folder extraction plus the Avalonia FFmpeg payload probe without a UI. Normal product-window rendering remains a manual check."
+                  },
+                  {
                       "Name":  "Test-DqixPackagedStartup.ps1",
                       "Area":  "release",
                       "Classification":  "rom-free",
