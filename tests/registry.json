@@ -6312,6 +6312,24 @@
                       "Note":  "Exercises repeated animated model swaps through the real DqixModelBrowser WGL viewport with the GPU grid enabled, covering the native grid draw and resource transition seen in the crash dump."
                   },
                   {
+                      "Name":  "tests/Test-DqixRigOverlayAlignment.ps1",
+                      "Area":  "model",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "validated prepared workspace checkpoint and OpenGL-capable Windows host"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false,
+                                     "OutputDirectory":  true
+                                 },
+                      "Evidence":  null,
+                      "Note":  "Read-only offscreen GPU skeleton overlay alignment proof for four real monster rigs, all joints at rest and three stand frames plus camera move and 150% viewport resize; writes stills and per-joint offsets only to J: output directory."
+                  },
+                  {
                       "Name":  "Test-DqixRoutedGpuParity.ps1",
                       "Area":  "model",
                       "Classification":  "real-checkpoint",
