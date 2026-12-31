@@ -1436,7 +1436,9 @@ public static class DqixAreaScenes
                         var part = new DqixModelPart { MaterialIndex = nextMaterial++, MaterialName = source.MaterialName, ModelName = source.ModelName,
                             Positions = source.Positions.Select(p => matrix.Transform(p)).ToList(), UV = source.UV.ToList(), Indices = source.Indices,
                             HasFlatColor = source.HasFlatColor, FlatR = source.FlatR, FlatG = source.FlatG, FlatB = source.FlatB, HasAlpha = source.HasAlpha,
-                            ApplyMaterial = true, NativeAlpha = source.NativeAlpha, DoubleSided = source.DoubleSided };
+                            ApplyMaterial = true, NativeAlpha = source.NativeAlpha, DoubleSided = source.DoubleSided,
+                            TextureRepeatS = source.TextureRepeatS, TextureRepeatT = source.TextureRepeatT,
+                            TextureMirrorS = source.TextureMirrorS, TextureMirrorT = source.TextureMirrorT };
                         foreach (var p in part.Positions) scene.Bounds.Union(p);
                         var template = states[source]; var instance = new PartState { Part = part, Flags = visibility, Rest = template.Rest, Pattern = template.Pattern, Track = template.Track,
                             UVTrack = template.UVTrack, ColorTrack = template.ColorTrack, SourceUV = template.SourceUV, Address = template.Address,
@@ -1535,6 +1537,11 @@ public static class DqixAreaScenes
                 Need(part.HasTextureCoordinates, "Scene geometry has no texture coordinates.");
                 part.UV = uv.Select(p => new Point(p.X * address.UMultiplier + address.UOffset, p.Y * address.VMultiplier + address.VOffset)).ToList();
                 Need(part.UV.All(p => !Double.IsNaN(p.X) && !Double.IsInfinity(p.X) && !Double.IsNaN(p.Y) && !Double.IsInfinity(p.Y) && Math.Abs(p.X) <= 65536 && Math.Abs(p.Y) <= 65536), "Scene UV limit.");
+                // The software sampler reads these flags from MaterialFrame.Texture. The GPU bridge
+                // builds RenderTexture from the part's flags, so carry the same verified native
+                // addressing onto the part or out-of-range map UVs clamp in the GPU preview.
+                part.TextureRepeatS = address.RepeatS; part.TextureRepeatT = address.RepeatT;
+                part.TextureMirrorS = address.MirrorS; part.TextureMirrorT = address.MirrorT;
                 budget += (long)pixels.Width * pixels.Height; Need(budget <= 16777216, "Scene texture memory limit.");
                 string path = System.IO.Path.Combine(folder, filename + ".png"); pixels.Save(path, ImageFormat.Png);
                 var rasterTexture = DqixModelTexture.FromFile(path);
