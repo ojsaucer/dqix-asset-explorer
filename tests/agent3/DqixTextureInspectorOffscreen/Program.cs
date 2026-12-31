@@ -5,11 +5,14 @@ using DqixAvalonia;
 using DqixAvalonia.Controls;
 using Dqix.Working;
 using DqixAvalonia.Views;
+using DqixAvalonia.Models;
+using DqixAvalonia.Services;
+using DqixAvalonia.ViewModels;
 using System.Text;
 using System.Globalization;
 using Size = Avalonia.Size;
 
-if (args.Length != 2) throw new ArgumentException("Usage: offscreen <prepared-workspace> <capture-folder>");
+if (args.Length is < 2 or > 3) throw new ArgumentException("Usage: offscreen <prepared-workspace> <capture-folder> [files-only]");
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 var workspace = Path.GetFullPath(args[0]);
 var captureFolder = Path.GetFullPath(args[1]);
@@ -18,6 +21,9 @@ AppBuilder.Configure<App>().UsePlatformDetect().SetupWithoutStarting();
 
 var semantic = DqixSemanticIndex.Load(workspace, "");
 if (!semantic.IsLoaded) throw new InvalidDataException("Semantic index unavailable: " + semantic.StatusMessage);
+var filesOnly = args.Length == 3 && StringComparer.OrdinalIgnoreCase.Equals(args[2], "files-only");
+if (!filesOnly)
+{
 var refs = semantic.ByType("monster")
     .Select(entity => (entity, model: entity.FindResourceByRole("model")))
     .Where(pair => pair.model is not null && StringComparer.OrdinalIgnoreCase.Equals(pair.model.Confidence, "verified"))
@@ -204,3 +210,185 @@ facts.Add($"SCANNED|verifiedMonsterModels={results.Count}|ruleChosenMonsterModel
 File.WriteAllLines(Path.Combine(captureFolder, "texture-panel-capture-facts.txt"), facts);
 Console.WriteLine($"TEXTURE-PANEL-OFFSCREEN|captures=3;pixels=1350x850;dips=900x566.6667;dpi=150%;verifiedMonstersScanned={results.Count};ruleChosenMonsterCount={ruleChosenMonsterCount};alphaMonster={(alpha.entity is null ? "none" : alpha.entity.ModelCode)};uniqueSharedTextureMembers={uniqueSharedMonsterTextureCount};sharedTextureModelOccurrences={sharedMonsterTextureCount}");
 foreach (var line in facts) Console.WriteLine(line);
+}
+
+var verifiedMonsterEntities = semantic.Entities.Where(entity => StringComparer.OrdinalIgnoreCase.Equals(entity.EntityType, "monster")).ToArray();
+var verifiedMemberPaths = verifiedMonsterEntities.SelectMany(entity => entity.Resources)
+    .Where(resource => StringComparer.OrdinalIgnoreCase.Equals(resource.Confidence, "verified"))
+    .Select(resource => resource.RelativePath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+var paletteEmptyForEveryMonster = verifiedMonsterEntities.All(entity => !entity.Resources.Any(resource =>
+    StringComparer.OrdinalIgnoreCase.Equals(resource.Confidence, "verified")
+    && resource.Role.Contains("palette", StringComparison.OrdinalIgnoreCase)));
+var filesCaptureFolder = Path.Combine(captureFolder, "files-browser");
+Directory.CreateDirectory(filesCaptureFolder);
+var filePreferences = new PreferencesService(Path.Combine(filesCaptureFolder, "offscreen-preferences.json"));
+using var fileThumbnails = new WorkspaceThumbnailService(workspace);
+var fileOptions = AppLaunchOptions.Parse(new[] { "--workspace", workspace, "--category", "all", "--select", "monster:0263", "--tab", "Files" });
+var semanticRecords = semantic.Entities.Where(entity => entity.EntityType == "monster")
+    .Select(entity => new ResourceRecord
+    {
+        Id = entity.EntityId,
+        Name = entity.Names.FirstOrDefault(name => name.Language.StartsWith("en", StringComparison.OrdinalIgnoreCase))?.Name
+            ?? entity.ModelCode ?? entity.EntityId,
+        CategoryId = entity.EntityType + "s",
+        CategoryLabel = entity.EntityType + "s",
+        TypeLabel = entity.EntityType,
+        Type = entity.EntityType switch
+        {
+            "monster" => ResourceType.Monster,
+            "equipment" => ResourceType.Equipment,
+            _ => ResourceType.Item
+        },
+        EntityType = entity.EntityType,
+        SharedModelGroup = entity.SharedModelGroup,
+        Source = "SEMANTIC_INDEX/semantic-index.json",
+        Relations = entity.Resources.Select(resource => new ResourceRelation(resource.Role, resource.RelativePath, resource.Confidence)).ToList()
+    }).ToList();
+var selectedMonsterRecord = semanticRecords.First(record => StringComparer.OrdinalIgnoreCase.Equals(record.Id, "monster:0263"));
+var containerRecords = selectedMonsterRecord.Relations
+    .Where(relation => StringComparer.OrdinalIgnoreCase.Equals(relation.Confidence, "verified"))
+    .Select(relation => relation.RelativePath.Replace('\\', '/').Split('!', 2)[0])
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .Select(relative =>
+    {
+        var path = Path.GetFullPath(Path.Combine(workspace, relative.Replace('/', Path.DirectorySeparatorChar)));
+        if (!File.Exists(path)) return null;
+        var info = new FileInfo(path);
+        return new ResourceRecord
+        {
+            Id = "file:semantic-container:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(relative))).Substring(0, 16),
+            Name = info.Name,
+            CategoryId = "all",
+            CategoryLabel = "All files",
+            TypeLabel = Path.GetExtension(path).TrimStart('.').ToUpperInvariant(),
+            Type = ResourceType.InventoryFile,
+            Source = "semantic dependency container",
+            SourcePath = path,
+            Extension = Path.GetExtension(path).ToLowerInvariant(),
+            ByteSize = info.Length
+        };
+    }).Where(record => record is not null).Cast<ResourceRecord>().ToList();
+var recordsForFiles = semanticRecords.Concat(containerRecords).ToList();
+var fileCategories = recordsForFiles.GroupBy(record => record.CategoryId).ToDictionary(group => group.Key, group =>
+    new CategoryData { Id = group.Key, Title = group.First().CategoryLabel, Records = group.ToList() }, StringComparer.OrdinalIgnoreCase);
+fileCategories["all"] = new CategoryData { Id = "all", Title = "All files", Records = recordsForFiles };
+var fileSnapshot = new CatalogSnapshot
+{
+    WorkspaceRoot = workspace,
+    Categories = fileCategories,
+    SearchPool = recordsForFiles,
+    RecordsById = recordsForFiles.ToDictionary(record => record.Id, StringComparer.OrdinalIgnoreCase),
+    ReferencesByRecordId = new Dictionary<string, List<ResourceRecord>>(StringComparer.OrdinalIgnoreCase),
+    SemanticEntityCount = verifiedMonsterEntities.Length,
+    InventoryCount = containerRecords.Count
+};
+var fileVm = new MainWindowViewModel(new FixedAssetCatalogService(fileSnapshot), fileThumbnails, filePreferences,
+    filePreferences.Load(), new WorkspaceLocation { Root = workspace, Source = "offscreen evidence" }, fileOptions);
+var fileInitialization = fileVm.InitializeAsync();
+while (!fileInitialization.IsCompleted)
+{
+    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+    Thread.Sleep(1);
+}
+fileInitialization.GetAwaiter().GetResult();
+Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+Console.WriteLine("FILES-BROWSER-STAGE|initialized");
+if (fileVm.SelectedAsset?.Record.Id != "monster:0263" || fileVm.ActiveTab?.Kind != TabKind.Files)
+    throw new InvalidDataException("Files browser offscreen fixture did not select monster:0263 on the Files tab.");
+var dependencyRows = fileVm.TabSections.SelectMany(section => section.Dependencies)
+    .SelectMany(group => group.Rows).ToList();
+if (dependencyRows.Count < 10) throw new InvalidDataException($"Expected grouped verified monster dependencies; found {dependencyRows.Count}.");
+var groups = fileVm.TabSections.SelectMany(section => section.Dependencies).Select(group => group.Title).ToArray();
+if (groups.Distinct(StringComparer.OrdinalIgnoreCase).Count() < 3)
+    throw new InvalidDataException("The selected monster did not produce several dependency groups.");
+var sharedDependency = dependencyRows.FirstOrDefault(row => row.UsedByCount > 1);
+if (sharedDependency is null) throw new InvalidDataException("No dependency member has more than one verified used-by asset.");
+var fileWindow = new MainWindow(fileVm)
+{
+    Width = 900,
+    Height = 566.6667,
+    Position = new PixelPoint(-5000, -5000)
+};
+fileWindow.Show();
+Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+fileWindow.Measure(new Size(900, 566.6667));
+fileWindow.Arrange(new Rect(0, 0, 900, 566.6667));
+var detailScroll = fileWindow.FindControl<ScrollViewer>("DetailSectionsScrollViewer")
+    ?? throw new InvalidDataException("Named Files detail scroll viewer was not found.");
+var groupsPath = Path.Combine(filesCaptureFolder, "z084b-dependency-groups.png");
+CaptureWindow(fileWindow, groupsPath);
+Console.WriteLine("FILES-BROWSER-STAGE|group-capture");
+var maxScroll = Math.Max(0, detailScroll.Extent.Height - detailScroll.Viewport.Height);
+if (maxScroll < 40) throw new InvalidDataException($"Dependency detail did not scroll: extent={detailScroll.Extent.Height:F1}, viewport={detailScroll.Viewport.Height:F1}.");
+detailScroll.Offset = new Vector(0, maxScroll);
+Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+var sharedDependencyPath = Path.Combine(filesCaptureFolder, "shared-member-used-by.png");
+CaptureWindow(fileWindow, sharedDependencyPath);
+Console.WriteLine("FILES-BROWSER-STAGE|shared-capture");
+var selectedBefore = fileVm.SelectedAsset!.Record.Id;
+var targetRow = dependencyRows.FirstOrDefault(row => row.TargetRecord is not null && row.UsedByCount > 1)
+    ?? dependencyRows.First(row => row.TargetRecord is not null);
+detailScroll.Offset = new Vector(0, Math.Min(maxScroll, 180));
+Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+var scrollBefore = detailScroll.Offset.Y;
+fileVm.OpenDependencyCommand.Execute(targetRow);
+Console.WriteLine("FILES-BROWSER-STAGE|open-request|" + targetRow.TargetRecord!.Id);
+for (var attempt = 0; attempt < 500 && StringComparer.OrdinalIgnoreCase.Equals(fileVm.SelectedAsset?.Record.Id, selectedBefore); attempt++)
+{
+    Thread.Sleep(10);
+    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+}
+var openedDependencyId = fileVm.SelectedAsset?.Record.Id;
+Console.WriteLine("FILES-BROWSER-STAGE|opened|" + openedDependencyId);
+if (!StringComparer.OrdinalIgnoreCase.Equals(openedDependencyId, targetRow.TargetRecord!.Id))
+    throw new InvalidDataException($"Dependency open did not select its indexed container: expected={targetRow.TargetRecord.Id}, actual={openedDependencyId}.");
+fileVm.BackCommand.Execute(null);
+Console.WriteLine("FILES-BROWSER-STAGE|back-request");
+for (var attempt = 0; attempt < 500 && !StringComparer.OrdinalIgnoreCase.Equals(fileVm.SelectedAsset?.Record.Id, selectedBefore); attempt++)
+{
+    Thread.Sleep(10);
+    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+}
+Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+var scrollAfter = detailScroll.Offset.Y;
+Console.WriteLine($"FILES-BROWSER-STAGE|back-result|{fileVm.SelectedAsset?.Record.Id}|{scrollBefore:F1}->{scrollAfter:F1}");
+if (!StringComparer.OrdinalIgnoreCase.Equals(fileVm.SelectedAsset?.Record.Id, selectedBefore) || Math.Abs(scrollAfter - scrollBefore) > 2)
+    throw new InvalidDataException($"Dependency round trip did not restore state: selection={fileVm.SelectedAsset?.Record.Id}; scroll={scrollBefore:F1}->{scrollAfter:F1}.");
+var roundTripPath = Path.Combine(filesCaptureFolder, "dependency-round-trip-restored.png");
+CaptureWindow(fileWindow, roundTripPath);
+var filesEvidence = new
+{
+    selected = selectedBefore,
+    verifiedMonsterAssetsScanned = verifiedMonsterEntities.Length,
+    uniqueVerifiedMonsterMembersScanned = verifiedMemberPaths.Length,
+    groups,
+    dependencyRows = dependencyRows.Count,
+    sharedMember = sharedDependency.MemberPath,
+    sharedUsedByCount = sharedDependency.UsedByCount,
+    sharedUsedBy = sharedDependency.UsedBy.Select(asset => new { asset.Id, asset.Name }).ToArray(),
+    paletteGroupEmptyForEveryMonster = paletteEmptyForEveryMonster,
+    roundTrip = new { openedDependencyId, selectedAfter = fileVm.SelectedAsset!.Record.Id, scrollBefore, scrollAfter },
+    pathAndOffsetNote = "Member byte offsets are not present in the current semantic ResourceRelation contract; the view labels them as not recorded. Nested member sizes remain unknown and show the matched container size separately."
+};
+var evidenceJson = Path.Combine(filesCaptureFolder, "files-browser-evidence.json");
+File.WriteAllText(evidenceJson, System.Text.Json.JsonSerializer.Serialize(filesEvidence, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+Console.WriteLine($"FILES-BROWSER-OFFSCREEN|assets={verifiedMonsterEntities.Length};members={verifiedMemberPaths.Length};rows={dependencyRows.Count};groups={string.Join(',', groups)};paletteGroupEmptyForEveryMonster={paletteEmptyForEveryMonster};usedBy={sharedDependency.UsedByCount};roundTrip={selectedBefore}->{openedDependencyId}->{fileVm.SelectedAsset.Record.Id};scroll={scrollBefore:F1}->{scrollAfter:F1};captures=3;pixels=1350x850;dpi=150%");
+Console.WriteLine("FILES-BROWSER-EVIDENCE|" + evidenceJson);
+fileWindow.Close();
+Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+void CaptureWindow(Window window, string path)
+{
+    using var target = new RenderTargetBitmap(new PixelSize(1350, 850), new Vector(144, 144));
+    target.Render(window);
+    target.Save(path);
+}
+
+sealed class FixedAssetCatalogService(CatalogSnapshot snapshot) : IAssetCatalogService
+{
+    public Task<CatalogSnapshot> LoadAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(snapshot);
+    }
+}

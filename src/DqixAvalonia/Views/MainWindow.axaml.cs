@@ -32,6 +32,8 @@ public partial class MainWindow : Window
     private bool _hasSavedPreferences;
     private bool _selectionSyncScheduled;
     private bool _monsterGridLayout = true;
+    private string _lastDetailScrollAssetId = "";
+    private readonly Dictionary<string, double> _detailScrollOffsets = new(StringComparer.OrdinalIgnoreCase);
     private bool _modelBrowserInitializationStarted;
     private bool _mapSceneInitializationStarted;
     private string? _pendingModelContextName;
@@ -81,6 +83,9 @@ public partial class MainWindow : Window
 
         _vm.ClearSelectionRequested += OnClearSelectionRequested;
         _vm.PropertyChanged += OnViewModelPropertyChanged;
+        _vm.DependencyActionRequested += OnDependencyActionRequested;
+        DetailSectionsScrollViewer.ScrollChanged += OnDetailSectionsScrollChanged;
+        _lastDetailScrollAssetId = _vm.SelectedAsset?.Id ?? "";
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         Opened += OnOpened;
         Closing += OnClosing;
@@ -255,6 +260,7 @@ public partial class MainWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset)) RestoreDetailScrollForSelection();
         if ((e.PropertyName is nameof(MainWindowViewModel.ShowModelWorkspace) or nameof(MainWindowViewModel.IsModelWorkspacePage))
             && _vm.IsModelWorkspacePage)
         {
@@ -307,6 +313,52 @@ public partial class MainWindow : Window
             UpdateMonsterBrowserPresentation();
             ScheduleSelectionSync();
         }
+    }
+
+    private void OnDetailSectionsScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        if (_lastDetailScrollAssetId.Length > 0)
+            _detailScrollOffsets[_lastDetailScrollAssetId] = DetailSectionsScrollViewer.Offset.Y;
+    }
+
+    private void RestoreDetailScrollForSelection()
+    {
+        var id = _vm.SelectedAsset?.Id ?? "";
+        _lastDetailScrollAssetId = id;
+        var offset = id.Length > 0 ? _detailScrollOffsets.GetValueOrDefault(id) : 0;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (string.Equals(_vm.SelectedAsset?.Id, id, StringComparison.OrdinalIgnoreCase))
+                DetailSectionsScrollViewer.Offset = new Vector(0, offset);
+        }, DispatcherPriority.Loaded);
+    }
+
+    private async void OnDependencyActionRequested(object? sender, DependencyActionEventArgs e)
+    {
+        if (e.Action == DependencyAction.CopyPath)
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null) await clipboard.SetTextAsync(e.Row.MemberPath);
+            return;
+        }
+
+        if (StringComparer.OrdinalIgnoreCase.Equals(e.Row.Role, "model") && _modelBrowser?.CanExportGltf == true)
+        {
+            ExportSelectedModelGlb();
+            return;
+        }
+        if (e.Row.PhysicalContainerPath is not { } source || e.Row.MemberPath.Contains('!')) return;
+        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (storage is null) return;
+        var destination = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export dependency member",
+            SuggestedFileName = Path.GetFileName(source),
+            DefaultExtension = Path.GetExtension(source).TrimStart('.')
+        });
+        var path = destination?.TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(path)) return;
+        File.Copy(source, path, overwrite: true);
     }
 
     private void OnMonsterGridModeClick(object? sender, RoutedEventArgs e) => SetMonsterGridLayout(true);

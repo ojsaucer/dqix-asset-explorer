@@ -35,14 +35,63 @@ public sealed class TabSectionViewModel
     public string Title { get; init; } = "";
     public string Subtitle { get; init; } = "";
     public List<DetailRow> Rows { get; init; } = new();
+    public List<FileDependencyGroupViewModel> Dependencies { get; init; } = new();
     public List<AssetItemViewModel> Related { get; init; } = new();
     public string EmptyMessage { get; init; } = "";
 
     public bool HasRows => Rows.Count > 0;
+    public bool HasDependencies => Dependencies.Count > 0;
     public bool HasRelated => Related.Count > 0;
-    public bool HasEmptyMessage => string.IsNullOrEmpty(Title) == false && Rows.Count == 0 && Related.Count == 0 && !string.IsNullOrEmpty(EmptyMessage);
+    public bool HasEmptyMessage => string.IsNullOrEmpty(Title) == false && Rows.Count == 0 && Related.Count == 0 && Dependencies.Count == 0 && !string.IsNullOrEmpty(EmptyMessage);
     public bool ShowHeader => !string.IsNullOrEmpty(Title);
     public bool ShowSubtitle => !string.IsNullOrEmpty(Subtitle);
+}
+
+public sealed class FileDependencyGroupViewModel
+{
+    public required string Title { get; init; }
+    public required List<FileDependencyRowViewModel> Rows { get; init; }
+}
+
+public sealed class FileDependencyRowViewModel
+{
+    public required string Name { get; init; }
+    public required string Type { get; init; }
+    public required string Role { get; init; }
+    public required string Size { get; init; }
+    public required string Container { get; init; }
+    public required string Offset { get; init; }
+    public required string MemberPath { get; init; }
+    public required string Confidence { get; init; }
+    public ResourceRecord? TargetRecord { get; init; }
+    public string? PhysicalContainerPath { get; init; }
+    public List<DependencyAssetViewModel> UsedBy { get; init; } = new();
+    public int UsedByCount => UsedBy.Count;
+    public bool HasUsedBy => UsedBy.Count > 0;
+    public bool CanOpen => TargetRecord is not null;
+    public string OpenLabel => MemberPath.Contains('!') ? "Open container" : "Open preview";
+    public bool CanReveal => TargetRecord?.Type == ResourceType.InventoryFile;
+    public bool CanExport => PhysicalContainerPath is not null && (!MemberPath.Contains('!') || string.Equals(Role, "model", StringComparison.OrdinalIgnoreCase));
+    public string UsedBySummary => UsedByCount == 0 ? "Used By: 0 verified assets" : $"Used By: {UsedByCount} verified asset(s)";
+}
+
+public sealed class DependencyAssetViewModel
+{
+    public required string Id { get; init; }
+    public required string Name { get; init; }
+    public required ResourceRecord Record { get; init; }
+}
+
+public enum DependencyAction
+{
+    CopyPath,
+    Export
+}
+
+public sealed class DependencyActionEventArgs(DependencyAction action, FileDependencyRowViewModel row) : EventArgs
+{
+    public DependencyAction Action { get; } = action;
+    public FileDependencyRowViewModel Row { get; } = row;
 }
 
 public sealed class CatalogSnapshot

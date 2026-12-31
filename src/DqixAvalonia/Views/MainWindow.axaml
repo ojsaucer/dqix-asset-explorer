@@ -507,7 +507,8 @@
                       AutomationProperties.AutomationId="MapViewContainer" />
               </Grid>
 
-              <ScrollViewer IsVisible="{Binding ShowDetailSections}" VerticalScrollBarVisibility="Auto">
+              <ScrollViewer x:Name="DetailSectionsScrollViewer" IsVisible="{Binding ShowDetailSections}" VerticalScrollBarVisibility="Auto"
+                            ScrollChanged="OnDetailSectionsScrollChanged">
                 <ItemsControl ItemsSource="{Binding TabSections}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
@@ -528,6 +529,72 @@
                             </ItemsControl.ItemTemplate>
                           </ItemsControl>
                         </Border>
+
+                        <ItemsControl ItemsSource="{Binding Dependencies}" IsVisible="{Binding HasDependencies}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <StackPanel Margin="0,0,0,10" Spacing="5">
+                                <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Accent}" />
+                                <ItemsControl ItemsSource="{Binding Rows}">
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                      <Border Classes="card" Padding="10" Margin="0,2">
+                                        <StackPanel Spacing="6">
+                                          <Grid ColumnDefinitions="104,72,*" ColumnSpacing="8">
+                                            <StackPanel Grid.Column="0" Spacing="2">
+                                              <TextBlock Text="{Binding Name}" FontSize="11.5" FontWeight="Medium" TextWrapping="Wrap" />
+                                              <TextBlock Text="{Binding Type}" FontSize="9.5" Foreground="{StaticResource TextMuted}" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" Text="{Binding Size}" FontSize="10.5" Foreground="{StaticResource TextSecondary}"
+                                                       TextAlignment="Right" HorizontalAlignment="Stretch" TextWrapping="Wrap" />
+                                            <StackPanel Grid.Column="2" Spacing="2">
+                                              <TextBlock Text="{Binding Container}" FontSize="9.5" Foreground="{StaticResource TextMuted}"
+                                                         TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Container}" />
+                                              <StackPanel Orientation="Horizontal" Spacing="3">
+                                                <TextBlock Text="Offset:" FontSize="9.5" Foreground="{StaticResource TextMuted}" />
+                                                <TextBlock Text="{Binding Offset}" FontSize="9.5" Foreground="{StaticResource TextMuted}"
+                                                           MaxWidth="82" TextTrimming="CharacterEllipsis" ToolTip.Tip="Offsets are not recorded by the semantic index." />
+                                              </StackPanel>
+                                            </StackPanel>
+                                          </Grid>
+                                          <TextBlock Text="{Binding MemberPath}" FontSize="9.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" />
+                                          <WrapPanel Orientation="Horizontal">
+                                            <Button Classes="small" Content="{Binding OpenLabel}" Command="{Binding #Root.DataContext.OpenDependencyCommand}"
+                                                    CommandParameter="{Binding}" IsEnabled="{Binding CanOpen}" Margin="0,0,5,5" />
+                                            <Button Classes="small" Content="Reveal in browser" Command="{Binding #Root.DataContext.RevealDependencyCommand}"
+                                                    CommandParameter="{Binding}" IsEnabled="{Binding CanReveal}" Margin="0,0,5,5" />
+                                            <Button Classes="small" Content="Copy path" Command="{Binding #Root.DataContext.CopyDependencyPathCommand}"
+                                                    CommandParameter="{Binding}" Margin="0,0,5,5" />
+                                            <Button Classes="small" Content="Export" Command="{Binding #Root.DataContext.ExportDependencyCommand}"
+                                                    CommandParameter="{Binding}" IsEnabled="{Binding CanExport}" Margin="0,0,5,5" />
+                                          </WrapPanel>
+                                          <StackPanel IsVisible="{Binding HasUsedBy}" Spacing="3">
+                                            <TextBlock Text="{Binding UsedBySummary}" FontSize="10" Foreground="{StaticResource TextSecondary}" />
+                                            <ScrollViewer MaxHeight="96" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                              <ItemsControl ItemsSource="{Binding UsedBy}">
+                                                <ItemsControl.ItemsPanel>
+                                                  <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                  <DataTemplate>
+                                                    <Button Classes="small" Content="{Binding Name}" Command="{Binding #Root.DataContext.OpenDependencyUseCommand}"
+                                                            CommandParameter="{Binding}" Margin="0,0,4,0" />
+                                                  </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                              </ItemsControl>
+                                            </ScrollViewer>
+                                          </StackPanel>
+                                          <TextBlock Text="Used By: no other verified assets." IsVisible="{Binding !HasUsedBy}"
+                                                     FontSize="10" Foreground="{StaticResource TextMuted}" />
+                                        </StackPanel>
+                                      </Border>
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                              </StackPanel>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
 
                         <ItemsControl ItemsSource="{Binding Related}" IsVisible="{Binding HasRelated}">
                           <ItemsControl.ItemTemplate>
