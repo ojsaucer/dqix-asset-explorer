@@ -2274,6 +2274,20 @@
                        "Note":  "Checks clip-specific material track selection, verified Admire Stand channel values, action-track selection, missing-clip refusal, and the legacy no-clip overload."
                    },
                   {
+                      "Name":  "tests/agent3/Test-DqixMonsterTextureTabWiring.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixMonsterTextureTabWiring.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31"
+                                   },
+                      "Note":  "ROM-free MainWindow wiring guard: the inspector occupies the monster Textures tab while generic cached-texture details stay hidden."
+                  },
+                  {
                       "Name":  "tests/agent3/Test-DqixTextureInspectorShell.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",
