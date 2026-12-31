@@ -72,7 +72,7 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
         cancellationToken.ThrowIfCancellationRequested();
 
         var linkWatch = Stopwatch.StartNew();
-        var references = LinkSemanticRecords(textures.Records, semantic, warnings);
+        var references = LinkSemanticRecords(textures.Records, semantic, inventory.Records, _workspaceRoot, warnings);
         linkWatch.Stop();
         timings["links"] = Math.Round(linkWatch.Elapsed.TotalMilliseconds, 1);
 
@@ -909,9 +909,12 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
     private static Dictionary<string, List<ResourceRecord>> LinkSemanticRecords(
         List<ResourceRecord> textures,
         SemanticLoadResult semantic,
+        List<ResourceRecord> inventory,
+        string workspaceRoot,
         List<string> warnings)
     {
         var references = new Dictionary<string, List<ResourceRecord>>(StringComparer.OrdinalIgnoreCase);
+        var nativeModelThumbnails = LoadNativeModelThumbnails(workspaceRoot, warnings);
 
         var spriteMap = new Dictionary<string, List<ResourceRecord>>(StringComparer.OrdinalIgnoreCase);
         var monsterMap = new Dictionary<string, List<ResourceRecord>>(StringComparer.OrdinalIgnoreCase);
@@ -946,29 +949,34 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
         foreach (var monster in semantic.Monsters)
         {
             var code = monster.SharedModelGroup;
-            if (string.IsNullOrWhiteSpace(code))
+            if (!string.IsNullOrWhiteSpace(code)
+                && monsterMap.TryGetValue(code, out var hits)
+                && hits.Count > 0)
             {
-                continue;
+                var ordered = OrderTextures(hits);
+                var best = ordered[0];
+                monster.RelatedTextures.AddRange(ordered);
+                monster.ThumbnailPath = best.ThumbnailPath;
+                monster.PreviewPath = best.PreviewPath ?? best.ThumbnailPath;
+                monster.Width = best.Width;
+                monster.Height = best.Height;
+                monster.PreviewNote = $"Cached source texture part ({best.Name}"
+                    + (best.Width is > 0 && best.Height is > 0 ? $", {best.Width}×{best.Height}" : "")
+                    + ") from the existing texture library; used only when a verified 3D model thumbnail is unavailable.";
+
+                foreach (var texture in ordered)
+                {
+                    AddToList(references, texture.Id, monster);
+                }
             }
 
-            if (!monsterMap.TryGetValue(code, out var hits) || hits.Count == 0)
+            if (TryResolveNativeModelThumbnail(monster, inventory, nativeModelThumbnails, out var modelThumbnail))
             {
-                continue;
-            }
-
-            var ordered = OrderTextures(hits);
-            var best = ordered[0];
-            monster.RelatedTextures.AddRange(ordered);
-            monster.ThumbnailPath = best.ThumbnailPath;
-            monster.PreviewPath = best.PreviewPath ?? best.ThumbnailPath;
-            monster.Width = best.Width;
-            monster.Height = best.Height;
-            monster.PreviewNote = $"Cached source texture part ({best.Name}"
-                + (best.Width is > 0 && best.Height is > 0 ? $", {best.Width}×{best.Height}" : "")
-                + ") from the existing texture library. The 3D model viewport and animation playback await the shared renderer contract.";
-            foreach (var texture in ordered)
-            {
-                AddToList(references, texture.Id, monster);
+                monster.ThumbnailPath = modelThumbnail;
+                monster.PreviewPath = modelThumbnail;
+                monster.Width = 256;
+                monster.Height = 256;
+                monster.PreviewNote = "Cached 3D model thumbnail from VIEWER_USER_DATA/thumbnail-master-v1.";
             }
         }
 
@@ -1012,6 +1020,196 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
         }
 
         return references;
+    }
+
+    private static Dictionary<string, List<CachedModelThumbnail>> LoadNativeModelThumbnails(
+        string workspaceRoot,
+        List<string> warnings)
+    {
+        var result = new Dictionary<string, List<CachedModelThumbnail>>(StringComparer.OrdinalIgnoreCase);
+        var cacheRoot = Path.Combine(workspaceRoot, "VIEWER_USER_DATA", "thumbnail-master-v1");
+        var indexPath = Path.Combine(cacheRoot, "index-v1.json");
+        if (!File.Exists(indexPath))
+        {
+            return result;
+        }
+
+        try
+        {
+            using var stream = File.OpenRead(indexPath);
+            using var document = JsonDocument.Parse(stream);
+            if (!document.RootElement.TryGetProperty("Entries", out var entries)
+                || entries.ValueKind != JsonValueKind.Array)
+            {
+                warnings.Add("VIEWER_USER_DATA/thumbnail-master-v1/index-v1.json has no Entries array.");
+                return result;
+            }
+
+            foreach (var entry in entries.EnumerateArray())
+            {
+                var nativeHash = GetString(entry, "NativeSha256");
+                var relative = NormalizeRelative(GetString(entry, "File"));
+                var generator = GetString(entry, "Generator");
+                var pngHash = GetString(entry, "PngSha256");
+                var visible = entry.TryGetProperty("Visible", out var visibleElement)
+                    && visibleElement.ValueKind == JsonValueKind.True;
+                if (!visible
+                    || (generator != "Native" && generator != "Converter")
+                    || !IsSha256(nativeHash)
+                    || !IsSha256(pngHash)
+                    || string.IsNullOrWhiteSpace(relative))
+                {
+                    continue;
+                }
+
+                var fullPath = Path.GetFullPath(Path.Combine(cacheRoot, relative.Replace('/', Path.DirectorySeparatorChar)));
+                var fullRoot = Path.GetFullPath(cacheRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (!fullPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (!result.TryGetValue(nativeHash!, out var matches))
+                {
+                    matches = new List<CachedModelThumbnail>();
+                    result.Add(nativeHash!, matches);
+                }
+
+                matches.Add(new CachedModelThumbnail(relative, fullPath, pngHash!, generator));
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            warnings.Add("VIEWER_USER_DATA/thumbnail-master-v1/index-v1.json could not be read: " + ex.Message);
+        }
+
+        return result;
+    }
+
+    private static bool TryResolveNativeModelThumbnail(
+        ResourceRecord monster,
+        List<ResourceRecord> inventory,
+        Dictionary<string, List<CachedModelThumbnail>> thumbnailsByNativeHash,
+        out string thumbnailPath)
+    {
+        thumbnailPath = "";
+        var modelRelations = monster.Relations
+            .Where(relation => string.Equals(relation.Role, "model", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (modelRelations.Length != 1 || string.IsNullOrWhiteSpace(modelRelations[0].RelativePath))
+        {
+            return false;
+        }
+
+        var modelHashes = inventory
+            .Where(record => string.Equals(record.Signature, "BMD0", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(record.Extension, ".nsbmd", StringComparison.OrdinalIgnoreCase)
+                && ModelResourceMatchesInventorySource(modelRelations[0].RelativePath, record.Source))
+            .Select(record => record.SourceSha256)
+            .Where(IsSha256)
+            .Select(hash => hash!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (modelHashes.Length != 1 || !thumbnailsByNativeHash.TryGetValue(modelHashes[0], out var candidates))
+        {
+            return false;
+        }
+
+        var preferredGenerator = candidates.Any(candidate => candidate.Generator == "Native") ? "Native" : "Converter";
+        var preferred = candidates.Where(candidate => candidate.Generator == preferredGenerator).ToArray();
+        if (preferred.Length == 0
+            || preferred.Select(candidate => candidate.PngSha256).Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1)
+        {
+            return false;
+        }
+
+        foreach (var selected in preferred.OrderBy(candidate => candidate.RelativePath, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!File.Exists(selected.FullPath))
+            {
+                continue;
+            }
+
+            try
+            {
+                using var file = File.OpenRead(selected.FullPath);
+                var actualHash = Convert.ToHexString(SHA256.HashData(file));
+                if (!string.Equals(actualHash, selected.PngSha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                thumbnailPath = "VIEWER_USER_DATA/thumbnail-master-v1/" + selected.RelativePath;
+                return true;
+            }
+            catch (IOException)
+            {
+                // A missing or locked cache image leaves the existing texture fallback available.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // A cache access failure must not prevent the catalog or its fallback from loading.
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ModelResourceMatchesInventorySource(string modelResourcePath, string? inventorySource)
+    {
+        if (string.IsNullOrWhiteSpace(inventorySource))
+        {
+            return false;
+        }
+
+        var normalizedResource = modelResourcePath.Replace('\\', '/');
+        const string unpackedDataPrefix = "UNPACKED/data/";
+        if (normalizedResource.StartsWith(unpackedDataPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            normalizedResource = normalizedResource[unpackedDataPrefix.Length..];
+        }
+
+        var requiredTokens = normalizedResource.Split('!', StringSplitOptions.RemoveEmptyEntries)
+            .Select(NormalizeArchiveToken)
+            .Where(token => token.Length > 0)
+            .ToArray();
+        var sourceTokens = inventorySource.Split('>', StringSplitOptions.RemoveEmptyEntries)
+            .Select(NormalizeArchiveToken)
+            .Where(token => token.Length > 0)
+            .ToArray();
+        if (requiredTokens.Length == 0 || sourceTokens.Length == 0)
+        {
+            return false;
+        }
+
+        var sourceIndex = 0;
+        foreach (var required in requiredTokens)
+        {
+            while (sourceIndex < sourceTokens.Length
+                && !string.Equals(sourceTokens[sourceIndex], required, StringComparison.OrdinalIgnoreCase))
+            {
+                sourceIndex++;
+            }
+
+            if (sourceIndex >= sourceTokens.Length)
+            {
+                return false;
+            }
+
+            sourceIndex++;
+        }
+
+        return true;
+    }
+
+    private static string NormalizeArchiveToken(string value)
+    {
+        return value.Replace('\\', '/').Trim().TrimEnd('/');
+    }
+
+    private static bool IsSha256(string? value)
+    {
+        return value is { Length: 64 } && value.All(Uri.IsHexDigit);
     }
 
     private static InventoryLoadResult LoadInventory(string root, CancellationToken cancellationToken)
@@ -1593,4 +1791,5 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
         double Milliseconds);
     private sealed record InventoryLoadResult(List<ResourceRecord> Records, List<string> Warnings, double Milliseconds);
     private sealed record FontLoadResult(List<ResourceRecord> Records, List<string> Warnings, double Milliseconds);
+    private sealed record CachedModelThumbnail(string RelativePath, string FullPath, string PngSha256, string Generator);
 }
