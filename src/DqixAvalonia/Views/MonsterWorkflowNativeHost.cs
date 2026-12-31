@@ -43,6 +43,11 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly WrapPanel _clipButtonPanel;
     private readonly List<(ClipChoice Clip, Button Button)> _clipButtons = new();
     private readonly Grid _pageGrid;
+    private readonly Grid _previewPage;
+    private readonly TextureInspectorPanel _textureInspectorPanel;
+    private readonly string _workspace;
+    private DqixTextureInspector? _textureInspector;
+    private readonly SemaphoreSlim _textureInspectGate = new(1, 1);
     private readonly Border _rigSidebar;
     private readonly ColumnDefinition _rigSidebarColumn;
     private readonly TreeView _boneTree;
@@ -79,6 +84,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private string _pendingClipSwitchContextId = "";
     private bool _pendingClipSwitchCold;
     private readonly HashSet<string> _pickedClips = new(StringComparer.Ordinal);
+    private bool _showTextures;
+    private int _textureLoadGeneration;
 
     public string SelectedModelCode => _selectedEntity?.FindResourceByRole("model") is { } model
         ? Path.GetFileNameWithoutExtension(DqixSemanticEntity.FileNameOf(model.RelativePath))
@@ -91,6 +98,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     public MonsterWorkflowNativeHost(DqixModelBrowser browser, string workspace)
     {
         _modelBrowser = browser ?? throw new ArgumentNullException(nameof(browser));
+        _workspace = workspace;
+        _textureInspectorPanel = new TextureInspectorPanel(workspace) { IsVisible = false };
         _modelBrowser.UseExternalAnimationControls = true;
         _semanticIndex = DqixSemanticIndex.Load(workspace, "");
 
@@ -181,7 +190,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         stageContent.Children.Add(_viewport);
         stageContent.Children.Add(overlay);
 
-        var preview = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 4, MinHeight = 0 };
+        _previewPage = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 4, MinHeight = 0 };
         var stage = new Border
         {
             Background = Brush("#1B2029"),
@@ -229,14 +238,15 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         rigLayout.Children.Add(_rigSidebar);
         Grid.SetColumn(_rigSidebar, 1);
 
-        preview.Children.Add(rigLayout);
+        _previewPage.Children.Add(rigLayout);
         Grid.SetRow(rigLayout, 0);
-        preview.Children.Add(controls);
+        _previewPage.Children.Add(controls);
         Grid.SetRow(controls, 1);
 
         _pageGrid = new Grid { MinHeight = 0 };
-        _pageGrid.Children.Add(preview);
-        preview.Name = "MonsterPreviewPage";
+        _previewPage.Name = "MonsterPreviewPage";
+        _pageGrid.Children.Add(_previewPage);
+        _pageGrid.Children.Add(_textureInspectorPanel);
 
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
         header.Children.Add(_heading);
@@ -369,6 +379,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _selectedEntity = _semanticIndex.Get(_pendingEntityId);
         FlowDiagnostic("monster-selection", $"id={_pendingEntityId}; found={_selectedEntity is not null}; entityType={_selectedEntity?.EntityType ?? "unknown"}; indexLoaded={_semanticIndex.IsLoaded}; rendererIndexReady={_modelBrowser.IndexReady}");
         _selectedContextId = "";
+        if (_showTextures) _ = LoadTextureInspectorAsync();
         if (_selectedEntity is null || !StringComparer.OrdinalIgnoreCase.Equals(_selectedEntity.EntityType, "monster"))
         {
             _heading.Text = "Select a monster";
@@ -431,6 +442,51 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     {
         _rigSidebar.IsVisible = visible;
         _rigSidebarColumn.Width = visible ? new GridLength(250) : new GridLength(0);
+    }
+
+    public void ShowTexturesTab(bool visible)
+    {
+        _showTextures = visible;
+        _textureInspectorPanel.IsVisible = visible;
+        _previewPage.IsVisible = !visible;
+        if (visible) _ = LoadTextureInspectorAsync();
+    }
+
+    private async Task LoadTextureInspectorAsync()
+    {
+        var generation = Interlocked.Increment(ref _textureLoadGeneration);
+        var entity = _semanticIndex.Get(_pendingEntityId);
+        var resource = entity is null ? null : BodyModelResource(entity);
+        if (entity is null || resource is null || !StringComparer.OrdinalIgnoreCase.Equals(entity.EntityType, "monster"))
+        {
+            _textureInspectorPanel.SetUnavailable("Select a monster with a verified model resource to inspect textures.");
+            return;
+        }
+
+        DqixTextureInspectorModelRef reference;
+        try { reference = DqixTextureInspectorModelRef.FromMemberPath(entity.EntityId, resource.RelativePath); }
+        catch (Exception error)
+        {
+            _textureInspectorPanel.SetUnavailable("Verified model source is not inspectable: " + error.Message);
+            return;
+        }
+
+        _textureInspectorPanel.SetLoading("Reading source-bound texture bindings for " + entity.TechnicalName + "…");
+        try
+        {
+            _textureInspector ??= new DqixTextureInspector(_workspace);
+            await _textureInspectGate.WaitAsync();
+            DqixTextureInspectorResult result;
+            try { result = await Task.Run(() => _textureInspector!.Inspect(reference, new[] { reference })); }
+            finally { _textureInspectGate.Release(); }
+            if (!_disposed && _showTextures && generation == Volatile.Read(ref _textureLoadGeneration))
+                _textureInspectorPanel.SetResult(result);
+        }
+        catch (Exception error)
+        {
+            if (!_disposed && _showTextures && generation == Volatile.Read(ref _textureLoadGeneration))
+                _textureInspectorPanel.SetUnavailable("Texture inspection failed: " + error.Message);
+        }
     }
 
     public void DisposeWorkflow()
@@ -562,6 +618,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         var result = _modelBrowser.CurrentResult;
         var mesh = result?.Mesh;
         FlowDiagnostic("monster-model-loaded", $"context={_modelBrowser.CurrentContext?.Id}; native={_modelBrowser.CurrentContext?.NativePath}; disposition={_modelBrowser.CurrentContext?.LastDisposition}; parts={mesh?.Parts.Count ?? 0}; triangles={mesh?.Triangles ?? 0}; textures={RenderedTextureCount}");
+        if (_showTextures) _ = LoadTextureInspectorAsync();
     });
     private void OnModelSelectionChanged() => Dispatch(() => RefreshModelState(allowAutoplay: false));
 

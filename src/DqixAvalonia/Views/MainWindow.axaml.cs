@@ -273,6 +273,7 @@ public partial class MainWindow : Window
             {
                 _monsterWorkflowHost.IsVisible = _vm.IsMonstersPage || _vm.IsModelsPage;
                 _monsterWorkflowHost.ShowRigAndBones(_vm.ActiveTab?.Kind == TabKind.RigAndBones);
+                _monsterWorkflowHost.ShowTexturesTab(_vm.IsMonstersPage && _vm.ActiveTab?.Kind == TabKind.Textures);
                 if (e.PropertyName == nameof(MainWindowViewModel.IsMonstersPage) && _vm.IsMonstersPage)
                     _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
                 else if (e.PropertyName == nameof(MainWindowViewModel.IsModelsPage) && _vm.IsModelsPage)
@@ -363,6 +364,7 @@ public partial class MainWindow : Window
                 IsVisible = _vm.IsMonstersPage || _vm.IsModelsPage
             };
             _monsterWorkflowHost.ShowRigAndBones(_vm.ActiveTab?.Kind == TabKind.RigAndBones);
+            _monsterWorkflowHost.ShowTexturesTab(_vm.IsMonstersPage && _vm.ActiveTab?.Kind == TabKind.Textures);
             if (_vm.IsMonstersPage) _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
             else if (_vm.IsModelsPage) _monsterWorkflowHost.SelectModelCode(SelectedModelCode());
             ModelWorkflowContainer.IsVisible = _vm.ShowModelWorkspace;
