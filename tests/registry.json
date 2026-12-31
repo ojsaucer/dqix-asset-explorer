@@ -6268,6 +6268,23 @@
                       "Note":  "Synthetic model-preview regression for accepted and clamped animation multipliers; kept outside the gate until scheduled."
                   },
                   {
+                      "Name":  "tests/agent3/Test-DqixModelGpuLifetime.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "OpenGL-capable Windows host; runs hidden synthetic model previews"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  null,
+                      "Note":  "Headless WGL lifetime regression: runs 20 synthetic model-swap/playback/teardown cycles, rejects cross-thread viewport disposal, and checks the WGL context, HDC and HWND are cleared on every teardown."
+                  },
+                  {
                       "Name":  "Test-DqixRoutedGpuParity.ps1",
                       "Area":  "model",
                       "Classification":  "real-checkpoint",
