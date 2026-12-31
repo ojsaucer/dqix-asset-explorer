@@ -86,6 +86,15 @@ public partial class MainWindow : Window
         Closing += OnClosing;
     }
 
+    private async void OnCopyStatisticValue(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button button || button.CommandParameter is not StatisticRow row)
+            return;
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is not null)
+            await clipboard.SetTextAsync(row.CopyText);
+    }
+
     private async void OnOpened(object? sender, EventArgs e)
     {
         var openClock = UiPerformance.StartClock();
