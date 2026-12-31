@@ -100,7 +100,7 @@ try {
             $afterResolved++
             if ($entry.ResolvedPose -and $entry.ResolvedPose.ClipRule -eq 'exact-stand' -and $entry.ResolvedPose.FrameFraction -eq 0) { $afterStand++ }
             $bmp = [Drawing.Bitmap]::new($entry.FilePath)
-            try { if ($bmp.GetPixel(0, 0).A -eq 0) { $afterTransparent++ } } finally { $bmp.Dispose() }
+            try { $transparentCorner = ($bmp.GetPixel(0, 0).A -eq 0); if ($transparentCorner) { $afterTransparent++ } } finally { $bmp.Dispose() }
             $names = @($mapping.Profile.fields.localizedNames.Value)
             $en = ''
             foreach ($name in $names) {
@@ -109,7 +109,7 @@ try {
                 if ($text -match 'Language=en; Name=([^;]+)') { $en = $Matches[1]; break }
             }
             if (!$en) { $en = [string]$mapping.Profile.fields.modelCode.Value }
-            $sampleCandidates.Add([pscustomobject]@{ EntityId = $mapping.Profile.entityId; Name = $en; Code = $mapping.Profile.fields.modelCode.Value; Path = $entry.FilePath; Alpha = $afterTransparent })
+            $sampleCandidates.Add([pscustomobject]@{ EntityId = $mapping.Profile.entityId; Name = $en; Code = $mapping.Profile.fields.modelCode.Value; Path = $entry.FilePath; TransparentCorner = $transparentCorner })
         }
         if (($i % 25) -eq 0) { Write-Output "Processed $i/438 monster rows; unique masters=$($generatedKeys.Count), failures=$($failures.Count)." }
     }
