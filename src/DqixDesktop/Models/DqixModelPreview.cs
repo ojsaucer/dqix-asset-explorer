@@ -6881,6 +6881,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     {
 
+        if (disposing && !disposed && gpuViewport != null && !gpuViewport.IsCurrentThreadOwner)
+
+            throw new InvalidOperationException("Model browser GPU viewport must be disposed on the thread that created its WGL context.");
+
         if (disposing && !disposed)
 
         {
@@ -6910,6 +6914,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
             disposed = true; CancelPending(); searchTimer.Dispose();
 
             StopAnimationPump(); PinCurrentModelCache(null); restPositions = null;
+
+            if (gpuViewport != null)
+            {
+                gpuViewport.Dispose();
+                gpuViewport = null;
+            }
 
             if (wpf != null) wpf.ReleaseMouseCapture();
 
@@ -7809,6 +7819,8 @@ public sealed class DqixModelButton : Forms.Button
 public sealed class DqixGpuViewport : IDisposable
 {
     Dqix.Rendering.OpenGL.OpenGLRenderBackend backend;
+    int ownerThreadId;
+    bool disposed;
     bool initTried, failed;
     string failureReason = "";
     string fallbackReason = "";
@@ -7862,6 +7874,24 @@ public sealed class DqixGpuViewport : IDisposable
     public bool LastUsedTwoSidedFallback { get { return lastUsedTwoSidedFallback; } }
     public bool LastUsedTurnedYawFallback { get { return lastUsedTurnedYawFallback; } }
     public int LastRenderAttempts { get { return lastRenderAttempts; } }
+
+    internal bool IsCurrentThreadOwner
+    {
+        get
+        {
+            int owner = Volatile.Read(ref ownerThreadId);
+            return owner == 0 || owner == Thread.CurrentThread.ManagedThreadId;
+        }
+    }
+
+    void VerifyOwnerThread()
+    {
+        int current = Thread.CurrentThread.ManagedThreadId;
+        int owner = Interlocked.CompareExchange(ref ownerThreadId, current, 0);
+        if (owner == 0) owner = current;
+        if (owner != current)
+            throw new InvalidOperationException("GPU model viewport must be rendered and disposed on the thread that owns its WGL context.");
+    }
 
     public string Status
     {
@@ -7935,12 +7965,17 @@ public sealed class DqixGpuViewport : IDisposable
     public bool TryRender(DqixModelMesh mesh, int clipIndex, double clipTime, bool smooth, DqixModelCamera view,
         DqixModelRasterOptions raster, Func<DqixModelPart, DqixModelTexture> resolve, DqixModelFrame target, out int triangles)
     {
-        return TryRenderCore(mesh, clipIndex, clipTime, smooth, view, raster, resolve, target, false, out triangles);
+        VerifyOwnerThread();
+        if (disposed) throw new ObjectDisposedException("DqixGpuViewport");
+        try { return TryRenderCore(mesh, clipIndex, clipTime, smooth, view, raster, resolve, target, false, out triangles); }
+        finally { if (backend != null) backend.ReleaseCurrent(); }
     }
 
     public bool TryRenderStaticParts(DqixModelMesh mesh, DqixModelCamera view, DqixModelRasterOptions raster,
         Func<DqixModelPart, DqixModelTexture> resolve, DqixModelFrame target, out int triangles)
     {
+        VerifyOwnerThread();
+        if (disposed) throw new ObjectDisposedException("DqixGpuViewport");
         try { return TryRenderCore(mesh, -1, 0.0, false, view, raster, resolve, target, true, out triangles); }
         finally { if (backend != null) try { backend.ReleaseCurrent(); } catch (Exception) { } }
     }
@@ -8602,8 +8637,12 @@ public sealed class DqixGpuViewport : IDisposable
 
     public void Dispose()
     {
-        try { if (backend != null) backend.Dispose(); } catch (Exception) { }
+        if (disposed) return;
+        VerifyOwnerThread();
+        disposed = true;
+        var current = backend;
         backend = null;
+        if (current != null) current.Dispose();
         scene = null;
         sceneMesh = null;
         rgbaCache.Clear();
