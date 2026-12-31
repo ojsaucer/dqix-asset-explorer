@@ -1,15 +1,56 @@
 # Acceptance runbook: Slime monster workflow (2026-12-30)
 
-Status: prepared, not run. This runbook waits for the merged runnable Avalonia exe.
-It follows section 6 of `directives/master-directive-2026-12-30-integration-stabilization-delivery.md`.
-No step here is a proven result yet.
+Updated: 2026-12-31 for release head `c828bd7f9210261c1e06a002a327ac70e9dc3640` on
+`release/v1.0-integration` (product version `0.8.0`).
+
+Status: prepared, NOT RUN on this head. It follows section 6 of
+`directives/master-directive-2026-12-30-integration-stabilization-delivery.md`.
+No automated step A1-A9 and no manual step M1-M10 is passed on this head. The evidence folder
+`J:\dqix-acceptance-2026-12-30\slime\` does not exist. A skipped or unrun step is not a pass.
+
+## 0. Step status on 2026-12-31
+
+| Step | Status | Evidence |
+| --- | --- | --- |
+| A1-A9 | Not yet checked | `J:\dqix-acceptance-2026-12-30\slime\` does not exist; flow log, diagnostics, captures and checks were not produced on `c828bd7`. |
+| M1-M5 | Not yet checked | No manual answer file `J:\dqix-acceptance-2026-12-30\slime\manual-jay.txt` was written on `c828bd7`. |
+| M6-switch-mid-play | Not yet checked | Partial evidence only: Jay tested the current exe on 2026-12-31 (monster preview, animation playing, load another monster) and said "No more crashes from that scenario". The rest of M6 (new model appears, no Attack frame on it, return to Slime plays Stand) was not checked. Renderer-level evidence below. |
+| M7-M10 | Not yet checked | No manual answer file exists on `c828bd7`. |
+
+Overall result on `c828bd7`: NOT RUN. Do not read this runbook as a pass.
+
+### 2026-12-31 findings
+
+- Release head: `c828bd7f9210261c1e06a002a327ac70e9dc3640` on `release/v1.0-integration`
+  (merge of `487cd90` `Exercise animated model swap cancellation under GPU load`; includes
+  `eb0d11b` `Reset model vertex bindings before procedural grid draws` and `db44cfc`
+  `Avoid stale GPU redraw during monster switch`).
+- Crash fix in this head: Agent 2 disables model vertex attribute arrays 0 to 5 before the
+  procedural grid draw. The new dump showed `glDrawArrays` through the grid pass while a
+  model swap was deleting the old vertex buffers.
+- Renderer-level harness `tests/agent2/Test-DqixGpuGridModelSwap.ps1` on `c828bd7`:
+  401 assertions, 100 animated GPU renders, 20 browser create/swap/teardown cycles using
+  Jay's sequence, no crash. The same harness crashed on the unchanged `32f4c11` renderer.
+  GDI/USER handles rose 0/4 to 18/22, so handle stability is unproven.
+- Jay ran the exe built from this head on 2026-12-31 and reported "No more crashes from that
+  scenario" after monster preview, animation playing, load another monster. This is the only
+  manual evidence on this head and it covers the no-crash part of M6 only.
+- 3D thumbnails: the catalog prefers the raster-12 Stand master; audit 438/438 (`0d04dfb`,
+  `d779490`, `dd56802`). Monster camera framing and round disc floor (`8258605`), autoplay
+  fix and softened GPU grid floor (`8311d33`), GPU viewport owner-thread dispose (`ecbb1e4`).
+- ROM-free gate on `c828bd7`: 158 suites, 146 passed, 12 skipped, 0 failed, exit 0, 7m26s.
+  Log: `J:\dqix-agent4-gate-c828bd7-2026-12-31\gate.log`. The 12 skips are allowlisted
+  missing-ROM-asset suites; a skip is not a pass. See
+  `docs/release/release-notes-c828bd7f-2026-12-31.md`.
 
 ## 1. Fixed inputs (do not choose values at run time)
 
 | Item | Fixed value |
 | --- | --- |
-| Merged exe | `J:\dqix-acceptance-2026-12-30\exe\DQIXAssetExplorer.Avalonia.exe` |
+| Release head | `c828bd7f9210261c1e06a002a327ac70e9dc3640` (`release/v1.0-integration`, product version `0.8.0`) |
+| Merged exe | `J:\dqix-acceptance-2026-12-30\exe\DQIXAssetExplorer-c828bd7f9210261c1e06a002a327ac70e9dc3640.exe` (157,135,360 bytes, SHA-256 `50f62c2f587999abde468c682f59c2060241ff0c5342548a9c93a03e3b7af9de`) |
 | Prepared workspace | `C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f` |
+| ROM-free gate log | `J:\dqix-agent4-gate-c828bd7-2026-12-31\gate.log` (158 suites, 146 passed, 12 skipped, 0 failed, exit 0) |
 | Evidence folder | `J:\dqix-acceptance-2026-12-30\slime\` |
 | Log file | `J:\dqix-acceptance-2026-12-30\slime\run.log` |
 | Diagnostics JSON | `J:\dqix-acceptance-2026-12-30\slime\slime.diag.json` |
@@ -29,7 +70,7 @@ Preconditions:
 
 ## 2. What opens
 
-- App: the merged Avalonia `DQIXAssetExplorer.Avalonia.exe`.
+- App: the merged Avalonia `DQIXAssetExplorer-c828bd7f9210261c1e06a002a327ac70e9dc3640.exe`.
 - Page: Monsters.
 - Model: Slime, semantic asset id `monster:0001`.
   - Internal monster ID 1, bestiary number 1, model code `z000a`.
@@ -74,7 +115,7 @@ A skipped item is not a pass.
 $out = 'J:\dqix-acceptance-2026-12-30\slime'
 if (Test-Path -LiteralPath 'J:\dqix-locks\operation.lock') { throw 'Machine lock is held; wait.' }
 New-Item -ItemType Directory -Force -Path $out | Out-Null
-(Get-FileHash -LiteralPath 'J:\dqix-acceptance-2026-12-30\exe\DQIXAssetExplorer.Avalonia.exe' -Algorithm SHA256).Hash.ToLowerInvariant() |
+(Get-FileHash -LiteralPath 'J:\dqix-acceptance-2026-12-30\exe\DQIXAssetExplorer-c828bd7f9210261c1e06a002a327ac70e9dc3640.exe' -Algorithm SHA256).Hash.ToLowerInvariant() |
   Set-Content -LiteralPath (Join-Path $out 'exe-sha256.txt') -Encoding ASCII
 Get-Content -LiteralPath (Join-Path $out 'exe-sha256.txt')
 ```
@@ -112,7 +153,7 @@ function Save-DqixWindow([IntPtr]$h, [string]$path) {
     $bmp.SetResolution($dpi, $dpi); $bmp.Save($path, [Drawing.Imaging.ImageFormat]::Png)
   } finally { $bmp.Dispose() }
 }
-$exe = 'J:\dqix-acceptance-2026-12-30\exe\DQIXAssetExplorer.Avalonia.exe'
+$exe = 'J:\dqix-acceptance-2026-12-30\exe\DQIXAssetExplorer-c828bd7f9210261c1e06a002a327ac70e9dc3640.exe'
 $ws = 'C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f'
 $out = 'J:\dqix-acceptance-2026-12-30\slime'
 New-Item -ItemType Directory -Force -Path $out | Out-Null
@@ -270,7 +311,7 @@ This section needs Jay to look at the app on his screen. Run this launch command
 the window open. Do not use the capture helper here; it closes the app.
 
 ```powershell
-Start-Process -FilePath 'J:\dqix-acceptance-2026-12-30\exe\DQIXAssetExplorer.Avalonia.exe' -WorkingDirectory 'J:\dqix-acceptance-2026-12-30\exe' -ArgumentList '--workspace "C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f" --category monsters --select monster:0001 --prefs "J:\dqix-acceptance-2026-12-30\slime\manual.prefs.json" --width 1350 --height 850'
+Start-Process -FilePath 'J:\dqix-acceptance-2026-12-30\exe\DQIXAssetExplorer-c828bd7f9210261c1e06a002a327ac70e9dc3640.exe' -WorkingDirectory 'J:\dqix-acceptance-2026-12-30\exe' -ArgumentList '--workspace "C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f" --category monsters --select monster:0001 --prefs "J:\dqix-acceptance-2026-12-30\slime\manual.prefs.json" --width 1350 --height 850'
 ```
 
 Jay writes one line per item into `J:\dqix-acceptance-2026-12-30\slime\manual-jay.txt`:
