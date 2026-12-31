@@ -190,21 +190,54 @@ if (Test-Path -LiteralPath $ffmpegSource -PathType Leaf) {
 else { throw "Pinned FFmpeg source is unavailable for embedded-payload verification: $ffmpegSource" }
 
 if (-not $SkipAppStart) {
+    function Invoke-ProcessWithConcurrentOutputDrain([Diagnostics.ProcessStartInfo]$StartInfo, [int]$TimeoutMilliseconds) {
+        $StartInfo.UseShellExecute = $false
+        $StartInfo.CreateNoWindow = $true
+        $StartInfo.RedirectStandardInput = $true
+        $StartInfo.RedirectStandardOutput = $true
+        $StartInfo.RedirectStandardError = $true
+        $process = [Diagnostics.Process]::new()
+        $process.StartInfo = $StartInfo
+        try {
+            if (-not $process.Start()) { throw 'Could not start child process.' }
+            $process.StandardInput.Close()
+            # Drain both redirected pipes before waiting. Reading one pipe to EOF before the
+            # other can deadlock when a child fills the pipe that is not currently being read.
+            $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+            $stderrTask = $process.StandardError.ReadToEndAsync()
+            if (-not $process.WaitForExit($TimeoutMilliseconds)) {
+                try { $process.Kill() } catch { }
+                try { [void]$process.WaitForExit(5000) } catch { }
+                throw "Child process timed out after $TimeoutMilliseconds ms."
+            }
+            [void]$process.WaitForExit()
+            return @{
+                ExitCode = $process.ExitCode
+                StandardOutput = $stdoutTask.GetAwaiter().GetResult()
+                StandardError = $stderrTask.GetAwaiter().GetResult()
+            }
+        }
+        finally { $process.Dispose() }
+    }
+
+    # Regression: both streams exceed a Windows anonymous-pipe buffer. The old sequential
+    # ReadToEnd path could wait for stdout EOF while the child was blocked filling stderr.
+    $pipeProbeInfo = [Diagnostics.ProcessStartInfo]::new()
+    $pipeProbeInfo.FileName = Join-Path $PSHOME 'powershell.exe'
+    $pipeProbeCommand = "[Console]::Out.Write(('O' * 262144)); [Console]::Error.Write(('E' * 262144))"
+    $pipeProbeInfo.Arguments = '-NoProfile -NonInteractive -Command "' + $pipeProbeCommand + '"'
+    $pipeProbe = Invoke-ProcessWithConcurrentOutputDrain -StartInfo $pipeProbeInfo -TimeoutMilliseconds 30000
+    Assert ($pipeProbe.ExitCode -eq 0 -and $pipeProbe.StandardOutput.Length -eq 262144 -and $pipeProbe.StandardError.Length -eq 262144) 'Concurrent stdout/stderr pipe-drain regression probe failed or timed out.'
+    Write-Host 'PASS: child stdout and stderr pipes drain concurrently beyond pipe capacity'
+
     function Invoke-LauncherPayloadProbe([string]$Workspace) {
         New-Item -ItemType Directory -Path $Workspace -Force | Out-Null
         $psi = New-Object Diagnostics.ProcessStartInfo
         $psi.FileName = $LauncherExe
         $psi.Arguments = '--verify-portable-payload -Workspace "' + $Workspace.Replace('"', '\"') + '"'
         $psi.WorkingDirectory = $EvidenceRoot
-        $psi.UseShellExecute = $false
-        $psi.CreateNoWindow = $true
-        $psi.RedirectStandardOutput = $true
-        $psi.RedirectStandardError = $true
-        $process = [Diagnostics.Process]::Start($psi)
-        $stdout = $process.StandardOutput.ReadToEnd()
-        $stderr = $process.StandardError.ReadToEnd()
-        if (-not $process.WaitForExit(180000)) { $process.Kill(); throw 'Launcher payload probe timed out.' }
-        return @{ ExitCode = $process.ExitCode; Output = $stdout + $stderr }
+        $captured = Invoke-ProcessWithConcurrentOutputDrain -StartInfo $psi -TimeoutMilliseconds 180000
+        return @{ ExitCode = $captured.ExitCode; Output = $captured.StandardOutput + $captured.StandardError }
     }
 
     $expectedFolder = $payloadSha.Substring(0, 16)
