@@ -13,6 +13,7 @@ function New-Key([byte[]]$model,[byte[]]$animation,[string]$converter,[string]$v
 }
 function Convert-Stub([string]$path,[byte[]]$bytes){[void][IO.Directory]::CreateDirectory($path);[IO.File]::WriteAllBytes((Join-Path $path 'model.dae'),$bytes);[IO.File]::WriteAllBytes((Join-Path $path 'texture.png'),[byte[]]@(1,3,5,7,9))}
 function Read-Stub([string]$path){$bytes=[IO.File]::ReadAllBytes($path);if($bytes.Length -lt 4 -or [Text.Encoding]::ASCII.GetString($bytes,0,4) -cne 'DAE!'){throw 'Bad DAE test payload'};$texture=[IO.File]::ReadAllBytes((Join-Path (Split-Path -Parent $path) 'texture.png'));$decoded=[byte[]]::new(4+$bytes.Length+$texture.Length);[BitConverter]::GetBytes([int]$bytes.Length).CopyTo($decoded,0);$bytes.CopyTo($decoded,4);$texture.CopyTo($decoded,4+$bytes.Length);[Convert]::ToBase64String($decoded)}
+function Read-MeshFingerprint([string]$path){$mesh=[DqixModelGeometry]::Read($path,[Threading.CancellationToken]::None);$stream=[IO.MemoryStream]::new();$writer=[IO.BinaryWriter]::new($stream,[Text.Encoding]::UTF8,$true);try{$writer.Write([int]$mesh.MaterialNames.Count);foreach($name in $mesh.MaterialNames){$writer.Write([string]$name)};$writer.Write([int]$mesh.Parts.Count);foreach($part in $mesh.Parts){$writer.Write([int]$part.MaterialIndex);$writer.Write([int]$part.Positions.Count);foreach($p in $part.Positions){$writer.Write([double]$p.X);$writer.Write([double]$p.Y);$writer.Write([double]$p.Z)};$writer.Write([int]$part.UV.Count);foreach($uv in $part.UV){$writer.Write([double]$uv.X);$writer.Write([double]$uv.Y)};$writer.Write([int]$part.Indices.Count);foreach($index in $part.Indices){$writer.Write([int]$index)}};$writer.Flush();[Convert]::ToBase64String($stream.ToArray())}finally{$writer.Dispose();$stream.Dispose()}}
 try {
     $model=[byte[]][Text.Encoding]::UTF8.GetBytes('model A');$animation=[byte[]][Text.Encoding]::UTF8.GetBytes('animation A');$converter=('a'*64);$version='3d4e91e';$arguments='convert <source.nsbmd> <source.nsbca> --all-animations -o <converted-directory>'
     $key=New-Key $model $animation $converter $version $arguments
@@ -31,6 +32,24 @@ try {
     $out=Join-Path $root 'out-hit'
     [void][DqixMapConversionCache]::GetOrConvert($root,$key,$out,{param($p)$script:calls++;Convert-Stub $p ([byte[]]@())},{param($p)Read-Stub $p},[Threading.CancellationToken]::None,[ref]$hit,[ref]$hash,[ref]$parsed)
     Assert ($hit -and $calls -eq 1 -and $parsed -ceq $fresh -and $hash -ceq $firstHash -and (Test-Path (Join-Path $out 'texture.png'))) 'Cache hit skips conversion and restores byte-identical DAE plus texture outputs'
+
+    $validDae=@'
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+<library_materials><material id="material0" name="native-material"/></library_materials>
+<library_geometries><geometry id="geometry"><mesh>
+<source id="positions"><float_array id="pa" count="12">0 0 0 2 0 0 2 2 0 0 2 0</float_array><technique_common><accessor source="#pa" count="4" stride="3"/></technique_common></source>
+<source id="uv"><float_array id="ua" count="8">0 0 1 0 1 1 0 1</float_array><technique_common><accessor source="#ua" count="4" stride="2"/></technique_common></source>
+<vertices id="vertices"><input semantic="POSITION" source="#positions"/><input semantic="TEXCOORD" source="#uv"/></vertices>
+<polylist material="symbol" count="1"><input semantic="VERTEX" source="#vertices" offset="0"/><vcount>4</vcount><p>0 1 2 3</p></polylist>
+</mesh></geometry></library_geometries>
+<library_visual_scenes><visual_scene id="scene" name="fixture"><node id="model"><matrix>1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix><instance_geometry url="#geometry"><bind_material><technique_common><instance_material symbol="symbol" target="#material0"/></technique_common></bind_material></instance_geometry></node></visual_scene></library_visual_scenes>
+<scene><instance_visual_scene url="#scene"/></scene></COLLADA>
+'@
+    $meshKey=New-Key $model $animation $converter $version ($arguments+' decoded-mesh-fingerprint');$meshCalls=0;$out=Join-Path $root 'out-mesh-cold'
+    [void][DqixMapConversionCache]::GetOrConvert($root,$meshKey,$out,{param($p)$script:meshCalls++;[void][IO.Directory]::CreateDirectory($p);[IO.File]::WriteAllText((Join-Path $p 'mesh.dae'),$validDae,[Text.UTF8Encoding]::new($false))},{param($p)Read-MeshFingerprint $p},[Threading.CancellationToken]::None,[ref]$hit,[ref]$hash,[ref]$parsed)
+    $meshCold=$parsed;$out=Join-Path $root 'out-mesh-warm'
+    [void][DqixMapConversionCache]::GetOrConvert($root,$meshKey,$out,{param($p)$script:meshCalls++;throw 'Warm geometry cache unexpectedly converted'},{param($p)Read-MeshFingerprint $p},[Threading.CancellationToken]::None,[ref]$hit,[ref]$hash,[ref]$parsed)
+    Assert ($hit -and $meshCalls -eq 1 -and $parsed -ceq $meshCold) 'Real DqixModelGeometry decoded mesh fingerprint is byte-identical on a cache hit'
 
     $cacheRoot=Join-Path $root 'VIEWER_USER_DATA\map-conversion-cache-v2';$entry=Join-Path $cacheRoot $key
     [IO.File]::WriteAllText((Join-Path $entry 'payload\model.dae'),'broken')

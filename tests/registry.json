@@ -905,9 +905,9 @@
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixMapConversionCache.ps1",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-31",
-                                       "Checks":  14
+                                       "Checks":  15
                                    },
-                      "Note":  "Checks conversion cache key invalidation for model bytes, animation bytes, converter hash/version, arguments and schema; verifies decoded hit equality, corrupt/truncated/deleted fallback, failed conversion atomicity and the bounded 128-entry LRU eviction policy."
+                      "Note":  "Checks conversion cache key invalidation for model bytes, animation bytes, converter hash/version, arguments and schema; verifies byte-identical converter bundles and decoded mesh, corrupt/truncated/deleted fallback, failed conversion atomicity and the bounded 128-entry LRU eviction policy."
                   },
                   {
                       "Name":  "Test-DqixAreaScenesReal.ps1",
