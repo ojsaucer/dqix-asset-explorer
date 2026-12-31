@@ -1870,6 +1870,23 @@ public static class DqixModelSkin
         }
     }
 
+    /// <summary>Returns the stored local joint matrix sampled at the same time as the renderer pose.</summary>
+    public static Matrix3D JointLocalMatrix(DqixModelMesh mesh, int joint, int clipIndex, double seconds, bool smooth)
+    {
+        Check(Supported(mesh), "Skeletal pose is unavailable for this scene.");
+        Check(joint >= 0 && joint < mesh.JointParent.Length, "Joint ordinal bound.");
+        Check(mesh.JointRestLocal != null && joint < mesh.JointRestLocal.Length, "Joint rest-local matrix unavailable.");
+        Check(!double.IsNaN(seconds) && !double.IsInfinity(seconds) && seconds >= 0, "Animation time bound.");
+        Matrix3D local = mesh.JointRestLocal[joint];
+        if (clipIndex < 0) return local;
+        Check(clipIndex < mesh.Clips.Count, "Animation clip ordinal bound.");
+        var tracks = mesh.Clips[clipIndex].Tracks;
+        for (int i = 0; i < tracks.Count; i++)
+            if (tracks[i].Joint == joint)
+                return smooth ? SampleSmooth(tracks[i], seconds) : SampleStep(tracks[i], seconds);
+        return local;
+    }
+
     static void ComputeSkinMatrices(DqixModelMesh mesh, int clipIndex, double seconds, bool smooth, out Matrix3D[] skin)
     {
         Matrix3D[] world;
