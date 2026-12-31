@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Numerics;
@@ -29,7 +31,10 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
     private readonly TextBlock _status;
     private readonly object _sceneGate = new();
     private readonly MapRenderTaskScheduler _renderScheduler = new();
+    private readonly Dictionary<string, MapSceneCacheEntry> _sceneCache = new(StringComparer.Ordinal);
     private DqixAreaScenes.Scene? _scene;
+    private string _sceneCacheIdentity = "";
+    private long _sceneCacheBytes;
     private DqixModelCamera? _camera;
     private IReadOnlyList<CameraPoint> _cameraFitPoints = Array.Empty<CameraPoint>();
     private double _minimumZoomDistance;
@@ -46,6 +51,16 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
     private Stopwatch? _pendingFirstFrameClock;
     private bool _pendingFirstFrameCold;
     private string _pendingFirstFrameArea = "";
+    private const long MapSceneCacheBudgetBytes = 256L * 1024 * 1024;
+    private const int MapSceneCacheEntryLimit = 3;
+
+    private sealed class MapSceneCacheEntry
+    {
+        public required string Identity { get; init; }
+        public required DqixAreaScenes.Scene Scene { get; init; }
+        public required long EstimatedBytes { get; init; }
+        public long LastUseTicks { get; set; }
+    }
 
     public event Action<string>? StatusChanged;
 
@@ -123,9 +138,11 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
         }
 
         DqixAreaScenes.Scene loaded;
+        string cacheIdentity;
+        bool cacheHit;
         try
         {
-            loaded = await Task.Run(() => DqixAreaScenes.Load(_options, area, source.Token, null), source.Token);
+            (loaded, cacheIdentity, cacheHit) = await Task.Run(() => LoadOrGetCachedScene(area, source.Token), source.Token);
         }
         catch (OperationCanceledException)
         {
@@ -144,19 +161,133 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
 
         if (_disposed || generation != Volatile.Read(ref _generation))
         {
-            loaded.Dispose();
+            if (!cacheHit) loaded.Dispose();
             return;
         }
         lock (_sceneGate)
         {
-            _scene?.Dispose();
+            if (_scene is not null && !ReferenceEquals(_scene, loaded))
+            {
+                var previous = _scene;
+                if (!RememberScene(_sceneCacheIdentity, previous)) previous.Dispose();
+            }
             _scene = loaded;
+            _sceneCacheIdentity = cacheIdentity;
             _camera = null;
             _pendingFirstFrameClock = selectClock;
             _pendingFirstFrameCold = firstFrameCold;
             _pendingFirstFrameArea = area;
         }
         FitCamera(resetAngle: true);
+    }
+
+    private (DqixAreaScenes.Scene Scene, string Identity, bool CacheHit) LoadOrGetCachedScene(string area, CancellationToken token)
+    {
+        string identity = MapSceneCacheIdentity(area, token);
+        lock (_sceneGate)
+        {
+            if (_sceneCache.TryGetValue(identity, out var cached))
+            {
+                cached.LastUseTicks = Stopwatch.GetTimestamp();
+                FlowDiagnostic("map-scene-cache", $"hit area={area}; bytes={cached.EstimatedBytes}; entries={_sceneCache.Count}");
+                return (cached.Scene, identity, true);
+            }
+        }
+        FlowDiagnostic("map-scene-cache", $"miss area={area}");
+        return (DqixAreaScenes.Load(_options, area, token, null), identity, false);
+    }
+
+    private string MapSceneCacheIdentity(string area, CancellationToken token)
+    {
+        string codeRoot = string.IsNullOrWhiteSpace(_options.CodeDirectory) ? _options.Workspace : _options.CodeDirectory;
+        var identity = new StringBuilder(area).Append('\n').Append(Path.GetFullPath(_options.Workspace)).Append('\n');
+        foreach (var helper in _options.HelperHashes.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            string actual = DqixModelResources.Hash(DqixModelResources.HelperFile(_options, codeRoot, helper.Key), token);
+            if (!actual.Equals(helper.Value, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Viewer helper changed; restart viewer: " + helper.Key);
+            identity.Append(helper.Key).Append('=').Append(actual).Append('\n');
+        }
+        string[] converterCandidates = string.IsNullOrWhiteSpace(_options.ConverterPath)
+            ? Array.Empty<string>()
+            : new[] { _options.ConverterPath };
+        string? converter = converterCandidates.Concat(new[] { codeRoot, _options.Workspace }
+                .Where(folder => !string.IsNullOrWhiteSpace(folder))
+                .SelectMany(folder => new[]
+                {
+                    Path.Combine(folder!, "apicula-latest-windows", "apicula.exe"),
+                    Path.Combine(folder!, "apicula.exe"),
+                    Path.Combine(folder!, "Runtime", "tools", "apicula-latest-windows", "apicula.exe")
+                }))
+            .FirstOrDefault(File.Exists);
+        if (converter is null) throw new InvalidDataException("The map view cannot find its converter (apicula.exe).");
+        string converterHash = DqixModelResources.Hash(converter, token);
+        if (!converterHash.Equals(DqixModelResources.ConverterSHA256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Unsupported scene converter: " + converter);
+        identity.Append("converter=").Append(Path.GetFullPath(converter)).Append(':').Append(converterHash).Append('\n');
+
+        string ambl = DqixAreaScenes.ResolveAmblPath(_mapRoot, area, token)
+            ?? throw new InvalidDataException("No BMBL companion for area.");
+        string amdj = DqixModelResources.LocalPath(_mapRoot, area + ".amdj");
+        identity.Append("ambl=").Append(Path.GetFullPath(ambl)).Append(':').Append(DqixModelResources.Hash(ambl, token)).Append('\n');
+        identity.Append("amdj=").Append(Path.GetFullPath(amdj)).Append(':').Append(DqixModelResources.Hash(amdj, token));
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity.ToString())));
+    }
+
+    private bool RememberScene(string identity, DqixAreaScenes.Scene scene)
+    {
+        if (string.IsNullOrEmpty(identity)) return false;
+        if (_sceneCache.ContainsKey(identity)) return true;
+        long estimate = EstimateSceneBytes(scene);
+        if (estimate <= 0 || estimate > MapSceneCacheBudgetBytes) return false;
+        _sceneCache[identity] = new MapSceneCacheEntry
+        {
+            Identity = identity,
+            Scene = scene,
+            EstimatedBytes = estimate,
+            LastUseTicks = Stopwatch.GetTimestamp()
+        };
+        _sceneCacheBytes += estimate;
+        while (_sceneCache.Count > MapSceneCacheEntryLimit || _sceneCacheBytes > MapSceneCacheBudgetBytes)
+        {
+            var victim = _sceneCache.Values.Where(entry => !ReferenceEquals(entry.Scene, _scene))
+                .OrderBy(entry => entry.LastUseTicks).FirstOrDefault();
+            if (victim is null) break;
+            _sceneCache.Remove(victim.Identity);
+            _sceneCacheBytes -= victim.EstimatedBytes;
+            victim.Scene.Dispose();
+        }
+        FlowDiagnostic("map-scene-cache", $"store area={scene.Area}; bytes={estimate}; retained={_sceneCacheBytes}; entries={_sceneCache.Count}");
+        return _sceneCache.ContainsKey(identity);
+    }
+
+    private static long EstimateSceneBytes(DqixAreaScenes.Scene scene)
+    {
+        long bytes = 0;
+        var parts = new HashSet<DqixModelPart>();
+        var textures = new HashSet<DqixModelTexture>();
+        var nativeTextures = new HashSet<DqixTextureEvidence.Texture>();
+        foreach (var state in scene.States)
+        {
+            if (state.Part is { } part && parts.Add(part))
+            {
+                bytes += (long)part.Positions.Count * 24 + (long)part.UV.Count * 16
+                    + (long)part.SourceUV.Count * 16 + (long)part.Indices.Count * sizeof(int)
+                    + (long)part.Normals.Count * 24;
+            }
+            AddFrame(state.Rest);
+            foreach (var frame in state.Frames.Values) AddFrame(frame);
+        }
+        return bytes;
+
+        void AddFrame(DqixAreaScenes.MaterialFrame? frame)
+        {
+            if (frame is null) return;
+            if (frame.Texture is { } texture && textures.Add(texture)) bytes += texture.Pixels.LongLength;
+            if (frame.NativeTexture is { } native && nativeTextures.Add(native))
+                bytes += (native.Data?.LongLength ?? 0) + (native.Extra?.LongLength ?? 0) + (native.NameBytes?.LongLength ?? 0);
+            if (frame.UV is { } uv) bytes += (long)uv.Count * 16;
+        }
     }
 
     private void FitCamera(bool resetAngle)
@@ -596,7 +727,11 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
             _loadCancellation?.Cancel();
             _loadCancellation?.Dispose();
             _loadCancellation = null;
-            _scene?.Dispose();
+            var scenes = new HashSet<DqixAreaScenes.Scene>(_sceneCache.Values.Select(entry => entry.Scene));
+            if (_scene is not null) scenes.Add(_scene);
+            foreach (var scene in scenes) scene.Dispose();
+            _sceneCache.Clear();
+            _sceneCacheBytes = 0;
             _scene = null;
             _cameraFitPoints = Array.Empty<CameraPoint>();
             _minimumZoomDistance = 0;
