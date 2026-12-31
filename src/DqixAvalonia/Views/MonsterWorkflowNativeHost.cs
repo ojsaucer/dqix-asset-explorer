@@ -363,6 +363,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     public void SelectMonsterEntity(string? entityId)
     {
         CancelPlaybackForSelectionChange();
+        ClearDisplayedModelFrame();
         _pendingModelCode = "";
         _pendingEntityId = entityId ?? "";
         _selectedEntity = _semanticIndex.Get(_pendingEntityId);
@@ -388,7 +389,6 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _selectionNote.Text = resource is null
             ? "No verified body model resource is recorded for this monster."
             : "Verified body model: " + DqixSemanticEntity.FileNameOf(resource.RelativePath) + " · resolving renderer context...";
-        _modelBrowser.ClearClip();
         _animationList.Items.Clear();
         RebuildClipButtons(Array.Empty<ClipChoice>());
         if (_modelBrowser.IndexReady) SelectVerifiedBodyModel();
@@ -397,11 +397,11 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     public void SelectModelCode(string? modelCode)
     {
         CancelPlaybackForSelectionChange();
+        ClearDisplayedModelFrame();
         _pendingEntityId = "";
         _selectedEntity = null;
         _pendingModelCode = Path.GetFileNameWithoutExtension(modelCode ?? "").Trim();
         _selectedContextId = "";
-        _modelBrowser.ClearClip();
         _animationList.Items.Clear();
         RebuildClipButtons(Array.Empty<ClipChoice>());
         if (_pendingModelCode.Length == 0)
@@ -415,6 +415,16 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             ? "Model index unavailable: " + (_modelBrowser.LastError ?? "the verified renderer index could not be read")
             : "Resolving the verified model context...";
         if (_modelBrowser.IndexReady) SelectCatalogModel();
+    }
+
+    private void ClearDisplayedModelFrame()
+    {
+        // A context switch immediately below cancels and clears the browser's current scene.
+        // Calling ClearClip here first synchronously re-renders the old mesh on its WGL context
+        // from inside the Avalonia selection event, which is the path seen in Jay's crash dump.
+        // Clear only the Avalonia-owned image while the verified replacement context is loading.
+        _viewport.PresentFrame(1, 1, new byte[] { 41, 32, 27, 255 }, "pending",
+            "Waiting for the selected verified model frame.");
     }
 
     public void ShowRigAndBones(bool visible)
