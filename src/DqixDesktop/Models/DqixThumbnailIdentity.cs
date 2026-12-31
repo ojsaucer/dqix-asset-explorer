@@ -21,14 +21,16 @@ public static class DqixThumbnailContract
 // recorded separately in DqixThumbnailResolvedPose after generation.
 public sealed class DqixThumbnailPoseChoice
 {
-    // "stand-else-idle": exact clip named "stand", else exact "idle", else rest.
+    // "stand-else-first": exact clip named "stand" if present, else clip index 0.
+    // Monster contexts are canonicalized to "stand-else-idle" and "first-frame" by the
+    // identity builder when their verified source is a nested enemy .mon package.
     // "rest": rest pose only, no clip frames.
     // "explicit": use ClipName or ClipIndex exactly (the "material" pose is selected
     //             with ClipIndex = -1 and PoseKind = "material").
-    public string ClipPolicy = "stand-else-idle";
+    public string ClipPolicy = "stand-else-first";
     public string ClipName = "";
     public int ClipIndex = -1;
-    public string FramePolicy = "first-frame"; // "first-frame", "0-50-80-real-alpha", "0-50-80-material", "explicit", "rest"
+    public string FramePolicy = "0-50-80-real-alpha"; // "first-frame", "0-50-80-real-alpha", "0-50-80-material", "explicit", "rest"
     public double FrameFraction = -1.0;               // 0.0..1.0 only when FramePolicy == "explicit"
     public bool AllowOtherClipFallback = true;
     public bool AllowIgnoreAlphaFallback = true;
@@ -99,7 +101,7 @@ public sealed class DqixThumbnailRenderOptions
 public sealed class DqixThumbnailResolvedPose
 {
     public string PoseKind = "";          // "clip", "rest" or "material"
-    public string ClipRule = "";          // "exact-stand", "first-clip", "explicit", "none"
+    public string ClipRule = "";          // "exact-stand", "exact-idle", "first-clip", "explicit", "none"
     public int ClipIndex = -1;
     public string ClipName = "";
     public double FrameFraction = -1.0;   // 0.0, 0.5, 0.8 or a fallback position when resolved by policy
@@ -278,6 +280,16 @@ public sealed class DqixThumbnailIdentity
         DqixThumbnailRenderOptions renderOptions, int width, int height)
     {
         if (context == null) throw new ArgumentNullException("context");
+        DqixThumbnailPoseChoice effectivePose = CopyPose(pose);
+        string modelSource = context.Source ?? "";
+        if (modelSource.IndexOf("enemy.gp2 > ", StringComparison.OrdinalIgnoreCase) >= 0 &&
+            modelSource.IndexOf(".mon > ", StringComparison.OrdinalIgnoreCase) >= 0 &&
+            String.Equals(effectivePose.ClipPolicy, "stand-else-first", StringComparison.Ordinal) &&
+            String.Equals(effectivePose.FramePolicy, "0-50-80-real-alpha", StringComparison.Ordinal))
+        {
+            effectivePose.ClipPolicy = "stand-else-idle";
+            effectivePose.FramePolicy = "first-frame";
+        }
         var identity = new DqixThumbnailIdentity
         {
             IdentityVersion = DqixThumbnailContract.IdentityVersion,
@@ -287,7 +299,7 @@ public sealed class DqixThumbnailIdentity
             InventorySha256 = (context.InventorySHA256 ?? "").ToLowerInvariant(),
             ConverterSha256 = (DqixModelResources.ConverterSHA256 ?? "").ToLowerInvariant(),
             GeometryVersion = DqixModelGeometry.Version ?? "",
-            Pose = CopyPose(pose),
+            Pose = effectivePose,
             RenderOptions = renderOptions == null ? DqixThumbnailRenderOptions.CanonicalMaster() : CopyRender(renderOptions),
             Width = width,
             Height = height

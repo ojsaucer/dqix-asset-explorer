@@ -65,7 +65,7 @@ try{
     Assert 'Grid and list sizes stay separate rows/tiles (44 vs tile area)' ([DqixModelThumbnailRecipe]::ListWidth -eq 44 -and [DqixThumbnailList]::RowHeight -eq 52)
     $print=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,[DqixModelBrowser]::ThumbnailRasterVersion,44,44)
     Assert 'Fingerprint carries recipe versions and dimensions' ($print.Contains('dqix-model-thumb-1') -and $print.Contains('44x44'))
-    Assert 'Thumbnail raster version is bumped for transparent first-frame Stand/Idle masters' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-12' -and $print.Contains('dqix-model-raster-12'))
+    Assert 'Thumbnail raster version is bumped for transparent masters' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-12' -and $print.Contains('dqix-model-raster-12'))
     Assert 'Thumbnail fingerprint names the canonical and the turned fallback yaw' ($print.EndsWith('0.5/0.15/0') -and [DqixModelThumbnailRecipe]::CanonicalYaw -eq 0.5 -and [DqixModelThumbnailRecipe]::TurnedYaw -eq 0.0)
     # --- Thumbnail-path speed guards: file-hash memo and UV-only atlas pass ---
     $token=[Threading.CancellationToken]::None
@@ -717,7 +717,7 @@ public static class ThumbProbe {
     $origFractions=@($thumbFractions.Invoke($null,[object[]]@($defaultChoice)))
     $fbFractions=@($thumbFallback.Invoke($null,$null))
     $expectedFb=@(0.25,0.65,0.90,0.125,0.375,0.575,0.725,0.85,0.95)
-    Assert 'Canonical monster master sampling is exactly the first frame; legacy fallback fraction table remains available' ($origFractions.Length -eq 1 -and [Math]::Abs($origFractions[0]) -lt 1e-12 -and (Same-Fractions $fbFractions $expectedFb))
+    Assert 'Thumbnail sampling keeps 0/50/80 first, then the nine fallback positions, 12 unique maximum' ($origFractions.Length -eq 3 -and [Math]::Abs($origFractions[0]) -lt 1e-12 -and [Math]::Abs($origFractions[1]-0.5) -lt 1e-12 -and [Math]::Abs($origFractions[2]-0.8) -lt 1e-12 -and (Same-Fractions $fbFractions $expectedFb) -and ($origFractions.Length+$fbFractions.Length) -eq 12 -and @($origFractions+$fbFractions | Sort-Object -Unique).Count -eq 12)
     $explicitChoice=[DqixThumbnailPoseChoice]::new();$explicitChoice.FramePolicy='explicit';$explicitChoice.FrameFraction=0.4
     $explicitFractions=@($thumbFractions.Invoke($null,[object[]]@($explicitChoice)))
     Assert 'Explicit single-fraction policy keeps its one fraction and gains no fallback sampling' ((Same-Fractions $explicitFractions @(0.4)))
@@ -728,8 +728,8 @@ public static class ThumbProbe {
     $orig16=@($origFractions | ForEach-Object {[DqixModelSkin]::MaterialFrameAtFraction($matSince,$_)})
     $fb16=@($fbFractions | ForEach-Object {[DqixModelSkin]::MaterialFrameAtFraction($matSince,$_)})
     $unique16=@($uniqueFallback.Invoke($null,[object[]]@([double[]]$origFractions,[double[]]$fbFractions,[int[]]$orig16,[int[]]$fb16)))
-    $expected16=@(0.25,0.65,0.90,0.125,0.375,0.575,0.725,0.85,0.95)
-    Assert '16-frame fallback fractions keep all frame-distinct later samples in order' ((Same-Fractions $unique16 $expected16))
+    $expected16=@(0.25,0.65,0.90,0.125,0.375,0.575,0.725,0.95)
+    Assert '16-frame material fallback skips the duplicate 85% frame and keeps the other eight in order' ((Same-Fractions $unique16 $expected16))
     # End-to-end pose rule on a synthetic scale-animated clip: only the listed frame is visible
     # and the rest pose is blank, so visibility must come from the sampled clip frame.
     function New-ScaleClipMesh([int]$Frames,[int]$VisibleFrame){
@@ -777,13 +777,13 @@ public static class ThumbProbe {
     $takeFirst=Invoke-PoseRender (New-ScaleClipMesh 100 0)
     Assert 'Animation visible at 0% succeeds with one frame evaluation and no fallback' ($takeFirst.Frame.HasVisibleGeometry -and (Count-NonBg $takeFirst.Frame) -gt 0 -and $takeFirst.Evals -eq 1 -and $takeFirst.Pose.PoseKind -eq 'clip' -and $takeFirst.Pose.FrameFraction -eq 0 -and $takeFirst.Pose.FrameAttempt -eq 0)
     $takeMid=Invoke-PoseRender (New-ScaleClipMesh 100 49)
-    Assert 'Stand selection stays on its first frame when later frames differ' ((-not $takeMid.Frame.HasVisibleGeometry) -and $takeMid.Evals -eq 2 -and [Math]::Abs($takeMid.Pose.FrameFraction) -lt 1e-12 -and $takeMid.Pose.FrameAttempt -eq 0)
+    Assert 'Animation visible at 50% succeeds with two frame evaluations and no fallback' ($takeMid.Frame.HasVisibleGeometry -and $takeMid.Evals -eq 2 -and [Math]::Abs($takeMid.Pose.FrameFraction-0.5) -lt 1e-12 -and $takeMid.Pose.FrameAttempt -eq 1)
     $takeFallback=Invoke-PoseRender (New-ScaleClipMesh 100 12)
-    Assert 'Blank first Stand frame does not substitute a later Stand frame' ((-not $takeFallback.Frame.HasVisibleGeometry) -and $takeFallback.Evals -eq 2 -and [Math]::Abs($takeFallback.Pose.FrameFraction) -lt 1e-12 -and $takeFallback.Pose.FrameAttempt -eq 0 -and $takeFallback.Pose.PoseKind -eq 'clip' -and $takeFallback.Pose.ClipName -eq 'stand')
+    Assert 'Blank 0/50/80 clip is caught at fallback position 7 (12.5%) after positions 4-6 fail' ($takeFallback.Frame.HasVisibleGeometry -and (Count-NonBg $takeFallback.Frame) -gt 0 -and $takeFallback.Evals -eq 7 -and [Math]::Abs($takeFallback.Pose.FrameFraction-0.125) -lt 1e-12 -and $takeFallback.Pose.FrameAttempt -eq 6 -and $takeFallback.Pose.PoseKind -eq 'clip' -and $takeFallback.Pose.ClipName -eq 'stand')
     $takeLast=Invoke-PoseRender (New-ScaleClipMesh 100 94)
-    Assert 'Later Stand frames do not replace a blank first Stand frame' ((-not $takeLast.Frame.HasVisibleGeometry) -and $takeLast.Evals -eq 2 -and [Math]::Abs($takeLast.Pose.FrameFraction) -lt 1e-12 -and $takeLast.Pose.FrameAttempt -eq 0)
+    Assert 'Fallback order reaches 95% last and uses at most 12 unique frame evaluations' ($takeLast.Frame.HasVisibleGeometry -and $takeLast.Evals -eq 12 -and [Math]::Abs($takeLast.Pose.FrameFraction-0.95) -lt 1e-12 -and $takeLast.Pose.FrameAttempt -eq 11)
     $shortSkip=Invoke-PoseRender (New-ScaleClipMesh 4 3)
-    Assert 'Short Stand clip remains on its blank first frame without selecting rest' ((-not $shortSkip.Frame.HasVisibleGeometry) -and [Math]::Abs($shortSkip.Pose.FrameFraction) -lt 1e-12 -and $shortSkip.Pose.PoseKind -eq 'clip')
+    Assert 'Short 4-frame clip stays invisible after duplicate fallback positions are skipped' ((-not $shortSkip.Frame.HasVisibleGeometry) -and $shortSkip.Pose.PoseKind -eq 'rest')
     $helperSha=[Security.Cryptography.SHA256]::Create()
     try{foreach($name in $helpers){$after=[BitConverter]::ToString($helperSha.ComputeHash([IO.File]::ReadAllBytes(((Resolve-DqixHelper $name))))).Replace('-','');Assert "Helper unchanged during tests: $name" ($after -ceq $hashes[$name])}}finally{$helperSha.Dispose()}
     [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;Qualification='M2 fixture coverage: recipe keys, failure sentinels, bounded/cancellable work, list/grid parity, shared appearance, item states. No ROM conversion runs.'}|

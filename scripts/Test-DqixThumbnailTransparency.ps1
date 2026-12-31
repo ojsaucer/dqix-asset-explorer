@@ -123,9 +123,11 @@ try {
 
     Assert 'Thumbnail raster version is bumped so cached opaque masters rebuild' ([DqixModelBrowser]::ThumbnailRasterVersion -eq 'dqix-model-raster-12')
     $defaultPose = [DqixThumbnailPoseChoice]::new()
+    $monsterContext = [DqixModelContext]::new(); $monsterContext.Id = 'monster-stand-fixture'; $monsterContext.Source = 'data\pack_lv5\enemy.gp2 > z000a.mon > z000a.cchr > z000a.nsbmd'
+    $monsterMaster = [DqixThumbnailIdentity]::Master($monsterContext, $defaultPose, [DqixThumbnailRenderOptions]::CanonicalMaster())
     $fractionMethod = [DqixThumbnailGenerator].GetMethod('ThumbnailFractions', [Reflection.BindingFlags]'NonPublic,Static')
-    $fractions = @($fractionMethod.Invoke($null, @($defaultPose)))
-    Assert 'Canonical masters choose Stand or Idle and sample only the first frame' ($defaultPose.ClipPolicy -eq 'stand-else-idle' -and $defaultPose.FramePolicy -eq 'first-frame' -and $fractions.Count -eq 1 -and $fractions[0] -eq 0.0)
+    $fractions = @($fractionMethod.Invoke($null, @($monsterMaster.Pose)))
+    Assert 'Verified nested enemy model masters choose Stand or Idle and sample only the first frame' ($monsterMaster.Pose.ClipPolicy -eq 'stand-else-idle' -and $monsterMaster.Pose.FramePolicy -eq 'first-frame' -and $fractions.Count -eq 1 -and $fractions[0] -eq 0.0)
     $transparent = New-Object DqixModelFrame(2, 1)
     $transparent.Pixels[0] = 25; $transparent.Pixels[1] = 50; $transparent.Pixels[2] = 75; $transparent.Pixels[3] = 128
     $straightAlpha = [DqixThumbnailGenerator].GetMethod('MakeStraightAlpha', [Reflection.BindingFlags]'NonPublic,Static')

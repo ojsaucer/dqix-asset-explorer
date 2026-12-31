@@ -829,9 +829,14 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
             for (int i = 0; i < clips.Count; i++)
                 if (String.Equals(clips[i].Name, "stand", StringComparison.Ordinal))
                 { clipRule = "exact-stand"; return i; }
-            for (int i = 0; i < clips.Count; i++)
-                if (String.Equals(clips[i].Name, "idle", StringComparison.Ordinal))
-                { clipRule = "exact-idle"; return i; }
+            if (master.Pose != null && String.Equals(master.Pose.ClipPolicy, "stand-else-idle", StringComparison.Ordinal))
+            {
+                for (int i = 0; i < clips.Count; i++)
+                    if (String.Equals(clips[i].Name, "idle", StringComparison.Ordinal))
+                    { clipRule = "exact-idle"; return i; }
+                return -1;
+            }
+            if (clips.Count > 0) { clipRule = "first-clip"; return 0; }
             return -1;
         }
 
@@ -1038,7 +1043,8 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
             }
             var adapter = new ConverterAdapter(mesh, realOptions, ignoreOptions,
                 master.RenderOptions.Yaw, master.RenderOptions.Pitch, master.RenderOptions.FieldOfView,
-                DqixThumbnailContract.MasterWidth, DqixThumbnailContract.MasterHeight, token);
+                DqixThumbnailContract.MasterWidth, DqixThumbnailContract.MasterHeight, token,
+                master.Pose != null && String.Equals(master.Pose.ClipPolicy, "stand-else-idle", StringComparison.Ordinal));
             DqixModelFrame frame;
             frame = RunPoseRule(adapter, master.Pose ?? new DqixThumbnailPoseChoice(),
                 realOptions, ignoreOptions, token, out resolvedPose, out frameEvaluations);
@@ -1107,12 +1113,13 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
         readonly double yaw, pitch, fieldOfView;
         readonly int maxWidth, maxHeight;
         readonly CancellationToken token;
+        readonly bool preferStandIdle;
         public ConverterAdapter(DqixModelMesh mesh, DqixModelRasterOptions realOptions, DqixModelRasterOptions ignoreOptions,
-            double yaw, double pitch, double fieldOfView, int maxWidth, int maxHeight, CancellationToken token)
+            double yaw, double pitch, double fieldOfView, int maxWidth, int maxHeight, CancellationToken token, bool preferStandIdle = false)
         {
             this.mesh = mesh; this.realOptions = realOptions; this.ignoreOptions = ignoreOptions;
             this.yaw = yaw; this.pitch = pitch; this.fieldOfView = fieldOfView;
-            this.maxWidth = maxWidth; this.maxHeight = maxHeight; this.token = token;
+            this.maxWidth = maxWidth; this.maxHeight = maxHeight; this.token = token; this.preferStandIdle = preferStandIdle;
         }
         public override int FindStandOrFirst(out string clipRule)
         {
@@ -1121,9 +1128,14 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
             for (int i = 0; i < mesh.Clips.Count; i++)
                 if (mesh.Clips[i] != null && String.Equals(mesh.Clips[i].Name, "stand", StringComparison.Ordinal))
                 { clipRule = "exact-stand"; return i; }
-            for (int i = 0; i < mesh.Clips.Count; i++)
-                if (mesh.Clips[i] != null && String.Equals(mesh.Clips[i].Name, "idle", StringComparison.Ordinal))
-                { clipRule = "exact-idle"; return i; }
+            if (preferStandIdle)
+            {
+                for (int i = 0; i < mesh.Clips.Count; i++)
+                    if (mesh.Clips[i] != null && String.Equals(mesh.Clips[i].Name, "idle", StringComparison.Ordinal))
+                    { clipRule = "exact-idle"; return i; }
+                return -1;
+            }
+            if (mesh.Clips.Count > 0) { clipRule = "first-clip"; return 0; }
             return -1;
         }
         public override int FindExplicitClip(string clipName, int clipIndex)
