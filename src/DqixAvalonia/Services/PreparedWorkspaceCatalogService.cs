@@ -1051,6 +1051,8 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
                 var relative = NormalizeRelative(GetString(entry, "File"));
                 var generator = GetString(entry, "Generator");
                 var pngHash = GetString(entry, "PngSha256");
+                var poseFingerprint = GetString(entry, "PoseFingerprint") ?? "";
+                var renderFingerprint = GetString(entry, "RenderFingerprint") ?? "";
                 var visible = entry.TryGetProperty("Visible", out var visibleElement)
                     && visibleElement.ValueKind == JsonValueKind.True;
                 if (!visible
@@ -1075,7 +1077,7 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
                     result.Add(nativeHash!, matches);
                 }
 
-                matches.Add(new CachedModelThumbnail(relative, fullPath, pngHash!, generator));
+                matches.Add(new CachedModelThumbnail(relative, fullPath, pngHash!, generator, poseFingerprint, renderFingerprint));
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1117,8 +1119,30 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
 
         var preferredGenerator = candidates.Any(candidate => candidate.Generator == "Native") ? "Native" : "Converter";
         var preferred = candidates.Where(candidate => candidate.Generator == preferredGenerator).ToArray();
-        if (preferred.Length == 0
-            || preferred.Select(candidate => candidate.PngSha256).Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1)
+        if (preferred.Length == 0)
+        {
+            return false;
+        }
+
+        // A model hash may have masters from several raster/pose recipes in the same workspace.
+        // Prefer the exact current monster master contract before treating different historical
+        // PNGs as ambiguous. This keeps the regenerated Stand/transparent master authoritative.
+        var currentPose = new DqixThumbnailPoseChoice
+        {
+            ClipPolicy = "stand-else-idle",
+            FramePolicy = "first-frame"
+        }.CanonicalText();
+        var currentRender = DqixThumbnailRenderOptions.CanonicalMaster().CanonicalText();
+        var canonical = preferred.Where(candidate =>
+                string.Equals(candidate.PoseFingerprint, currentPose, StringComparison.Ordinal)
+                && string.Equals(candidate.RenderFingerprint, currentRender, StringComparison.Ordinal))
+            .ToArray();
+        if (canonical.Length > 0)
+        {
+            preferred = canonical;
+        }
+
+        if (preferred.Select(candidate => candidate.PngSha256).Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1)
         {
             return false;
         }
@@ -1791,5 +1815,11 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
         double Milliseconds);
     private sealed record InventoryLoadResult(List<ResourceRecord> Records, List<string> Warnings, double Milliseconds);
     private sealed record FontLoadResult(List<ResourceRecord> Records, List<string> Warnings, double Milliseconds);
-    private sealed record CachedModelThumbnail(string RelativePath, string FullPath, string PngSha256, string Generator);
+    private sealed record CachedModelThumbnail(
+        string RelativePath,
+        string FullPath,
+        string PngSha256,
+        string Generator,
+        string PoseFingerprint,
+        string RenderFingerprint);
 }
