@@ -895,6 +895,21 @@
                       "Note":  "The gate runs only the synthetic checks: the script header, the rejected malformed scene and pattern headers, and the raster addressing rules for repeat, mirror and clamp. They build no map and need no ROM, so this entry stays rom-free and in the gate. The real-area checks moved to their own real-checkpoint entry, Test-DqixAreaScenesReal.ps1, because they read the unpacked map tree from a prepared workspace. Command above, run 2026-12-14 in the gate: exit 0. 2026-12-22 added synthetic direct-colour rule and Maps panel control/camera checks (20 synthetic checks) and real H05 direct-colour, placement-bounds, first-visible-phase and Maps panel UI checks (92 checks with -Workspace, 2026-12-22)."
                   },
                   {
+                      "Name":  "tests/agent2/Test-DqixMapConversionCache.ps1",
+                      "Area":  "maps",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixMapConversionCache.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31",
+                                       "Checks":  14
+                                   },
+                      "Note":  "Checks conversion cache key invalidation for model bytes, animation bytes, converter hash/version, arguments and schema; verifies decoded hit equality, corrupt/truncated/deleted fallback, failed conversion atomicity and the bounded 128-entry LRU eviction policy."
+                  },
+                  {
                       "Name":  "Test-DqixAreaScenesReal.ps1",
                       "Area":  "maps",
                       "Classification":  "real-checkpoint",
