@@ -139,31 +139,42 @@ void main() {
         vec3 reference = abs(up.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
         vec3 axisX = normalize(cross(up, reference));
         vec3 axisZ = normalize(cross(up, axisX));
-        vec2 grid = vec2(dot(vPosition - uFloorPoint.xyz, axisX), dot(vPosition - uFloorPoint.xyz, axisZ)) / max(uGridScale, 0.001);
-        vec2 cell = abs(fract(grid + 0.5) - 0.5);
-        vec2 pixelWidth = max(fwidth(grid), vec2(0.0001));
-        float minorX = 1.0 - smoothstep(pixelWidth.x * 0.45, pixelWidth.x * 1.05, cell.x);
-        float minorZ = 1.0 - smoothstep(pixelWidth.y * 0.45, pixelWidth.y * 1.05, cell.y);
-        vec2 majorGrid = grid * 0.1;
-        vec2 majorCell = abs(fract(majorGrid + 0.5) - 0.5);
-        vec2 majorWidth = max(fwidth(majorGrid), vec2(0.0001));
-        float majorX = 1.0 - smoothstep(majorWidth.x * 0.45, majorWidth.x * 1.05, majorCell.x);
-        float majorZ = 1.0 - smoothstep(majorWidth.y * 0.45, majorWidth.y * 1.05, majorCell.y);
-        float majorCoverage = max(majorX, majorZ);
-        float minorCoverage = max(minorX, minorZ);
+        vec2 plane = vec2(dot(vPosition - uFloorPoint.xyz, axisX), dot(vPosition - uFloorPoint.xyz, axisZ));
+        float gridScale = max(uGridScale, 0.001);
+        float radius = gridScale * 14.0;
+        float radial = length(plane);
+        float edgeWidth = max(fwidth(radial), 0.0001);
+        float edgeCoverage = 1.0 - smoothstep(radius - edgeWidth, radius + edgeWidth, radial);
+        if (edgeCoverage <= 0.001) discard;
+
+        // Concentric one-unit rings, with a stronger ten-unit ring, and sixteen sparse spokes.
+        // Distance-to-line AA keeps each mark close to one screen pixel at this perspective.
+        float ringGrid = radial / gridScale;
+        float ringCell = abs(fract(ringGrid + 0.5) - 0.5);
+        float ringWidth = max(fwidth(ringGrid), 0.0001);
+        float minorRing = 1.0 - smoothstep(ringWidth * 0.45, ringWidth * 1.05, ringCell);
+        float majorGrid = ringGrid * 0.1;
+        float majorCell = abs(fract(majorGrid + 0.5) - 0.5);
+        float majorWidth = max(fwidth(majorGrid), 0.0001);
+        float majorRing = 1.0 - smoothstep(majorWidth * 0.45, majorWidth * 1.05, majorCell);
+        float spokeGrid = atan(plane.y, plane.x) * (8.0 / 3.14159265);
+        float spokeCell = abs(fract(spokeGrid + 0.5) - 0.5);
+        float spokeWidth = max(fwidth(spokeGrid), 0.0001);
+        float spokes = 1.0 - smoothstep(spokeWidth * 0.45, spokeWidth * 1.05, spokeCell);
+        spokes *= smoothstep(gridScale * 0.75, gridScale * 2.0, radial);
         // Fade cells before they collapse below roughly one screen pixel at grazing angles.
-        float pixelFootprint = max(pixelWidth.x, pixelWidth.y);
+        float pixelFootprint = max(ringWidth, spokeWidth);
         float aliasFade = 1.0 - smoothstep(0.55, 1.15, pixelFootprint);
         float distanceInCells = length(vPosition - uCameraPosition.xyz) / max(uGridScale, 0.001);
         float distanceFade = 1.0 - smoothstep(18.0, 60.0, distanceInCells);
         float fade = aliasFade * distanceFade;
-        float lineAlpha = max(minorCoverage * 0.12, majorCoverage * 0.24) * fade;
-        float planeAlpha = 0.035 * distanceFade;
+        float lineAlpha = max(max(minorRing * 0.12, majorRing * 0.24), spokes * 0.10) * fade * edgeCoverage;
+        float planeAlpha = 0.035 * distanceFade * edgeCoverage;
         float alpha = max(lineAlpha, planeAlpha);
         if (alpha <= 0.002) discard;
         vec3 darkPlane = vec3(0.014, 0.020, 0.026);
         vec3 mintLine = vec3(0.26, 0.68, 0.52);
-        float lineMix = majorCoverage * 0.7 + minorCoverage * 0.3;
+        float lineMix = max(majorRing * 0.7, max(minorRing * 0.3, spokes * 0.45));
         fragColor = vec4(mix(darkPlane, mintLine, clamp(lineMix, 0.0, 1.0)), alpha);
         return;
     }

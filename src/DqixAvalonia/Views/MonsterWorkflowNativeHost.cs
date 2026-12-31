@@ -573,9 +573,12 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             ? Math.Clamp(_modelBrowser.AnimationFrame / Math.Max(1.0, DqixModelSkin.SampleRate(mesh.Clips[activeIndex])), 0, Math.Max(0, mesh.Clips[activeIndex].Duration))
             : 0;
         if (DqixModelSkin.Supported(mesh)) DqixModelSkin.Pose(mesh, standIndex >= 0 ? standIndex : -1, 0);
-        UpdateGridFloorPlane(mesh);
+        // Build the camera target while the mesh is in its Stand/idle/rest anchor pose.
+        // UpdateGridFloorPlane temporarily poses that anchor too, then restores the active
+        // Appear/action clip; computing Frame after it would silently frame the active pose.
         var target = DqixModelThumbnailFraming.Frame(mesh, resetAngle ? DqixModelThumbnailRecipe.CanonicalYaw : _modelBrowser.CurrentCamera.Yaw,
             resetAngle ? DqixModelThumbnailRecipe.CanonicalPitch : _modelBrowser.CurrentCamera.Pitch, width, height);
+        UpdateGridFloorPlane(mesh);
         if (activeIndex >= 0) DqixModelSkin.Pose(mesh, activeIndex, activeSeconds);
 
         var camera = _modelBrowser.CurrentCamera;
