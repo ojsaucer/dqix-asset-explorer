@@ -80,6 +80,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     public MonsterWorkflowNativeHost(DqixModelBrowser browser, string workspace)
     {
         _modelBrowser = browser ?? throw new ArgumentNullException(nameof(browser));
+        _modelBrowser.UseExternalAnimationControls = true;
         _semanticIndex = DqixSemanticIndex.Load(workspace, "");
 
         _viewport = new ModelViewport

@@ -2596,6 +2596,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
         set { if (animationsPanelToggle.Checked != value) animationsPanelToggle.Checked = value; }
     }
 
+    // Set by Avalonia when it owns the clip picker and transport controls.
+    public bool UseExternalAnimationControls { get; set; }
+
     public void Activate(string selectedAsset)
 
     {
@@ -5726,11 +5729,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
         pumpGeneration++;
         if (session == null) return;
         session.Cancelled = true;
-        Thread thread = session.Thread;
-        if (thread != null && thread != Thread.CurrentThread)
-        {
-            try { thread.Join(120); } catch (Exception) { }
-        }
+        // The pump waits on a high-resolution timer and exits as soon as it observes
+        // Cancelled. Do not Join here: clip changes call this on the UI thread, and a
+        // timed join stalls input and frame presentation while the old pump winds down.
+        // Its generation is already invalid, so any callback it posted cannot render.
     }
     // Playback frames render on the UI thread, so posted work and timers keep running between
     // frames. WinForms Timer cannot tick faster than the ~15.6 ms WM_TIMER period even with
@@ -6555,7 +6557,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     {
 
-        if (disposed || IsDisposed) return;
+        if (disposed || IsDisposed || UseExternalAnimationControls) return;
 
         int target = index + 1;
 
@@ -6573,7 +6575,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     {
 
-        if (disposed || IsDisposed) return;
+        if (disposed || IsDisposed || UseExternalAnimationControls) return;
 
         if (frame < 0) frame = 0;
 
@@ -6642,7 +6644,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     void UpdateAnimationControls()
     {
-        if (disposed || IsDisposed) return;
+        // Avalonia supplies its own animation controls and listens to FrameRendered.
+        // Skip the hidden legacy WinForms panel's layout and control refreshes on that path.
+        if (disposed || IsDisposed || UseExternalAnimationControls) return;
         var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
         bool hasClips = mesh != null && mesh.Clips.Count > 0;
         bool poseable = hasClips && Poseable(mesh);
