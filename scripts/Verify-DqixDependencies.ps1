@@ -16,7 +16,7 @@ $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgno
 $paired = @('DqixModelResources.cs','DqixResearchStore.cs','DqixTextureCatalog.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixViewerStartup.cs')
 foreach ($name in $spec.Files) {
     if ($name -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)*$' -or $name -match '(^|/)\.\.?(/|$)' -or !$seen.Add($name) -or
-        ($name -ne 'LICENSE' -and [IO.Path]::GetExtension($name) -notin @('.cs','.ps1','.json','.md','.cmd','.vbs','.txt'))) { throw "Unsafe/non-source release file: $name" }
+        ($name -ne 'LICENSE' -and [IO.Path]::GetExtension($name) -notin @('.cs','.ps1','.json','.md','.cmd','.vbs','.txt','.tsv'))) { throw "Unsafe/non-source release file: $name" }
     $path = Get-DqixLocalPath (Join-Path $root ($name -replace '/', '\'))
     if (!(Test-Path -LiteralPath $path -PathType Leaf) -and ($paired -ccontains $name)) {
         $sourcePath = Get-DqixLocalPath ($( $dqixHit = @(Get-ChildItem -LiteralPath (Join-Path ($root) 'src\DqixDesktop') -Recurse -File -Filter $name -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1) + @(Get-ChildItem -LiteralPath (Join-Path ($root) 'data') -File -Filter $name -ErrorAction SilentlyContinue); if ($dqixHit.Count -gt 0) { $dqixHit[0].FullName } else { Join-Path $root ('src\DqixDesktop\' + $name) } ))
