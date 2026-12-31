@@ -124,6 +124,7 @@ namespace Dqix.Rendering.OpenGL
         [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void BufferData(uint target, IntPtr size, IntPtr data, uint usage);
         [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void DeleteBuffers(int count, ref int buffer);
         [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void EnableVertexAttribArray(uint index);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void DisableVertexAttribArray(uint index);
         [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void VertexAttribPointer(uint index, int size, uint type, bool normalized, int stride, IntPtr pointer);
 
         [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate uint CreateShader(uint type);

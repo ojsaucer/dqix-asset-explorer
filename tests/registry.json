@@ -6302,6 +6302,16 @@
                       "Note":  "Checks that the Avalonia model-selection path clears only the presented frame and lets the verified replacement load clear the prior GPU scene, avoiding an eager outgoing-model WGL redraw."
                   },
                   {
+                      "Name":  "tests/agent2/Test-DqixGpuGridModelSwap.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  null,
+                      "Note":  "Exercises repeated animated model swaps through the real DqixModelBrowser WGL viewport with the GPU grid enabled, covering the native grid draw and resource transition seen in the crash dump."
+                  },
+                  {
                       "Name":  "Test-DqixRoutedGpuParity.ps1",
                       "Area":  "model",
                       "Classification":  "real-checkpoint",
