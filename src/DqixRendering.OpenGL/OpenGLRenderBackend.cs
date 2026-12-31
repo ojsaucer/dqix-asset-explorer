@@ -169,7 +169,8 @@ void main() {
         float distanceFade = 1.0 - smoothstep(18.0, 60.0, distanceInCells);
         float fade = aliasFade * distanceFade;
         float lineAlpha = max(max(minorRing * 0.12, majorRing * 0.24), spokes * 0.10) * fade * edgeCoverage;
-        float planeAlpha = 0.035 * distanceFade * edgeCoverage;
+        float radialFillFade = 1.0 - smoothstep(radius * 0.25, radius, radial);
+        float planeAlpha = 0.12 * distanceFade * radialFillFade * edgeCoverage;
         float alpha = max(lineAlpha, planeAlpha);
         if (alpha <= 0.002) discard;
         vec3 darkPlane = vec3(0.014, 0.020, 0.026);
