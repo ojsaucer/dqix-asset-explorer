@@ -657,9 +657,10 @@ public sealed class MainWindowViewModel : ObservableObject
     public bool ShowModelBrowser => IsModelsPage;
     public bool ShowMapBrowser => IsMapsPage;
     public bool ShowMonsterWorkflow => IsMonstersPage;
-    public bool ShowModelWorkspace => IsModelsPage || (IsMonstersPage && (IsPreviewTab || ActiveTab?.Kind == TabKind.RigAndBones));
+    public bool ShowModelWorkspace => IsModelsPage || (IsMonstersPage &&
+        (IsPreviewTab || ActiveTab?.Kind == TabKind.RigAndBones || ActiveTab?.Kind == TabKind.Textures));
     public bool ShowDetailSections => IsDetailTab && !IsModelsPage && !IsMapsPage
-        && !(IsMonstersPage && ActiveTab?.Kind == TabKind.RigAndBones);
+        && !(IsMonstersPage && (ActiveTab?.Kind == TabKind.RigAndBones || ActiveTab?.Kind == TabKind.Textures));
 
     public IReadOnlyList<TabSectionViewModel> TabSections
     {
