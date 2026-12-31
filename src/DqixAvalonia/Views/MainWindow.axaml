@@ -528,7 +528,7 @@
                         <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap" LineHeight="16"
                                    Margin="0,3,0,10" IsVisible="{Binding ShowSubtitle}" />
 
-                        <Border Classes="card" Padding="2,4" IsVisible="{Binding HasRows}">
+                        <Border Classes="card" Padding="2,4" IsVisible="{Binding ShowRows}">
                           <ItemsControl ItemsSource="{Binding Rows}">
                             <ItemsControl.ItemTemplate>
                               <DataTemplate>
@@ -540,6 +540,45 @@
                             </ItemsControl.ItemTemplate>
                           </ItemsControl>
                         </Border>
+
+                        <ItemsControl ItemsSource="{Binding StatisticGroups}" IsVisible="{Binding HasStatisticGroups}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <StackPanel Margin="0,0,0,14">
+                                <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding Description}" FontSize="11.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap"
+                                           LineHeight="16" Margin="0,3,0,7" />
+                                <ItemsControl ItemsSource="{Binding Rows}">
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                      <Border Classes="card" Padding="0" Margin="0,2">
+                                        <Expander IsExpanded="False">
+                                          <Expander.Header>
+                                            <Grid ColumnDefinitions="*,Auto" Margin="10,7">
+                                              <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="11.5" Foreground="{StaticResource TextMuted}"
+                                                         TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                              <TextBlock Grid.Column="1" Text="{Binding DisplayValue}" FontSize="12.5" TextAlignment="Right"
+                                                         TextWrapping="Wrap" VerticalAlignment="Center" MaxWidth="430" />
+                                            </Grid>
+                                          </Expander.Header>
+                                          <StackPanel Margin="12,0,12,10" Spacing="4">
+                                            <TextBlock Text="{Binding Source, StringFormat='Source: {0}'}" FontSize="10.5" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Offset, StringFormat='Offset: {0}'}" FontSize="10.5" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Status, StringFormat='Status: {0}'}" FontSize="10.5" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Note}" FontSize="10.5" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap"
+                                                       IsVisible="{Binding HasNote}" />
+                                            <Button Content="Copy label and value" HorizontalAlignment="Left" Padding="8,3"
+                                                    CommandParameter="{Binding}" Click="OnCopyStatisticValue" />
+                                          </StackPanel>
+                                        </Expander>
+                                      </Border>
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                              </StackPanel>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
 
                         <ItemsControl ItemsSource="{Binding Dependencies}" IsVisible="{Binding HasDependencies}">
                           <ItemsControl.ItemTemplate>

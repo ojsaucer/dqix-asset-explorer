@@ -4,8 +4,8 @@
   "work": {
     "title": "Avalonia desktop UI shell and prepared-workspace data",
     "status": "Review",
-    "scope": "Avalonia MVVM shell matched to the approved concept, with four shell defect fixes, Jay's app icon set (multi-size .ico window/taskbar icon and 24 px top-bar mark) and a 29-check real-click/keyboard UI proof; real catalog data; no GPU viewport yet",
-    "next": "Owner review of the app icon integration, the 29-check UI proof and the four defect fixes; connect the shared Agent 1 catalog core and Agent 2 GPU viewport/playback contracts, then make viewport tools and animation controls live",
-    "proof": "Commits e96e078, f95c3fc, 058a301, ce46e06, da574f7, 9e95946 and 92d21df; docs/workbench/avalonia-shell-2026-12-29.md; tests/qa/Invoke-DqixAvaloniaShellUiProof.ps1; Debug build pass; 9 concept-match captures in artifacts/avalonia-concept-match-2026-12-29/ and 29-check proof (summary.json/txt + 27 screenshots) in artifacts/avalonia-shell-ui-proof-2026-12-29/ (not committed)"
+    "scope": "2026-12-30/31 on release/v1.0-integration: monster autoplay fix and softer GPU grid floor; monster camera framed at the Stand pose with a round disc floor; model preview GPU viewport disposed on the owner thread with a regression test. Earlier shell work: Avalonia MVVM shell, app icon set, real catalog data and 29-check UI proof.",
+    "next": "Owner visual acceptance of the monster camera framing, grid floor and autoplay in the real window; real-Avalonia layouts remain visually unverified; connect the shared catalog core and viewport contracts and make viewport tools live.",
+    "proof": "Release head c828bd7f9210261c1e06a002a327ac70e9dc3640. Commits 8311d33, 8258605, ecbb1e4 (merges 6a98fb4, d80b55a, 8b75c1b); tests/agent3/Test-DqixModelGpuLifetime.ps1, tests/agent3/Test-DqixAvaloniaCameraMatrices.ps1. ROM-free gate on c828bd7: 158 suites, 146 passed, 12 skipped, 0 failed, exit 0; log J:\\dqix-agent4-gate-c828bd7-2026-12-31\\gate.log. Test exe DQIXAssetExplorer-c828bd7f9210261c1e06a002a327ac70e9dc3640.exe, 157,135,360 bytes, SHA-256 50f62c2f587999abde468c682f59c2060241ff0c5342548a9c93a03e3b7af9de, version 0.8.0. No real window was opened by Agent 4 for this update."
   }
 }

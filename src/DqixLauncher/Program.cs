@@ -113,6 +113,7 @@ namespace Dqix.Bootstrap
         static extern bool IsWindowVisible(IntPtr window);
 
         static bool attached;
+        static bool verifyPayload;
         static IntPtr frame, label;
         static Procedure procedure;
         static readonly IntPtr Text = new IntPtr(0xFFFFFFFA); // -6, the default GUI font.
@@ -126,6 +127,9 @@ namespace Dqix.Bootstrap
                 Console.WriteLine("0.8.0");
                 return 0;
             }
+
+            foreach (string arg in args)
+                if (String.Equals(arg, "--verify-portable-payload", StringComparison.OrdinalIgnoreCase)) verifyPayload = true;
 
             // A console run keeps its output: the launcher passes straight through to the application.
             try { attached = AttachConsole(-1); } catch (Exception) { }
@@ -151,7 +155,7 @@ namespace Dqix.Bootstrap
                 Directory.CreateDirectory(temp);
                 Directory.CreateDirectory(bundle);
 
-                ProcessStartInfo start = new ProcessStartInfo(app, CommandLine(args, workspace));
+                ProcessStartInfo start = new ProcessStartInfo(app, verifyPayload ? "--verify-portable-payload" : CommandLine(args, workspace));
                 start.UseShellExecute = false;
                 start.WorkingDirectory = runtimeRoot;
                 // The child work folders use the selected workspace when it is writable, or the fallback cache otherwise.
@@ -442,7 +446,7 @@ namespace Dqix.Bootstrap
 
         static void OpenProgress()
         {
-            if (attached) return; // a console run prints instead
+            if (attached || verifyPayload) return; // validation runs silently and never opens a window
             try
             {
                 procedure = delegate (IntPtr window, uint id, IntPtr w, IntPtr l) { return IntPtr.Zero; };
@@ -492,7 +496,7 @@ namespace Dqix.Bootstrap
         // start) must never wait on a dialog that nobody can see.
         static void Say(string message, bool failure)
         {
-            if (attached) { try { Console.Error.WriteLine("launcher: " + message); } catch (Exception) { } return; }
+            if (attached || verifyPayload) { try { Console.Error.WriteLine("launcher: " + message); } catch (Exception) { } return; }
             if (failure) MessageBoxW(IntPtr.Zero, message, "DQIX Asset Explorer", 0x10);
         }
     }

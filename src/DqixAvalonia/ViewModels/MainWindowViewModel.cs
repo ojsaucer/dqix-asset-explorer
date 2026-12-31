@@ -1794,8 +1794,9 @@ public sealed class MainWindowViewModel : ObservableObject
                 sections.Add(new TabSectionViewModel
                 {
                     Title = "Statistics",
-                    Subtitle = "Values from the existing semantic index.",
+                    Subtitle = "Verified facts from the semantic index, grouped by resource detail.",
                     Rows = record.Statistics.ToList(),
+                    StatisticGroups = record.StatisticsGroups.ToList(),
                     EmptyMessage = "No statistics are recorded for this resource."
                 });
                 break;
