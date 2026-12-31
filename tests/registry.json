@@ -6344,6 +6344,86 @@
                       "Note":  "Read-only offscreen GPU skeleton overlay alignment proof for four real monster rigs, all joints at rest and three stand frames plus camera move and 150% viewport resize; writes stills and per-joint offsets only to J: output directory."
                   },
                   {
+                      "Name":  "tests/Test-DqixRigOverlayContract.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixRigOverlayContract.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31",
+                                       "DurationSeconds":  1.193
+                                   },
+                      "Note":  "ROM-free contract suite protecting posed joint-world composition, instance transforms, and overlay sampling from the active renderer pose."
+                  },
+                  {
+                      "Name":  "tests/Test-DqixBoneSelectionContract.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixBoneSelectionContract.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31",
+                                       "DurationSeconds":  1.354
+                                   },
+                      "Note":  "ROM-free selected-joint contract: stored ids, parent ids, bidirectional selection, read-only sampled transform, rest-pose lock, and selection clear on model replacement."
+                  },
+                  {
+                      "Name":  "tests/Test-DqixMonsterIdentityContract.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixMonsterIdentityContract.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31",
+                                       "DurationSeconds":  1.093
+                                   },
+                      "Note":  "ROM-free monster identity contract: identity row, zero-sentinel handling, relationship-derived markers, and evidence-limited duplicate explanations."
+                  },
+                  {
+                      "Name":  "tests/Test-DqixMonsterStatisticsContract.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixMonsterStatisticsContract.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31",
+                                       "DurationSeconds":  1.106
+                                   },
+                      "Note":  "ROM-free monster statistics contract: additive grouped data, collapsed aligned rows, provenance detail, explicit unknowns, and clipboard copy wiring."
+                  },
+                  {
+                      "Name":  "tests/Test-DqixMonsterIdentityHeader.ps1",
+                      "Area":  "model",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [ "verified semantic-index.json from a prepared workspace" ],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false, "SemanticIndexPath": true, "EvidenceDirectory": true },
+                      "Evidence":  null,
+                      "Note":  "Prepared-semantic-index evidence run for 438 monster identity rows and duplicate explanations; writes four 1350x850 data-backed stills under the supplied evidence directory."
+                  },
+                  {
+                      "Name":  "tests/Test-DqixMonsterStatistics.ps1",
+                      "Area":  "model",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [ "verified semantic-index.json from a prepared workspace" ],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false, "SemanticIndexPath": true, "EvidenceDirectory": true },
+                      "Evidence":  null,
+                      "Note":  "Prepared-semantic-index evidence run for Slime, Dracky, and Atlas statistics groups, provenance, and unknown handling; writes 1350x850 cards and source values to the supplied evidence directory."
+                  },
+                  {
                       "Name":  "Test-DqixRoutedGpuParity.ps1",
                       "Area":  "model",
                       "Classification":  "real-checkpoint",
