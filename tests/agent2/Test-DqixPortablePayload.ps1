@@ -72,6 +72,7 @@ if ([string]::IsNullOrWhiteSpace($LauncherExe)) {
     try { & $legacyScript -OutDir $legacyOut } catch { $legacyMessage = $_.Exception.Message }
     Assert ($legacyMessage -match 'Use scripts\\Publish-DqixAvaloniaPortable\.ps1') 'Legacy builder did not refuse with the Avalonia publish instruction.'
     Assert (-not (Test-Path -LiteralPath $legacyOut)) 'Legacy builder created output before refusing.'
+    Write-Host 'PASS: legacy DqixDesktop packager refuses before creating output'
     Write-Host "PASS: gate built and validated $LauncherExe; bytes=$((Get-Item -LiteralPath $LauncherExe).Length)"
     return
 }
