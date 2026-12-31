@@ -2208,6 +2208,20 @@
                                    },
                       "Note":  "Headless Phase 4 shared thumbnail scheduler contract check with a fake generator probe: five-level priority order and FIFO, identity deduplication and multi-subscriber sharing, reprioritization, cache-first hits and CacheOnly misses, unavailable records with fingerprint retry, cancellation without failure sentinels, pause/resume, ClearQueued, bounded queue drop order, graceful shutdown, worker defaults/configuration, and the shared host lease."
                   },
+                   {
+                       "Name":  "tests/agent3/Test-DqixMaterialAnimationClipIdentity.ps1",
+                       "Area":  "model",
+                       "Classification":  "rom-free",
+                       "Gate":  false,
+                       "Prerequisites":  [],
+                       "Params":  {
+                                      "RomPath":  false,
+                                      "Checkpoint":  false,
+                                      "Workspace":  false,
+                                      "UiSwitch":  false
+                                  },
+                       "Note":  "Checks clip-specific material track selection, verified Admire Stand channel values, action-track selection, missing-clip refusal, and the legacy no-clip overload."
+                   },
                   {
                       "Name":  "Test-DqixModelValidation.ps1",
                       "Area":  "model",

@@ -5047,7 +5047,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                     int frame = (int)(seconds * DqixModelSkin.SampleRate(clip));
 
-                    DqixModelSkin.ApplyMaterialAnimation(CurrentResult.Mesh, Math.Max(0, frame));
+                    DqixModelSkin.ApplyMaterialAnimation(CurrentResult.Mesh, clip.Name, Math.Max(0, frame));
 
                 }
 
@@ -5075,7 +5075,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                 int frame = (int)(savedTime * DqixModelSkin.SampleRate(clip));
 
-                DqixModelSkin.ApplyMaterialAnimation(CurrentResult.Mesh, Math.Max(0, frame));
+                DqixModelSkin.ApplyMaterialAnimation(CurrentResult.Mesh, clip.Name, Math.Max(0, frame));
 
             }
 
@@ -5358,7 +5358,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                     }
 
-                    if (materialAnimation && clipIndex >= 0) { DqixModelSkin.ApplyMaterialAnimation(mesh, frame); lastMaterialFrame = frame; }
+                    if (materialAnimation && clipIndex >= 0) { DqixModelSkin.ApplyMaterialAnimation(mesh, mesh.Clips[clipIndex].Name, frame); lastMaterialFrame = frame; }
 
                     else { DqixModelSkin.RestoreMaterialBase(mesh); lastMaterialFrame = -1; }
 
@@ -5406,7 +5406,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             }
 
-            if (clipIndex >= 0) { DqixModelSkin.ApplyMaterialAnimation(CurrentResult.Mesh, frame); lastMaterialFrame = frame; }
+            if (clipIndex >= 0) { DqixModelSkin.ApplyMaterialAnimation(CurrentResult.Mesh, CurrentResult.Mesh.Clips[clipIndex].Name, frame); lastMaterialFrame = frame; }
 
             else { DqixModelSkin.RestoreMaterialBase(CurrentResult.Mesh); lastMaterialFrame = -1; }
 
@@ -5643,7 +5643,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                 int frame = (int)(seconds * DqixModelSkin.SampleRate(mesh.Clips[priorIndex]));
 
-                DqixModelSkin.ApplyMaterialAnimation(mesh, Math.Max(0, frame));
+                DqixModelSkin.ApplyMaterialAnimation(mesh, mesh.Clips[priorIndex].Name, Math.Max(0, frame));
 
             }
 
@@ -5665,7 +5665,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                 int frame = (int)(priorTime * DqixModelSkin.SampleRate(mesh.Clips[priorIndex]));
 
-                DqixModelSkin.ApplyMaterialAnimation(mesh, Math.Max(0, frame));
+                DqixModelSkin.ApplyMaterialAnimation(mesh, mesh.Clips[priorIndex].Name, Math.Max(0, frame));
 
             }
 
@@ -6173,7 +6173,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                 {
 
-                    DqixModelSkin.ApplyMaterialAnimation(mesh, frame);
+                    DqixModelSkin.ApplyMaterialAnimation(mesh, mesh.Clips[index].Name, frame);
 
                     lastMaterialFrame = frame;
 
