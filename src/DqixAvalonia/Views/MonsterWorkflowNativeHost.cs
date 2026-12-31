@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Numerics;
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
@@ -31,6 +32,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly ToggleButton _lightingToggle;
     private readonly ToggleButton _wireframeToggle;
     private readonly ToggleButton _texturesToggle;
+    private readonly ToggleButton _floorToggle;
     private readonly ToggleButton _skeletonToggle;
     private readonly ToggleButton _restPoseToggle;
     private readonly Button _playButton;
@@ -125,6 +127,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _lightingToggle = Toggle("Lighting");
         _wireframeToggle = Toggle("Wireframe");
         _texturesToggle = Toggle("Textures");
+        _floorToggle = Toggle("Floor");
         _skeletonToggle = Toggle("Show skeleton");
         _restPoseToggle = Toggle("Rest pose");
         _playButton = Button("Play");
@@ -173,6 +176,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         overlay.Children.Add(CompactToggle("Wire", _wireframeToggle));
         overlay.Children.Add(CompactToggle("Loop", _loopToggle));
         overlay.Children.Add(CompactToggle("Tex", _texturesToggle));
+        overlay.Children.Add(CompactToggle("Floor", _floorToggle));
         var stageContent = new Grid();
         stageContent.Children.Add(_viewport);
         stageContent.Children.Add(overlay);
@@ -292,6 +296,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _wireframeToggle.IsCheckedChanged += (_, _) => _modelBrowser.Wireframe = _wireframeToggle.IsChecked == true;
         _texturesToggle.IsChecked = _modelBrowser.Textures;
         _texturesToggle.IsCheckedChanged += (_, _) => _modelBrowser.Textures = _texturesToggle.IsChecked == true;
+        _floorToggle.IsChecked = false;
+        _floorToggle.IsCheckedChanged += (_, _) => _modelBrowser.GridFloorEnabled = _floorToggle.IsChecked == true;
         _skeletonToggle.IsChecked = _modelBrowser.Skeleton;
         _skeletonToggle.IsCheckedChanged += (_, _) => _modelBrowser.Skeleton = _skeletonToggle.IsChecked == true;
         _restPoseToggle.IsChecked = false;
@@ -567,6 +573,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             ? Math.Clamp(_modelBrowser.AnimationFrame / Math.Max(1.0, DqixModelSkin.SampleRate(mesh.Clips[activeIndex])), 0, Math.Max(0, mesh.Clips[activeIndex].Duration))
             : 0;
         if (standIndex >= 0) DqixModelSkin.Pose(mesh, standIndex, 0);
+        UpdateGridFloorPlane(mesh);
         var target = DqixModelThumbnailFraming.Frame(mesh, resetAngle ? DqixModelThumbnailRecipe.CanonicalYaw : _modelBrowser.CurrentCamera.Yaw,
             resetAngle ? DqixModelThumbnailRecipe.CanonicalPitch : _modelBrowser.CurrentCamera.Pitch, width, height);
         if (activeIndex >= 0) DqixModelSkin.Pose(mesh, activeIndex, activeSeconds);
@@ -599,6 +606,53 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         var dx = -(centerDeltaX * right.X + centerDeltaY * right.Y + centerDeltaZ * right.Z) / scale;
         var dy = (centerDeltaX * up.X + centerDeltaY * up.Y + centerDeltaZ * up.Z) / scale;
         if (Math.Abs(dx) > 1e-6 || Math.Abs(dy) > 1e-6) _modelBrowser.Pan(dx, dy);
+    }
+
+    private void UpdateGridFloorPlane(DqixModelMesh mesh)
+    {
+        if (mesh is null) return;
+        var active = _animationList.SelectedItem as ClipChoice;
+        var activeIndex = active is null ? -1 : mesh.Clips.FindIndex(clip => StringComparer.Ordinal.Equals(clip.Name, active.Name));
+        var activeSeconds = activeIndex >= 0
+            ? Math.Clamp(_modelBrowser.AnimationFrame / Math.Max(1.0, DqixModelSkin.SampleRate(mesh.Clips[activeIndex])), 0, Math.Max(0, mesh.Clips[activeIndex].Duration))
+            : 0;
+        var standIndex = FindStandIndex(mesh.Clips);
+        var posedForFloor = DqixModelSkin.Supported(mesh);
+        if (posedForFloor) DqixModelSkin.Pose(mesh, standIndex >= 0 ? standIndex : -1, 0);
+
+        var minX = double.PositiveInfinity; var minY = double.PositiveInfinity; var minZ = double.PositiveInfinity;
+        var maxX = double.NegativeInfinity; var maxY = double.NegativeInfinity; var maxZ = double.NegativeInfinity;
+        foreach (var part in mesh.Parts)
+        {
+            if (part is null || part.HiddenByNodeVisibility || part.Positions is null || part.Indices is null) continue;
+            for (var i = 0; i + 2 < part.Indices.Count; i += 3)
+            {
+                var ia = part.Indices[i]; var ib = part.Indices[i + 1]; var ic = part.Indices[i + 2];
+                if ((uint)ia >= (uint)part.Positions.Count || (uint)ib >= (uint)part.Positions.Count || (uint)ic >= (uint)part.Positions.Count) continue;
+                var a = part.Positions[ia]; var b = part.Positions[ib]; var c = part.Positions[ic];
+                var ab = new Vector3((float)(b.X - a.X), (float)(b.Y - a.Y), (float)(b.Z - a.Z));
+                var ac = new Vector3((float)(c.X - a.X), (float)(c.Y - a.Y), (float)(c.Z - a.Z));
+                if (Vector3.Cross(ab, ac).LengthSquared() < 1e-16f) continue;
+                Include(a.X, a.Y, a.Z); Include(b.X, b.Y, b.Z); Include(c.X, c.Y, c.Z);
+            }
+        }
+
+        if (posedForFloor)
+        {
+            if (activeIndex >= 0) DqixModelSkin.Pose(mesh, activeIndex, activeSeconds);
+            else DqixModelSkin.Pose(mesh, -1, 0);
+        }
+
+        if (double.IsPositiveInfinity(minY)) return;
+        var height = Math.Max(0.01, maxY - minY);
+        var scale = Math.Max(0.01, height / 12.0);
+        _modelBrowser.SetGridFloorPlane(new Vector3((float)((minX + maxX) * 0.5), (float)minY, (float)((minZ + maxZ) * 0.5)), Vector3.UnitY, scale);
+
+        void Include(double x, double y, double z)
+        {
+            minX = Math.Min(minX, x); minY = Math.Min(minY, y); minZ = Math.Min(minZ, z);
+            maxX = Math.Max(maxX, x); maxY = Math.Max(maxY, y); maxZ = Math.Max(maxZ, z);
+        }
     }
 
     private void RefreshModelState()

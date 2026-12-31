@@ -79,6 +79,8 @@ namespace Dqix.Rendering.OpenGL
         public static extern void glViewport(int x, int y, int width, int height);
         [DllImport("opengl32.dll", EntryPoint = "glDrawElements")]
         public static extern void glDrawElements(uint mode, int count, uint type, IntPtr indices);
+        [DllImport("opengl32.dll", EntryPoint = "glDrawArrays")]
+        public static extern void glDrawArrays(uint mode, int first, int count);
         [DllImport("opengl32.dll", EntryPoint = "glReadPixels")]
         public static extern void glReadPixels(int x, int y, int width, int height, uint format, uint type, IntPtr data);
         [DllImport("opengl32.dll", EntryPoint = "glCullFace")]

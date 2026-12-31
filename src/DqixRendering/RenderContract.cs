@@ -207,6 +207,11 @@ namespace Dqix.Rendering
         public int HighlightPart = -1;
         public Vector3 HighlightColor = new Vector3(1f, 230f / 255f, 90f / 255f);
         public bool Wireframe;
+        // Optional world-space model preview floor. Disabled by default so existing frames stay unchanged.
+        public bool GridFloorEnabled;
+        public Vector3 GridFloorPoint;
+        public Vector3 GridFloorUp = Vector3.UnitY;
+        public float GridLineScale = 1f;
         public bool HonorDoubleSided = true;
         // When true, straight-alpha parts (partial alpha, animated opacity, cut-out masks) blend.
         public bool AlphaBlending = true;

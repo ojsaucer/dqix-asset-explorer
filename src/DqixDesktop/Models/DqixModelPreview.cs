@@ -986,6 +986,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
     string gpuLastError;
     string lastRenderBackend = "", lastRenderBackendReason = "";
     readonly DqixModelRasterOptions raster = new DqixModelRasterOptions { TwoSided = false, HonorDoubleSided = true, FallbackTwoSidedWhenBlank = true, FallbackIgnoreAlphaWhenBlank = true };
+    bool gridFloorEnabled;
+    System.Numerics.Vector3 gridFloorPoint;
+    System.Numerics.Vector3 gridFloorUp = System.Numerics.Vector3.UnitY;
+    double gridLineScale = 1;
 
     readonly Dictionary<string, DqixModelTexture> textureByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);
     // Blank-model fallbacks (Jay 2026-12-23), set once per loaded model by ApplyBlankRestFallbacks.
@@ -1306,6 +1310,28 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         get { return raster.DrawTextured; }
         set { raster.DrawTextured = value; if (texturesToggle.Checked != value) texturesToggle.Checked = value; Rerender(); }
+    }
+
+    // Opt-in transparent GPU grid and fragment clipping plane for the current model preview.
+    public bool GridFloorEnabled
+    {
+        get { return gridFloorEnabled; }
+        set { if (gridFloorEnabled == value) return; gridFloorEnabled = value; Rerender(); }
+    }
+
+    public void SetGridFloorPlane(System.Numerics.Vector3 point, System.Numerics.Vector3 up, double lineScale)
+    {
+        if (float.IsNaN(point.X) || float.IsInfinity(point.X) || float.IsNaN(point.Y) || float.IsInfinity(point.Y)
+            || float.IsNaN(point.Z) || float.IsInfinity(point.Z)) throw new ArgumentOutOfRangeException("point");
+        float upLengthSquared = up.LengthSquared();
+        if (upLengthSquared < 1e-12f || float.IsNaN(upLengthSquared) || float.IsInfinity(upLengthSquared))
+            throw new ArgumentOutOfRangeException("up");
+        if (lineScale <= 0 || Double.IsNaN(lineScale) || Double.IsInfinity(lineScale)) throw new ArgumentOutOfRangeException("lineScale");
+        gridFloorPoint = point;
+        gridFloorUp = System.Numerics.Vector3.Normalize(up);
+        gridLineScale = lineScale;
+        if (gpuViewport != null) gpuViewport.SetGridFloor(gridFloorEnabled, gridFloorPoint, gridFloorUp, gridLineScale);
+        if (gridFloorEnabled) Rerender();
     }
     // Bounding-box overlay, drawn from the mesh's own bounds.
     public bool ShowBounds
@@ -4177,6 +4203,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         {
             if (gpuViewport == null) gpuViewport = new DqixGpuViewport();
             gpuViewport.RestFallbackClipTime = restFallbackClipTime;
+            gpuViewport.SetGridFloor(gridFloorEnabled, gridFloorPoint, gridFloorUp, gridLineScale);
             int gpuTriangles = 0;
             Stopwatch gpuWatch = Stopwatch.StartNew();
             try
@@ -7818,6 +7845,17 @@ public sealed class DqixGpuViewport : IDisposable
     // Software rest fallback shows the first clip pose while clipIndex stays -1; the GPU renders
     // that pose through the skeletal skinning path so it matches DqixModelSkin.Pose.
     public double RestFallbackClipTime = double.NaN;
+    bool gridFloorEnabled;
+    System.Numerics.Vector3 gridFloorPoint;
+    System.Numerics.Vector3 gridFloorUp = System.Numerics.Vector3.UnitY;
+    float gridLineScale = 1f;
+    public void SetGridFloor(bool enabled, System.Numerics.Vector3 point, System.Numerics.Vector3 up, double lineScale)
+    {
+        gridFloorEnabled = enabled;
+        gridFloorPoint = point;
+        gridFloorUp = System.Numerics.Vector3.Normalize(up);
+        gridLineScale = (float)Math.Max(0.001, lineScale);
+    }
     public bool LastFrameBlank { get { return lastFrameBlank; } }
     public bool LastUsedIgnoreAlphaFallback { get { return lastUsedIgnoreAlphaFallback; } }
     public bool LastUsedNativeOpacityFallback { get { return lastUsedNativeOpacityFallback; } }
@@ -8045,6 +8083,10 @@ public sealed class DqixGpuViewport : IDisposable
         options.FallbackIgnoreAlphaWhenBlank = raster.FallbackIgnoreAlphaWhenBlank && !activeClip;
         options.FallbackTurnedYawWhenBlank = false;
         options.TurnedYaw = raster.TurnedYaw;
+        options.GridFloorEnabled = gridFloorEnabled;
+        options.GridFloorPoint = gridFloorPoint;
+        options.GridFloorUp = gridFloorUp;
+        options.GridLineScale = gridLineScale;
 
         Dqix.Rendering.RenderFrameResult frame = backend.RenderFrame(camera, options, framePose);
         LastFrameSetupMilliseconds = frame.FrameSetupMilliseconds;
