@@ -1940,6 +1940,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
 
         this.options = options;
+        if (options != null) DqixEmptyGeometryLabelCatalog.SetSourceRoot(options.CodeDirectory);
 
         legacyWpf = UseLegacyWpfRenderer;
 

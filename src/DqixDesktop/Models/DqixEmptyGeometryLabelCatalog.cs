@@ -74,8 +74,11 @@ public sealed class DqixEmptyGeometryLabel
 public sealed class DqixEmptyGeometryLabelCatalog
 {
     const string ResourceName = "DQIXAssetExplorer.Contract.dqix-empty-geometry-label-evidence.tsv";
+    const string EvidenceFileName = "dqix-empty-geometry-label-evidence.tsv";
     readonly Dictionary<string, DqixEmptyGeometryLabel> rows = new Dictionary<string, DqixEmptyGeometryLabel>(StringComparer.OrdinalIgnoreCase);
-    static readonly Lazy<DqixEmptyGeometryLabelCatalog> embedded = new Lazy<DqixEmptyGeometryLabelCatalog>(LoadEmbedded);
+    static readonly object embeddedLock = new object();
+    static DqixEmptyGeometryLabelCatalog embedded;
+    static string sourceRoot;
 
     public int Count { get { return rows.Count; } }
 
@@ -94,6 +97,24 @@ public sealed class DqixEmptyGeometryLabelCatalog
         }
         if (catalog.rows.Count != 155) throw new InvalidDataException("Empty-geometry label evidence must contain exactly 155 contexts.");
         return catalog;
+    }
+
+    public static void SetSourceRoot(string root)
+    {
+        if (String.IsNullOrWhiteSpace(root)) return;
+        sourceRoot = Path.GetFullPath(root);
+        // GetManifestResourceInfo can report a name in Add-Type host assemblies even when
+        // GetManifestResourceStream cannot open it. Prefer an actually readable resource.
+        using (Stream resource = typeof(DqixEmptyGeometryLabelCatalog).Assembly.GetManifestResourceStream(ResourceName))
+        {
+            if (resource != null) return;
+        }
+        string path = Path.Combine(sourceRoot, "data", EvidenceFileName);
+        if (!File.Exists(path)) return;
+        lock (embeddedLock)
+        {
+            if (embedded == null) embedded = FromText(File.ReadAllText(path));
+        }
     }
 
     public DqixEmptyGeometryLabel Find(string originalId, string source, string sha256)
@@ -118,13 +139,23 @@ public sealed class DqixEmptyGeometryLabelCatalog
     public static bool ApplyForContext(DqixModelContext context, DqixBrowserItemDescriptor descriptor)
     {
         if (context == null || context.Loose) return false;
-        return embedded.Value.ApplyTo(context, descriptor);
+        return GetEmbedded().ApplyTo(context, descriptor);
     }
 
     public static DqixEmptyGeometryLabel FindForContext(DqixModelContext context)
     {
         if (context == null || context.Loose) return null;
-        return embedded.Value.Find(context.OriginalId, context.Source, context.SourceSHA256);
+        return GetEmbedded().Find(context.OriginalId, context.Source, context.SourceSHA256);
+    }
+
+    static DqixEmptyGeometryLabelCatalog GetEmbedded()
+    {
+        if (embedded != null) return embedded;
+        lock (embeddedLock)
+        {
+            if (embedded == null) embedded = LoadEmbedded();
+            return embedded;
+        }
     }
 
     static string Key(string originalId, string source, string sha256)
@@ -137,8 +168,23 @@ public sealed class DqixEmptyGeometryLabelCatalog
         Assembly assembly = typeof(DqixEmptyGeometryLabelCatalog).Assembly;
         using (Stream stream = assembly.GetManifestResourceStream(ResourceName))
         {
-            if (stream == null) throw new InvalidDataException("Embedded empty-geometry label evidence is missing: " + ResourceName);
-            using (StreamReader reader = new StreamReader(stream)) return FromText(reader.ReadToEnd());
+            if (stream != null)
+                using (StreamReader reader = new StreamReader(stream)) return FromText(reader.ReadToEnd());
         }
+        // The production Desktop build embeds this file. Source-only PowerShell hosts compile
+        // the helper with Add-Type, which cannot attach resources, so they read the same checked-in
+        // contract from the source/build folder instead of failing model-browser tests.
+        string fileName = EvidenceFileName;
+        string path = null;
+        string[] roots = new string[] { sourceRoot, AppDomain.CurrentDomain.BaseDirectory, Environment.CurrentDirectory };
+        foreach (string root in roots)
+        {
+            if (String.IsNullOrWhiteSpace(root)) continue;
+            string candidate = Path.Combine(root, "data", fileName);
+            if (!File.Exists(candidate)) candidate = Path.Combine(root, fileName);
+            if (File.Exists(candidate)) { path = candidate; break; }
+        }
+        if (path == null) throw new InvalidDataException("Embedded empty-geometry label evidence is missing: " + ResourceName);
+        return FromText(File.ReadAllText(path));
     }
 }
