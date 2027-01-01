@@ -1577,7 +1577,7 @@ public static class DqixAreaScenes
                 part.TextureMirrorS = address.MirrorS; part.TextureMirrorT = address.MirrorT;
                 budget += (long)pixels.Width * pixels.Height; Need(budget <= 16777216, "Scene texture memory limit.");
                 string path = System.IO.Path.Combine(folder, filename + ".png"); pixels.Save(path, ImageFormat.Png);
-                var rasterTexture = DqixModelTexture.FromFile(path);
+                var rasterTexture = DqixModelWindowsGeometry.LoadTexture(path);
                 rasterTexture.RepeatS = address.RepeatS; rasterTexture.RepeatT = address.RepeatT;
                 rasterTexture.MirrorS = address.MirrorS; rasterTexture.MirrorT = address.MirrorT;
                 for (int i = 3; i < rasterTexture.Pixels.Length; i += 4) if (rasterTexture.Pixels[i] < 255) { part.HasAlpha = true; break; }

@@ -94,7 +94,7 @@ public static class DqixPlayerPreviewRenderAdapter
         DqixModelRasterizer.Render(frame, camera, parts, delegate(DqixModelPart part)
         {
             if (String.IsNullOrEmpty(part.TexturePath)) return null;
-            try { DqixModelTexture texture = DqixModelTexture.FromFile(part.TexturePath); texture.ApplyAddressing(part); return texture; } catch (Exception) { return null; }
+            try { DqixModelTexture texture = DqixModelWindowsGeometry.LoadTexture(part.TexturePath); DqixModelWindowsGeometry.ApplyAddressing(texture, part); return texture; } catch (Exception) { return null; }
         }, options, token);
         return DqixModelWindowsGeometry.ToBitmap(frame);
     }
