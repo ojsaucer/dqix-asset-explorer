@@ -174,9 +174,31 @@ foreach ($suite in $suites) {
 
     $child = $null
     try {
-        $child = Start-Process -FilePath 'powershell.exe' -ArgumentList $argText `
-            -WorkingDirectory $Root -RedirectStandardOutput $out -RedirectStandardError $err `
-            -RedirectStandardInput $stdin -PassThru -NoNewWindow -Wait -ErrorAction Stop
+        # Wait for the suite process itself, not its descendants. PowerShell's
+        # Start-Process -Wait follows the process tree; dotnet tests can leave a
+        # reusable MSBuild node behind after the suite exits, which hides the
+        # suite's completed exit code for many minutes. Drain both pipes at once
+        # so a verbose suite cannot block on either pipe buffer.
+        $startInfo = New-Object Diagnostics.ProcessStartInfo
+        $startInfo.FileName = 'powershell.exe'
+        $startInfo.Arguments = $argText
+        $startInfo.WorkingDirectory = $Root
+        $startInfo.UseShellExecute = $false
+        $startInfo.CreateNoWindow = $true
+        $startInfo.RedirectStandardInput = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        $child = New-Object Diagnostics.Process
+        $child.StartInfo = $startInfo
+        if (!$child.Start()) { throw 'Could not start gate suite process.' }
+        $stdoutTask = $child.StandardOutput.ReadToEndAsync()
+        $stderrTask = $child.StandardError.ReadToEndAsync()
+        $child.StandardInput.Close()
+        $child.WaitForExit()
+        $stdoutText = $stdoutTask.GetAwaiter().GetResult()
+        $stderrText = $stderrTask.GetAwaiter().GetResult()
+        Set-Content -LiteralPath $out -Value $stdoutText -NoNewline -Encoding utf8
+        Set-Content -LiteralPath $err -Value $stderrText -NoNewline -Encoding utf8
     } catch {
         $child = $null
     }
