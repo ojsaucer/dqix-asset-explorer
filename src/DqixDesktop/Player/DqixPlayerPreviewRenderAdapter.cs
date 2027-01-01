@@ -96,7 +96,7 @@ public static class DqixPlayerPreviewRenderAdapter
             if (String.IsNullOrEmpty(part.TexturePath)) return null;
             try { DqixModelTexture texture = DqixModelTexture.FromFile(part.TexturePath); texture.ApplyAddressing(part); return texture; } catch (Exception) { return null; }
         }, options, token);
-        return frame.ToBitmap();
+        return DqixModelWindowsGeometry.ToBitmap(frame);
     }
 
     private static DqixModelPart CloneTransformed(DqixModelPart source, DqixPlayerPreviewPartBinding binding)

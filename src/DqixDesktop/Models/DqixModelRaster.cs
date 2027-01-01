@@ -406,62 +406,6 @@ public sealed class DqixModelTexture
     }
 }
 
-// A BGRA colour buffer plus an inverse-depth (1/z) buffer. Larger inverse depth is closer.
-public sealed class DqixModelFrame
-{
-    public readonly int Width, Height;
-    public readonly byte[] Pixels;
-    public readonly int BackgroundR, BackgroundG, BackgroundB;
-    public bool TransparentOutput;
-    // True when rasterized geometry changed at least one pixel from the background (overlay lines do not set it).
-    public bool HasVisibleGeometry;
-    // True when the final visible pixels came from the turned-yaw edge-on fallback.
-    public bool UsedTurnedYawFallback;
-    readonly float[] depth;
-    public DqixModelFrame(int width, int height, int r, int g, int b)
-    {
-        if (width <= 0 || height <= 0 || width > 4096 || height > 4096) throw new ArgumentOutOfRangeException("width", "Frame dimensions outside bounded support.");
-        Width = width; Height = height; BackgroundR = r; BackgroundG = g; BackgroundB = b;
-        Pixels = new byte[width * height * 4];
-        depth = new float[width * height];
-        for (int i = 0; i < Pixels.Length; i += 4)
-        {
-            Pixels[i] = (byte)b; Pixels[i + 1] = (byte)g; Pixels[i + 2] = (byte)r; Pixels[i + 3] = 255;
-        }
-    }
-    // Transparent background (alpha 0) for preview-content export.
-    public DqixModelFrame(int width, int height)
-    {
-        if (width <= 0 || height <= 0 || width > 4096 || height > 4096) throw new ArgumentOutOfRangeException("width", "Frame dimensions outside bounded support.");
-        Width = width; Height = height;
-        Pixels = new byte[width * height * 4];
-        depth = new float[width * height];
-        TransparentOutput = true;
-        // all zeros => transparent black background
-    }
-    public float[] Depth { get { return depth; } }
-    public Bitmap ToBitmap()
-    {
-        var bitmap = new Bitmap(Width, Height, PixelFormat.Format32bppArgb);
-        CopyTo(bitmap);
-        return bitmap;
-    }
-    // Copies this frame into an existing BGRA bitmap so playback can reuse its display buffer.
-    public void CopyTo(Bitmap bitmap)
-    {
-        if (bitmap == null) throw new ArgumentNullException("bitmap");
-        if (bitmap.Width != Width || bitmap.Height != Height) throw new ArgumentException("Bitmap size must match the frame size.", "bitmap");
-        var area = new DrawingRectangle(0, 0, Width, Height);
-        var data = bitmap.LockBits(area, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-        try
-        {
-            if (data.Stride == Width * 4) Marshal.Copy(Pixels, 0, data.Scan0, Pixels.Length);
-            else for (int y = 0; y < Height; y++) Marshal.Copy(Pixels, y * Width * 4, IntPtr.Add(data.Scan0, y * data.Stride), Width * 4);
-        }
-        finally { bitmap.UnlockBits(data); }
-    }
-}
-
 public static class DqixModelRasterizer
 {
     struct ViewVertex { public double X, Y, Z, U, V; }
