@@ -66,7 +66,13 @@ if (!$isFullGate) {
 }
 # These suites assert that their own window owns keyboard focus. A second suite that shows a
 # window at the same time can take focus away, so the gate runs each one alone.
-$exclusiveSuites = @('Test-DqixKeyboardEditing.ps1','Test-DqixResearchGuidance.ps1')
+$exclusiveSuites = @(
+    'Test-DqixKeyboardEditing.ps1',
+    'Test-DqixResearchGuidance.ps1',
+    'tests/agent2/Test-DqixModelViewportSwitching.ps1',
+    'tests/agent2/Test-DqixFirstRunHandoff.ps1',
+    'tests/agent2/Test-DqixPrepareDialogLayout.ps1'
+)
 # Suites own their lifecycle; their stdin must never be an interactive console,
 # so a stray read returns EOF instead of blocking the whole gate.
 # A suite that skips a case still exits 0, so a gate pass alone does not say the case ran. Every
