@@ -2176,7 +2176,7 @@
                                        "Result":  "PASS",
                                        "Date":  "2027-01-01"
                                    },
-                      "Note":  "ROM-free Avalonia GPU contract. Verifies platform context selection (WGL/EGL) and reports a missing GL context as an unavailable status without throwing or falling back to software."
+                      "Note":  "ROM-free Avalonia GPU and portable-startup contract. Verifies platform context selection (WGL/EGL), clear missing-context status, DQIX_WORKSPACE resolution, main-window construction, and no Windows Desktop services assembly on net10.0."
                   },
                   {
                       "Name":  "Test-DqixModelGeometryPreview.ps1",
