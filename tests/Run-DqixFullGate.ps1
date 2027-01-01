@@ -156,6 +156,16 @@ $gateOutputBase = if ([string]::IsNullOrWhiteSpace($localAppDataPath)) { [IO.Pat
 $testOutputRoot = Join-Path $gateOutputBase ('dqix-g-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
 New-Item -ItemType Directory -Path $testOutputRoot -Force | Out-Null
 $previousTestOutputRoot = $env:DQIX_TEST_OUTPUT_ROOT
+$previousDqixDotnet = $env:DQIX_DOTNET
+$previousPath = $env:PATH
+if ($dotnet -and (Test-Path -LiteralPath $dotnet -PathType Leaf)) {
+    # Suites that compile helper projects must use the same pinned SDK as the
+    # gate build. Some suites honor DQIX_DOTNET; prepend the SDK directory too
+    # for legacy helpers that invoke the `dotnet` command directly.
+    $env:DQIX_DOTNET = [IO.Path]::GetFullPath($dotnet)
+    $sdkDirectory = Split-Path -Parent $env:DQIX_DOTNET
+    $env:PATH = $sdkDirectory + ';' + $env:PATH
+}
 $env:DQIX_TEST_OUTPUT_ROOT = $testOutputRoot
 "GATE-TEST-ROOT $testOutputRoot" | Out-File -LiteralPath $Log -Append -Encoding utf8
 $pass = 0
@@ -256,6 +266,8 @@ foreach ($suite in $suites) {
     Out-File -LiteralPath $Log -Append -Encoding utf8
 } finally {
     if ($null -eq $previousTestOutputRoot) { Remove-Item Env:DQIX_TEST_OUTPUT_ROOT -ErrorAction SilentlyContinue } else { $env:DQIX_TEST_OUTPUT_ROOT = $previousTestOutputRoot }
+    if ($null -eq $previousDqixDotnet) { Remove-Item Env:DQIX_DOTNET -ErrorAction SilentlyContinue } else { $env:DQIX_DOTNET = $previousDqixDotnet }
+    $env:PATH = $previousPath
     [void](Remove-DqixGateTestOutput $testOutputRoot $gateOutputBase)
     Exit-DqixExclusive -Lease $gateLock
 }

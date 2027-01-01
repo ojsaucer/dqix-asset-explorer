@@ -153,3 +153,5 @@ __pycache__/
 
 # Published desktop build:
 /dist/
+# Build output from the ROM-free texture inspector helper test.
+tests/agent3/DqixTextureInspectorSelectionZoom/obj/

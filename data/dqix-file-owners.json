@@ -155,6 +155,7 @@
         "src/DqixDesktop/Preparation/DqixPreparationFiles.cs": "A1",
         "DqixPreparationStages.ps1": "A1",
         "src/DqixDesktop/Export/DqixPreviewExport.cs": "A3",
+        "src/DqixDesktop/Export/DqixMonsterExportPackage.cs": "A3",
         "src/DqixDesktop/Export/DqixPreviewTiming.cs": "A3",
         "DqixProtectedInputs.ps1": "A1",
         "src/DqixDesktop/Graphics/DqixRawMaterialContext.cs": "A2",
