@@ -44,7 +44,7 @@ function WithChange([string[]]$Names){
     return $copy
 }
 $base=Identity $hashes $rom
-$expectedStages=@('extraction','recovery','fonts','symbols','textures','2d','maps','candidates','context','metadata','library','checkpoint','inventory')
+$expectedStages=@('extraction','recovery','fonts','symbols','textures','2d','maps','candidates','context','metadata','library','checkpoint','inventory','equipment-index')
 Assert (@($registry.Keys).Count -eq $expectedStages.Count) 'Registry stage count changed without updating this acceptance matrix.'
 foreach($stage in $expectedStages){Assert ($registry.Contains($stage)) "Registry lost stage $stage"}
 Assert ($base.StageKeys.Count -eq $expectedStages.Count) 'Stage key count differs from the registry.'
@@ -97,29 +97,29 @@ Assert ($base.DataFiles -ccontains 'scripts/Export-Dqix2D.ps1') 'The 2D stage sc
 Assert (!($spec.Files -ccontains 'scripts/Export-Dqix2D.ps1')) 'The development stage script is still release-allowlisted.'
 $scriptChange=Identity (WithChange @('scripts/Export-Dqix2D.ps1')) $rom
 foreach($stage in @('extraction','fonts','symbols','textures')){Assert ($scriptChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "2D script change invalidated upstream stage $stage"}
-foreach($stage in @('2d','maps','candidates','context','metadata','library','checkpoint')){Assert ($scriptChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "2D script change left stage $stage reusable"}
+foreach($stage in @('2d','maps','candidates','context','metadata','library','checkpoint','equipment-index')){Assert ($scriptChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "2D script change left stage $stage reusable"}
 # The candidates stage depends on the pinned apicula.exe tool and nothing upstream.
 $toolChange=Identity (WithChange @($spec.ToolPath)) $rom
 foreach($stage in @('extraction','fonts','symbols','textures','2d','maps','recovery','inventory')){Assert ($toolChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Converter change invalidated upstream stage $stage"}
-foreach($stage in @('candidates','context','metadata','library','checkpoint')){Assert ($toolChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Converter change left stage $stage reusable"}
+foreach($stage in @('candidates','context','metadata','library','checkpoint','equipment-index')){Assert ($toolChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Converter change left stage $stage reusable"}
 # Texture decoder: DqixGraphics.cs is declared by 2d, candidates and later stages, not by
 # extraction, fonts or textures; its dependents move through their upstream keys.
 $graphicsChange=Identity (WithChange @('DqixGraphics.cs')) $rom
 foreach($stage in @('extraction','fonts','textures')){Assert ($graphicsChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Texture decoder change invalidated upstream stage $stage"}
-foreach($stage in @('symbols','2d','maps','candidates','context','recovery','metadata','library','checkpoint','inventory')){Assert ($graphicsChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Texture decoder change left stage $stage reusable"}
+foreach($stage in @('symbols','2d','maps','candidates','context','recovery','metadata','library','checkpoint','inventory','equipment-index')){Assert ($graphicsChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Texture decoder change left stage $stage reusable"}
 # Archive decoder: DqixNarc.cs is declared by textures/symbols/recovery/inventory and moves every
 # stage downstream of textures; extraction and fonts do not declare it.
 $archiveChange=Identity (WithChange @('DqixNarc.cs')) $rom
 foreach($stage in @('extraction','fonts')){Assert ($archiveChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Archive decoder change invalidated upstream stage $stage"}
-foreach($stage in @('symbols','textures','2d','maps','candidates','context','recovery','metadata','library','checkpoint','inventory')){Assert ($archiveChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Archive decoder change left stage $stage reusable"}
+foreach($stage in @('symbols','textures','2d','maps','candidates','context','recovery','metadata','library','checkpoint','inventory','equipment-index')){Assert ($archiveChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Archive decoder change left stage $stage reusable"}
 # Model/Nitro decoder body: CandidateNitro.cs belongs to candidates and moves its dependents only.
 $nitroChange=Identity (WithChange @('src/DqixDesktop/Preparation/CandidateNitro.cs')) $rom
 foreach($stage in @('extraction','fonts','symbols','textures','2d','maps','recovery','inventory')){Assert ($nitroChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Nitro decoder change invalidated upstream stage $stage"}
-foreach($stage in @('candidates','context','metadata','library','checkpoint')){Assert ($nitroChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Nitro decoder change left stage $stage reusable"}
+foreach($stage in @('candidates','context','metadata','library','checkpoint','equipment-index')){Assert ($nitroChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Nitro decoder change left stage $stage reusable"}
 # Metadata processing: MetadataStage.cs moves metadata and its dependents only.
 $metadataChange=Identity (WithChange @('src/DqixDesktop/Preparation/MetadataStage.cs')) $rom
 foreach($stage in @('extraction','fonts','symbols','textures','2d','maps','recovery','candidates','context','inventory')){Assert ($metadataChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Metadata body change invalidated upstream stage $stage"}
-foreach($stage in @('metadata','library','checkpoint')){Assert ($metadataChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Metadata body change left stage $stage reusable"}
+foreach($stage in @('metadata','library','checkpoint','equipment-index')){Assert ($metadataChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Metadata body change left stage $stage reusable"}
 # Invalidation matrix (2026-12-19): the ten real-ROM scenarios. Data-content changes (one texture,
 # one model, one archive/member, shared library image, new resource) are workspace inputs and
 # move no stage key; a repeated identity with unchanged source hashes proves no key moves.
@@ -130,7 +130,7 @@ Assert ($dataOnly.DataFingerprint -ceq $base.DataFingerprint) 'A workspace data-
 $metadataDecoder=Identity (WithChange @('DqixRawMaterialContext.cs')) $rom
 Assert ($metadataDecoder.DataFingerprint -cne $base.DataFingerprint) 'Metadata decoder change did not move the data identity.'
 foreach($stage in @('extraction','fonts','symbols','textures','2d','maps','recovery','candidates','context','inventory')){Assert ($metadataDecoder.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Metadata decoder change invalidated stage $stage"}
-foreach($stage in @('metadata','library','checkpoint')){Assert ($metadataDecoder.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Metadata decoder change left stage $stage reusable"}
+foreach($stage in @('metadata','library','checkpoint','equipment-index')){Assert ($metadataDecoder.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Metadata decoder change left stage $stage reusable"}
 # Viewer-only setting (scenario 10): the application fingerprint moves and nothing prepared does.
 $viewerOnly=Identity (WithChange @('DqixTextureViewer.cs')) $rom
 Assert ($viewerOnly.ApplicationFingerprint -cne $base.ApplicationFingerprint) 'Viewer-only change did not move the application identity.'
@@ -143,7 +143,7 @@ foreach($stage in $expectedStages){Assert ($sharedTable.StageKeys[$stage] -cne $
 # Recovery reads TEXTURE_EXPORT: changing the stage body invalidates recovery and downstream.
 $recoveryChange=Identity (WithChange @('src/DqixDesktop/Preparation/RecoveryStage.cs')) $rom
 foreach($stage in @('extraction','fonts','symbols','textures','2d','candidates')){Assert ($recoveryChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Recovery change invalidated upstream stage $stage"}
-foreach($stage in @('recovery','metadata','library','checkpoint')){Assert ($recoveryChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Recovery change left stage $stage reusable"}
+foreach($stage in @('recovery','metadata','library','checkpoint','equipment-index')){Assert ($recoveryChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Recovery change left stage $stage reusable"}
 Assert ($registry['recovery'].Upstream -contains 'textures') 'Recovery must read TEXTURE_EXPORT through the textures stage.'
 Assert ($registry['recovery'].Upstream -notcontains 'extraction') 'Recovery still declares extraction as its upstream instead of textures.'
 Assert ($registry['metadata'].Upstream -contains 'recovery') 'Metadata must depend on recovery.'
@@ -154,12 +154,12 @@ Assert ($actual.Contains('scripts/DqixPreparationStages.ps1') -and $actual.Conta
 # Evidence-only decoder input: candidates and its dependents, nothing upstream.
 $evidenceChange=Identity (WithChange @('dqix-sprite-layout-evidence.json')) $rom
 foreach($stage in @('extraction','fonts','symbols','textures','2d')){Assert ($evidenceChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Sprite-layout evidence change invalidated upstream stage $stage"}
-foreach($stage in @('candidates','context','metadata','library','checkpoint')){Assert ($evidenceChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Sprite-layout evidence change left stage $stage reusable"}
+foreach($stage in @('candidates','context','metadata','library','checkpoint','equipment-index')){Assert ($evidenceChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Sprite-layout evidence change left stage $stage reusable"}
 # The recovery stage reads containers directly, so a change to the container reader must invalidate it
 # and everything downstream of it, and nothing upstream.
 $containerChange=Identity (WithChange @('DqixAssetContainers.cs')) $rom
 foreach($stage in @('extraction','fonts')){Assert ($containerChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Container reader change invalidated upstream stage $stage"}
-foreach($stage in @('recovery','metadata','library','checkpoint')){Assert ($containerChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Container reader change left stage $stage reusable"}
+foreach($stage in @('recovery','metadata','library','checkpoint','equipment-index')){Assert ($containerChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Container reader change left stage $stage reusable"}
 # A different ROM invalidates everything, even with identical source files.
 $otherRom=Identity $hashes ('b'*64)
 foreach($stage in $expectedStages){Assert ($otherRom.StageKeys[$stage] -cne $base.StageKeys[$stage]) "A different ROM reused the $stage key"}

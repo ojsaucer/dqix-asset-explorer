@@ -307,6 +307,33 @@
         "scripts/Export-DqixUniversalInventory.ps1"
       ],
       "Tools": []
+    },
+    {
+      "Name": "equipment-index",
+      "Directory": "evidence/index",
+      "Upstream": [
+        "checkpoint",
+        "inventory"
+      ],
+      "Files": [
+        "DqixGpcVerifier.cs",
+        "DqixGp2Extractor.cs",
+        "DqixAssetContainers.cs",
+        "DqixTextureEvidence.cs",
+        "DqixSemanticIndexGenerator.cs",
+        "DqixSemanticEquipmentItems.cs",
+        "DqixEquipmentInventoryIndexBuilder.cs",
+        "dqix-preparation-stages.json"
+      ],
+      "Bodies": [
+        "src/DqixDesktop/Preparation/PlayerPreviewInventoryIndexStage.cs"
+      ],
+      "Scripts": [
+        "scripts/DqixPreparationStages.ps1",
+        "scripts/Build-DqixPlayerPreviewInventoryIndex.ps1",
+        "scripts/Build-DqixSemanticIndex.ps1"
+      ],
+      "Tools": []
     }
   ]
 }

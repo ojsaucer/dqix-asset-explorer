@@ -140,7 +140,7 @@ namespace Dqix.Preparation
         public static readonly string[] Implemented = new string[]
         {
             "extraction", "fonts", "symbols", "textures", "2d", "maps", "recovery", "candidates",
-            "context", "metadata", "library", "checkpoint", "inventory"
+            "context", "metadata", "library", "checkpoint", "inventory", "equipment-index"
         };
 
         public static bool IsImplemented(string stage)

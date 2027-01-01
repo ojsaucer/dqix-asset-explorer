@@ -182,7 +182,7 @@ namespace Dqix.Preparation
         static bool Staged(string stage)
         {
             return stage == "2d" || stage == "maps" || stage == "candidates" || stage == "context" ||
-                stage == "metadata" || stage == "library" || stage == "checkpoint" || stage == "inventory";
+                stage == "metadata" || stage == "library" || stage == "checkpoint" || stage == "inventory" || stage == "equipment-index";
         }
 
         /// <summary>
@@ -363,6 +363,11 @@ namespace Dqix.Preparation
                         SummaryPath = result.SummaryPath,
                         SummarySHA256 = result.SummarySHA256
                     };
+                }
+                else if (stage.Name == "equipment-index")
+                {
+                    PlayerPreviewInventoryIndexStage.Summary result = PlayerPreviewInventoryIndexStage.Run(data, staging, logger, token);
+                    summary = result.Rows.ToString(CultureInfo.InvariantCulture) + " named equipment rows, sha256 " + result.IndexSHA256 + ".";
                 }
                 else if (stage.Name == "candidates")
                 {

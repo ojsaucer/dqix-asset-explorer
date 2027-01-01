@@ -50,6 +50,9 @@ public static class DqixEquipmentInventoryJson
         Dictionary<string, object> compatibility = FirstObject(row, "compatibility");
         result.Compatibility = StringValue(compatibility, "compatible", "unknown");
         result.NativeSignature = StringValue(rendering, "nativeSignature", "unknown");
+        // The preparation-generated index records a verified member separately from runtime traces.
+        // Keep the explicit path without manufacturing a runtime row.
+        result.ResourcePath = StringValue(row, "resourcePath", result.ResourcePath);
         object runtimeRaw;
         if (row.TryGetValue("runtime", out runtimeRaw) && runtimeRaw is object[])
         {

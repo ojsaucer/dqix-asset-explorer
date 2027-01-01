@@ -18,7 +18,7 @@ namespace Dqix.Preparation
         static readonly string[] Anchors = new string[]
         {
             "UNPACKED", "FONT_MASK_LIBRARY", "SYMBOL_LIBRARY_ROM", "TEXTURE_EXPORT", "TEXTURE_2D",
-            "TEXTURE_MAPS", "TEXTURE_WRAPPED", "TEXTURE_CANDIDATES", "TEXTURE_CONTEXT",
+            "TEXTURE_MAPS", "TEXTURE_WRAPPED", "TEXTURE_CANDIDATES", "TEXTURE_CONTEXT", "evidence",
             "TEXTURE_METADATA", "TEXTURE_LIBRARY", "TEXTURE_EFFECTS", "checkpoint", "UNIVERSAL_INVENTORY"
         };
 

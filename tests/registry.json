@@ -3057,14 +3057,14 @@
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
-                                     "Workspace":  false,
+                                     "Workspace":  true,
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPlayerPreviewWorkspaceInventory.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPlayerPreviewWorkspaceInventory.ps1 -Workspace $env:DQIX_PREPARED_WORKSPACE",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-08",
-                                       "DurationSeconds":  4.8
+                                       "Date":  "2027-01-01",
+                                       "DurationSeconds":  19.7
                                    }
                   },
                   {
@@ -3294,6 +3294,25 @@
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPreparationIncremental.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixEquipmentInventoryPreparation.ps1",
+                      "Area":  "preparation",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixEquipmentInventoryPreparation.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2027-01-01",
+                                       "DurationSeconds":  6.9
                                    }
                   },
                   {

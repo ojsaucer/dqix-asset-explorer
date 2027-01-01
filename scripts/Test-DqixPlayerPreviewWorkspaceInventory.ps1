@@ -1,12 +1,16 @@
 [CmdletBinding()] param(
-    [string]$IndexPath
+    [string]$IndexPath,
+    [string]$Workspace=''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'CompileAll2.ps1')
-if ([string]::IsNullOrEmpty($IndexPath)) { $IndexPath = Join-Path (Get-Location) 'DQIX_DATA\evidence\index\equipment-inventory-index.json' }
-# The index is built from the ROM into a local evidence bundle and is not committed, so a clean checkout
-# has none. Name that by name instead of failing on a file that will not ship.
+if ([string]::IsNullOrEmpty($IndexPath)) {
+    if ([string]::IsNullOrWhiteSpace($Workspace)) { $Workspace=[string]$env:DQIX_PREPARED_WORKSPACE }
+    if ([string]::IsNullOrWhiteSpace($Workspace)) { $IndexPath = Join-Path (Get-Location) 'DQIX_DATA\evidence\index\equipment-inventory-index.json' }
+    else { $IndexPath = Join-Path ([IO.Path]::GetFullPath($Workspace)) 'evidence\index\equipment-inventory-index.json' }
+}
+# The index is built from the ROM during normal preparation into local workspace evidence and is not committed.
 if (!(Test-Path -LiteralPath $IndexPath)) {
     Write-Output ('SKIP the equipment inventory index is not in this checkout (' + $IndexPath + '). It is built from the ROM and is not committed, so the inventory panel cases did not run.')
     return
