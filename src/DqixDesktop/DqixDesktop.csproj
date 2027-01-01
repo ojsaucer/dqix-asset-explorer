@@ -1,4 +1,4 @@
-﻿<!--
+<!--
   Port of the DQIX Asset Explorer sources to a normal Windows Forms application.
 
   The sources under src/DqixDesktop are the single authoritative source for all helpers. Files are
@@ -12,6 +12,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="..\DqixModelSession\DqixModelSession.csproj" />
+    <ProjectReference Include="..\DqixCore\DqixCore.csproj" />
   </ItemGroup>
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -105,7 +106,7 @@
     <!-- The area and model decoders bind the loose helper sources at startup, so the files must ship
          beside the executable exactly as the release bundle ships them. Without them the Maps panel
          refuses to draw ("Area helpers must be startup-bound"). The guard is unchanged. -->
-    <None Include="Maps\DqixAreaScenes.cs;Maps\DqixMapGeometryExport.cs;Export\DqixExportRules.cs;Models\DqixModelGeometry.cs;Models\DqixModelRaster.cs;Models\DqixThumbnailIdentity.cs;Models\DqixThumbnailGenerator.cs;Containers\DqixAssetContainers.cs;Containers\DqixGpcVerifier.cs;Graphics\DqixRawMaterialContext.cs"
+    <None Include="Maps\DqixAreaScenes.cs;Maps\DqixMapGeometryExport.cs;..\DqixCore\Export\DqixExportRules.cs;Models\DqixModelGeometry.cs;Models\DqixModelRaster.cs;Models\DqixThumbnailIdentity.cs;Models\DqixThumbnailGenerator.cs;..\DqixCore\Containers\DqixAssetContainers.cs;..\DqixCore\Containers\DqixGpcVerifier.cs;Graphics\DqixRawMaterialContext.cs"
           Link="%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />
     <None Include="DqixModelResources.cs"
@@ -114,7 +115,7 @@
     <!-- The same nine files travel inside the exe. A single file has no loose sources to hash, so the
          first run writes these into <workspace>\Runtime\code and the model code identity binds them
          there instead of being quietly weaker. -->
-    <EmbeddedResource Include="Maps\DqixAreaScenes.cs;Maps\DqixMapGeometryExport.cs;Export\DqixExportRules.cs;Models\DqixModelGeometry.cs;Models\DqixModelRaster.cs;Models\DqixThumbnailIdentity.cs;Models\DqixThumbnailGenerator.cs;Containers\DqixAssetContainers.cs;Containers\DqixGpcVerifier.cs;Graphics\DqixRawMaterialContext.cs"
+    <EmbeddedResource Include="Maps\DqixAreaScenes.cs;Maps\DqixMapGeometryExport.cs;..\DqixCore\Export\DqixExportRules.cs;Models\DqixModelGeometry.cs;Models\DqixModelRaster.cs;Models\DqixThumbnailIdentity.cs;Models\DqixThumbnailGenerator.cs;..\DqixCore\Containers\DqixAssetContainers.cs;..\DqixCore\Containers\DqixGpcVerifier.cs;Graphics\DqixRawMaterialContext.cs"
           LogicalName="DQIXAssetExplorer.Code.%(Filename)%(Extension)" />
     <EmbeddedResource Include="DqixModelResources.cs"
           LogicalName="DQIXAssetExplorer.Code.DqixModelResources.cs" />
@@ -160,9 +161,7 @@
     <Compile Include="DqixTextureViewer.cs" />
     <Compile Include="DqixViewerStartup.cs" />
     <Compile Include="DqixResearchStore.cs" />
-    <Compile Include="SystemWebScriptSerialization.cs" />
     <Compile Include="DqixRow.cs" />
-    <Compile Include="DqixJsonSerializer.cs" />
     <Compile Include="DqixPackageJson.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>

@@ -14,26 +14,6 @@ using System.Windows.Media.Media3D;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-public sealed class DqixModelOptions
-{
-    public string Workspace, CacheDirectory;
-    // Optional frozen helper/converter root for validation. Asset paths always remain under Workspace.
-    // Null preserves the normal working-tree startup and verification behaviour.
-    public string CodeDirectory;
-    // The verified converter, already resolved by startup: beside the application, in the workspace
-    // Runtime folder, or in the folder a single-file bundle extracted itself into. Null keeps the
-    // source-tree rule (beside the code directory).
-    public string ConverterPath;
-    // Where the helper sources actually are for a single-file package: the workspace Runtime
-    // folder that startup materialized. Null keeps the source-tree rule (beside the code directory).
-    public string CodeFolder;
-    public readonly List<string> PreviewProtectedDirectories = new List<string>();
-    public readonly Dictionary<string, string> HelperHashes = new Dictionary<string, string>(StringComparer.Ordinal);
-    // A single-file build has no helper sources beside it. The compiled app then binds its own build
-    // identity instead: the module id, the assembly version and the runtime version. Startup fills this;
-    // the counts below treat both dictionaries as one identity.
-    public readonly Dictionary<string, string> CompiledIdentity = new Dictionary<string, string>(StringComparer.Ordinal);
-}
 // Identity for an animation member: the source path relative to the workspace, the
 // container chain above it, and the member's native kind. The leaf name stays a display
 // label only - two containers routinely hold a clip with the same file name, and naming a
@@ -736,10 +716,12 @@ public sealed class DqixModelResources
         string ported = Path.Combine("src", "DqixDesktop", name);
         if (File.Exists(Path.Combine(Path.GetFullPath(codeDirectory), ported))) return LocalPath(codeDirectory, ported);
         string sourceRoot = Path.Combine(Path.GetFullPath(codeDirectory), "src", "DqixDesktop");
-        if (Directory.Exists(sourceRoot))
+        string coreRoot = Path.Combine(Path.GetFullPath(codeDirectory), "src", "DqixCore");
+        foreach (string root in new[] { sourceRoot, coreRoot })
         {
+            if (!Directory.Exists(root)) continue;
             string basePath = Path.GetFullPath(codeDirectory).TrimEnd('\\');
-            foreach (string candidate in Directory.GetFiles(sourceRoot, name, SearchOption.AllDirectories))
+            foreach (string candidate in Directory.GetFiles(root, name, SearchOption.AllDirectories))
             {
                 string relativeCandidate = candidate.Substring(basePath.Length + 1);
                 string[] segments = relativeCandidate.Split('\\', '/');
