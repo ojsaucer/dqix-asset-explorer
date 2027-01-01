@@ -1246,11 +1246,10 @@ public sealed class DqixModelResources
             token.ThrowIfCancellationRequested();
             DqixCatalogRow first = sourceGroup[0];
             string sourcePath = first.Field("SourcePath");
-            if (!String.IsNullOrEmpty(sourcePath) && Path.IsPathRooted(sourcePath))
-            {
-                try { sourcePath = InventoryPath(workspace, sourcePath); }
-                catch (Exception) { sourcePath = Path.GetFullPath(sourcePath); }
-            }
+            // BuildIndex stores workspace-resolved paths even when the occurrence CSV records a
+            // workspace-relative path. Normalize both forms with the same verified resolver.
+            if (!String.IsNullOrEmpty(sourcePath) && !String.IsNullOrEmpty(workspace))
+                sourcePath = InventoryPath(workspace, sourcePath);
             string key = first.Field("OriginalId") + "\0" + first.Field("Source") + "\0" + first.Field("SourceSHA256") + "\0" + sourcePath;
             List<DqixCatalogRow> existing;
             if (result.TryGetValue(key, out existing)) existing.AddRange(sourceGroup);
