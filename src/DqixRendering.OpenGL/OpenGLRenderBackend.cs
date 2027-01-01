@@ -235,7 +235,7 @@ void main() {
         sealed class GpuPart
         {
             public int Index;
-            public int VertexBuffer, IndexBuffer, IndexCount;
+            public int VertexArray, VertexBuffer, IndexBuffer, IndexCount;
             public int[] Indices;
             public int Material;
             public bool DoubleSided;
@@ -317,6 +317,7 @@ void main() {
         readonly List<int> textureIds = new List<int>();
         FrameBufferTarget target;
         int program;
+        int gridVertexArray;
         int uMvp, uModel, uUvTransform, uTexture, uUseTexture, uColor, uAlphaMode, uAlphaCutoff;
         int uBones, uSkinned, uBoneCount;
         int uApplyMaterial, uMaterialTint, uApplyAmbient, uAmbientTint, uEmission, uSpecular;
@@ -395,13 +396,39 @@ void main() {
         Gl.BindRenderbuffer glBindRenderbuffer;
         Gl.RenderbufferStorage glRenderbufferStorage;
         Gl.DeleteRenderbuffers glDeleteRenderbuffers;
+        Gl.GetString glGetString;
+        Gl.GetIntegerv glGetIntegerv;
+        Gl.Enable glEnable;
+        Gl.Disable glDisable;
+        Gl.ClearColor glClearColor;
+        Gl.Clear glClear;
+        Gl.Viewport glViewport;
+        Gl.DrawElements glDrawElements;
+        Gl.DrawArrays glDrawArrays;
+        Gl.ReadPixels glReadPixels;
+        Gl.CullFace glCullFace;
+        Gl.FrontFace glFrontFace;
+        Gl.PolygonMode glPolygonMode;
+        Gl.DepthFunc glDepthFunc;
+        Gl.DepthMask glDepthMask;
+        Gl.BlendFunc glBlendFunc;
+        Gl.PixelStorei glPixelStorei;
+        Gl.GenTextures glGenTextures;
+        Gl.BindTexture glBindTexture;
+        Gl.TexImage2D glTexImage2D;
+        Gl.TexParameteri glTexParameteri;
+        Gl.DeleteTextures glDeleteTextures;
+        Gl.DrawBuffer glDrawBuffer;
+        Gl.GenVertexArrays glGenVertexArrays;
+        Gl.BindVertexArray glBindVertexArray;
+        Gl.DeleteVertexArrays glDeleteVertexArrays;
 
         public OpenGLRenderBackend()
         {
             for (int i = 0; i < frustum.Length; i++) frustum[i] = new float[4];
         }
 
-        public string Name { get { return "OpenGL 3.3 (offscreen WGL)"; } }
+        public string Name { get { return "OpenGL 3.3 (offscreen)"; } }
         public RenderBackendKind Kind { get { return RenderBackendKind.OpenGL; } }
         public bool IsInitialized { get { return initialized; } }
         public bool HasScene { get { return loadedScene != null; } }
@@ -415,17 +442,15 @@ void main() {
             if (context != null) context.ReleaseCurrent();
         }
 
-        // Context seam: Windows uses the hidden-window WGL context. The Linux design target is an
-        // EGL implementation of IGlContext (see docs/workbench/rendering-egl-design-2026-12-29.md);
-        // it is not built or executed yet.
         static IGlContext CreateContext()
         {
-            return new WglContext();
+            PlatformID platform = Environment.OSVersion.Platform;
+            return GlContextFactory.Create(platform == PlatformID.Win32NT, EglContext.IsLinuxPlatform());
         }
 
         static T Load<T>(IGlContext ctx, string name) where T : class
         {
-            return (T)(object)Marshal.GetDelegateForFunctionPointer(ctx.GetProc(name), typeof(T));
+            return GlProcLoader.Load<T>(ctx, name);
         }
 
         public void Initialize()
@@ -438,6 +463,33 @@ void main() {
             LastContextCreateMilliseconds = contextWatch.Elapsed.TotalMilliseconds;
             try
             {
+                // Resolve the complete required set before compiling shaders or accepting a render.
+                glGetString = Load<Gl.GetString>(context, "glGetString");
+                glGetIntegerv = Load<Gl.GetIntegerv>(context, "glGetIntegerv");
+                glEnable = Load<Gl.Enable>(context, "glEnable");
+                glDisable = Load<Gl.Disable>(context, "glDisable");
+                glClearColor = Load<Gl.ClearColor>(context, "glClearColor");
+                glClear = Load<Gl.Clear>(context, "glClear");
+                glViewport = Load<Gl.Viewport>(context, "glViewport");
+                glDrawElements = Load<Gl.DrawElements>(context, "glDrawElements");
+                glDrawArrays = Load<Gl.DrawArrays>(context, "glDrawArrays");
+                glReadPixels = Load<Gl.ReadPixels>(context, "glReadPixels");
+                glCullFace = Load<Gl.CullFace>(context, "glCullFace");
+                glFrontFace = Load<Gl.FrontFace>(context, "glFrontFace");
+                glPolygonMode = Load<Gl.PolygonMode>(context, "glPolygonMode");
+                glDepthFunc = Load<Gl.DepthFunc>(context, "glDepthFunc");
+                glDepthMask = Load<Gl.DepthMask>(context, "glDepthMask");
+                glBlendFunc = Load<Gl.BlendFunc>(context, "glBlendFunc");
+                glPixelStorei = Load<Gl.PixelStorei>(context, "glPixelStorei");
+                glGenTextures = Load<Gl.GenTextures>(context, "glGenTextures");
+                glBindTexture = Load<Gl.BindTexture>(context, "glBindTexture");
+                glTexImage2D = Load<Gl.TexImage2D>(context, "glTexImage2D");
+                glTexParameteri = Load<Gl.TexParameteri>(context, "glTexParameteri");
+                glDeleteTextures = Load<Gl.DeleteTextures>(context, "glDeleteTextures");
+                glDrawBuffer = Load<Gl.DrawBuffer>(context, "glDrawBuffer");
+                glGenVertexArrays = Load<Gl.GenVertexArrays>(context, "glGenVertexArrays");
+                glBindVertexArray = Load<Gl.BindVertexArray>(context, "glBindVertexArray");
+                glDeleteVertexArrays = Load<Gl.DeleteVertexArrays>(context, "glDeleteVertexArrays");
                 glActiveTexture = Load<Gl.ActiveTexture>(context, "glActiveTexture");
                 glGenBuffers = Load<Gl.GenBuffers>(context, "glGenBuffers");
                 glBindBuffer = Load<Gl.BindBuffer>(context, "glBindBuffer");
@@ -477,19 +529,27 @@ void main() {
 
                 Stopwatch shaderWatch = Stopwatch.StartNew();
                 BuildProgram();
+                gridVertexArray = GlVertexArrayLifecycle.Create(glGenVertexArrays, glBindVertexArray);
+                glBindVertexArray((uint)gridVertexArray);
                 shaderWatch.Stop();
                 LastShaderCompileLinkMilliseconds = shaderWatch.Elapsed.TotalMilliseconds;
-                Gl.glGetIntegerv(Gl.GL_MAX_TEXTURE_SIZE, out maxTextureSize);
+                glGetIntegerv(Gl.GL_MAX_TEXTURE_SIZE, out maxTextureSize);
                 if (maxTextureSize <= 0) maxTextureSize = 1024;
                 initialized = true;
-                deviceDescription = "OpenGL " + Gl.String(Gl.GL_VERSION) + " | GLSL " + Gl.String(Gl.GL_SHADING_LANGUAGE_VERSION)
-                    + " | vendor " + Gl.String(Gl.GL_VENDOR) + " | renderer " + Gl.String(Gl.GL_RENDERER);
+                deviceDescription = "OpenGL " + ReadString(Gl.GL_VERSION) + " | GLSL " + ReadString(Gl.GL_SHADING_LANGUAGE_VERSION)
+                    + " | vendor " + ReadString(Gl.GL_VENDOR) + " | renderer " + ReadString(Gl.GL_RENDERER);
             }
             catch
             {
                 Dispose();
                 throw;
             }
+        }
+
+        string ReadString(uint name)
+        {
+            IntPtr value = glGetString(name);
+            return value == IntPtr.Zero ? "unknown" : Marshal.PtrToStringAnsi(value);
         }
 
         void BuildProgram()
@@ -593,24 +653,24 @@ void main() {
             foreach (RenderTexture texture in scene.Textures)
             {
                 int id;
-                Gl.glGenTextures(1, out id);
-                Gl.glBindTexture(Gl.GL_TEXTURE_2D, (uint)id);
-                Gl.glPixelStorei(Gl.GL_UNPACK_ALIGNMENT, 1);
+                glGenTextures(1, out id);
+                glBindTexture(Gl.GL_TEXTURE_2D, (uint)id);
+                glPixelStorei(Gl.GL_UNPACK_ALIGNMENT, 1);
                 int length = (texture.PixelsRgba == null ? 0 : texture.PixelsRgba.Length);
                 IntPtr pixels = length > 0 ? Marshal.AllocHGlobal(length) : IntPtr.Zero;
                 try
                 {
                     if (length > 0) Marshal.Copy(texture.PixelsRgba, 0, pixels, length);
-                    Gl.glTexImage2D(Gl.GL_TEXTURE_2D, 0, Gl.GL_RGBA8, texture.Width, texture.Height, 0, Gl.GL_RGBA, Gl.GL_UNSIGNED_BYTE, pixels);
+                    glTexImage2D(Gl.GL_TEXTURE_2D, 0, Gl.GL_RGBA8, texture.Width, texture.Height, 0, Gl.GL_RGBA, Gl.GL_UNSIGNED_BYTE, pixels);
                 }
                 finally { if (pixels != IntPtr.Zero) Marshal.FreeHGlobal(pixels); }
-                Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MIN_FILTER, Gl.GL_NEAREST);
-                Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MAG_FILTER, Gl.GL_NEAREST);
+                glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MIN_FILTER, Gl.GL_NEAREST);
+                glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MAG_FILTER, Gl.GL_NEAREST);
                 int wrapS = texture.RepeatS ? (texture.MirrorS ? Gl.GL_MIRRORED_REPEAT : Gl.GL_REPEAT) : Gl.GL_CLAMP_TO_EDGE;
                 int wrapT = texture.RepeatT ? (texture.MirrorT ? Gl.GL_MIRRORED_REPEAT : Gl.GL_REPEAT) : Gl.GL_CLAMP_TO_EDGE;
-                Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_WRAP_S, wrapS);
-                Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_WRAP_T, wrapT);
-                Gl.glBindTexture(Gl.GL_TEXTURE_2D, 0);
+                glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_WRAP_S, wrapS);
+                glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_WRAP_T, wrapT);
+                glBindTexture(Gl.GL_TEXTURE_2D, 0);
                 textureIds.Add(id);
                 uploadedTextures.Add(texture);
                 uploadedTextureBytes += (long)texture.Width * texture.Height * 4;
@@ -675,6 +735,7 @@ void main() {
                     if (v.Position.Z < minZ) minZ = v.Position.Z; if (v.Position.Z > maxZ) maxZ = v.Position.Z;
                     sx += v.Position.X; sy += v.Position.Y; sz += v.Position.Z;
                 }
+                int vao = GlVertexArrayLifecycle.Create(glGenVertexArrays, glBindVertexArray);
                 int vertexBuffer;
                 glGenBuffers(1, out vertexBuffer);
                 glBindBuffer(Gl.GL_ARRAY_BUFFER, (uint)vertexBuffer);
@@ -684,7 +745,8 @@ void main() {
                 glBindBuffer(Gl.GL_ELEMENT_ARRAY_BUFFER, (uint)indexBuffer);
                 Upload(part.Indices, Gl.GL_ELEMENT_ARRAY_BUFFER, Gl.GL_STATIC_DRAW);
                 glBindBuffer(Gl.GL_ARRAY_BUFFER, 0);
-                glBindBuffer(Gl.GL_ELEMENT_ARRAY_BUFFER, 0);
+                // Element-array binding belongs to the VAO and remains attached here.
+                glBindVertexArray((uint)gridVertexArray);
                 // Bounding sphere for per-part frustum culling (static, computed once at upload).
                 Vector3 boundsCenter = new Vector3((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, (minZ + maxZ) * 0.5f);
                 float boundsRadius = 0f;
@@ -694,7 +756,7 @@ void main() {
                     if (d > boundsRadius) boundsRadius = d;
                 }
                 var gpuPart = new GpuPart();
-                gpuPart.VertexBuffer = vertexBuffer; gpuPart.IndexBuffer = indexBuffer; gpuPart.IndexCount = part.Indices.Length;
+                gpuPart.VertexArray = vao; gpuPart.VertexBuffer = vertexBuffer; gpuPart.IndexBuffer = indexBuffer; gpuPart.IndexCount = part.Indices.Length;
                 gpuPart.Material = part.Material; gpuPart.DoubleSided = part.DoubleSided; gpuPart.Visible = part.Visible;
                 gpuPart.Skinned = skinned; gpuPart.Name = part.Name ?? "";
                 gpuPart.VertexCount = vertexCount; gpuPart.BoundsCenter = boundsCenter; gpuPart.BoundsRadius = boundsRadius;
@@ -771,7 +833,7 @@ void main() {
             {
                 int last = textureIds.Count - 1;
                 int id = textureIds[last];
-                Gl.glDeleteTextures(1, ref id);
+                glDeleteTextures(1, ref id);
                 textureIds.RemoveAt(last); uploadedTextures.RemoveAt(last);
             }
             for (int i = 0; i < scene.Materials.Count; i++)
@@ -869,30 +931,30 @@ void main() {
         int CreateTexture(RenderTexture texture)
         {
             int id;
-            Gl.glGenTextures(1, out id);
+            glGenTextures(1, out id);
             ApplyTextureData(id, texture);
             return id;
         }
 
         void ApplyTextureData(int id, RenderTexture texture)
         {
-            Gl.glBindTexture(Gl.GL_TEXTURE_2D, (uint)id);
-            Gl.glPixelStorei(Gl.GL_UNPACK_ALIGNMENT, 1);
+            glBindTexture(Gl.GL_TEXTURE_2D, (uint)id);
+            glPixelStorei(Gl.GL_UNPACK_ALIGNMENT, 1);
             int length = (texture.PixelsRgba == null ? 0 : texture.PixelsRgba.Length);
             IntPtr pixels = length > 0 ? Marshal.AllocHGlobal(length) : IntPtr.Zero;
             try
             {
                 if (length > 0) Marshal.Copy(texture.PixelsRgba, 0, pixels, length);
-                Gl.glTexImage2D(Gl.GL_TEXTURE_2D, 0, Gl.GL_RGBA8, texture.Width, texture.Height, 0, Gl.GL_RGBA, Gl.GL_UNSIGNED_BYTE, pixels);
+                glTexImage2D(Gl.GL_TEXTURE_2D, 0, Gl.GL_RGBA8, texture.Width, texture.Height, 0, Gl.GL_RGBA, Gl.GL_UNSIGNED_BYTE, pixels);
             }
             finally { if (pixels != IntPtr.Zero) Marshal.FreeHGlobal(pixels); }
-            Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MIN_FILTER, Gl.GL_NEAREST);
-            Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MAG_FILTER, Gl.GL_NEAREST);
+            glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MIN_FILTER, Gl.GL_NEAREST);
+            glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MAG_FILTER, Gl.GL_NEAREST);
             int wrapS = texture.RepeatS ? (texture.MirrorS ? Gl.GL_MIRRORED_REPEAT : Gl.GL_REPEAT) : Gl.GL_CLAMP_TO_EDGE;
             int wrapT = texture.RepeatT ? (texture.MirrorT ? Gl.GL_MIRRORED_REPEAT : Gl.GL_REPEAT) : Gl.GL_CLAMP_TO_EDGE;
-            Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_WRAP_S, wrapS);
-            Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_WRAP_T, wrapT);
-            Gl.glBindTexture(Gl.GL_TEXTURE_2D, 0);
+            glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_WRAP_S, wrapS);
+            glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_WRAP_T, wrapT);
+            glBindTexture(Gl.GL_TEXTURE_2D, 0);
         }
 
         void UploadedSkeletonCleanup()
@@ -900,7 +962,7 @@ void main() {
             if (boneTexture != 0)
             {
                 int bone = boneTexture;
-                Gl.glDeleteTextures(1, ref bone);
+                glDeleteTextures(1, ref bone);
                 boneTexture = 0;
             }
             boneJointCount = 0;
@@ -954,15 +1016,15 @@ void main() {
             }
             Array.Copy(restBoneFloats, poseBoneFloats, restBoneFloats.Length);
             int texture;
-            Gl.glGenTextures(1, out texture);
-            Gl.glBindTexture(Gl.GL_TEXTURE_2D, (uint)texture);
-            Gl.glPixelStorei(Gl.GL_UNPACK_ALIGNMENT, 1);
+            glGenTextures(1, out texture);
+            glBindTexture(Gl.GL_TEXTURE_2D, (uint)texture);
+            glPixelStorei(Gl.GL_UNPACK_ALIGNMENT, 1);
             UploadFloatTexture(restBoneFloats, joints);
-            Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MIN_FILTER, Gl.GL_NEAREST);
-            Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MAG_FILTER, Gl.GL_NEAREST);
-            Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_WRAP_S, Gl.GL_CLAMP_TO_EDGE);
-            Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_WRAP_T, Gl.GL_CLAMP_TO_EDGE);
-            Gl.glBindTexture(Gl.GL_TEXTURE_2D, 0);
+            glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MIN_FILTER, Gl.GL_NEAREST);
+            glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MAG_FILTER, Gl.GL_NEAREST);
+            glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_WRAP_S, Gl.GL_CLAMP_TO_EDGE);
+            glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_WRAP_T, Gl.GL_CLAMP_TO_EDGE);
+            glBindTexture(Gl.GL_TEXTURE_2D, 0);
             boneTexture = texture;
             boneJointCount = joints;
             activeBoneFloats = restBoneFloats;
@@ -974,7 +1036,7 @@ void main() {
             GCHandle handle = GCHandle.Alloc(floats, GCHandleType.Pinned);
             try
             {
-                Gl.glTexImage2D(Gl.GL_TEXTURE_2D, 0, Gl.GL_RGBA32F, 4, joints, 0, Gl.GL_RGBA, Gl.GL_FLOAT, handle.AddrOfPinnedObject());
+                glTexImage2D(Gl.GL_TEXTURE_2D, 0, Gl.GL_RGBA32F, 4, joints, 0, Gl.GL_RGBA, Gl.GL_FLOAT, handle.AddrOfPinnedObject());
             }
             finally { handle.Free(); }
         }
@@ -993,7 +1055,7 @@ void main() {
         void BindBoneTextureUnit()
         {
             glActiveTexture(Gl.GL_TEXTURE1);
-            Gl.glBindTexture(Gl.GL_TEXTURE_2D, (uint)boneTexture);
+            glBindTexture(Gl.GL_TEXTURE_2D, (uint)boneTexture);
             glActiveTexture(Gl.GL_TEXTURE0);
         }
 
@@ -1022,7 +1084,7 @@ void main() {
             // Upload on texture unit 1 while the bone texture is bound there; unit 0 may hold a
             // part texture and must not be overwritten by pose data.
             glActiveTexture(Gl.GL_TEXTURE1);
-            Gl.glBindTexture(Gl.GL_TEXTURE_2D, (uint)boneTexture);
+            glBindTexture(Gl.GL_TEXTURE_2D, (uint)boneTexture);
             UploadFloatTexture(poseBoneFloats, boneJointCount);
             glActiveTexture(Gl.GL_TEXTURE0);
             poseBonesCurrent = valid;
@@ -1150,15 +1212,15 @@ void main() {
             result.IgnoredAlpha = ignoreAlpha; result.DisabledNativeOpacity = disableNativeOpacity; result.ForcedTwoSided = forceTwoSided;
             FrameBufferTarget fbo = target;
             glBindFramebuffer(Gl.GL_FRAMEBUFFER, (uint)fbo.Framebuffer);
-            Gl.glViewport(0, 0, width, height);
-            Gl.glDisable(Gl.GL_CULL_FACE);
-            Gl.glDisable(Gl.GL_BLEND);
-            Gl.glEnable(Gl.GL_DEPTH_TEST);
-            Gl.glDepthFunc(Gl.GL_LESS);
-            Gl.glDepthMask(true);
-            Gl.glPolygonMode(0x0408u, options.Wireframe ? 0x1B01u : 0x1B02u); // FRONT_AND_BACK: LINE or FILL
-            Gl.glClearColor(options.BackgroundR / 255f, options.BackgroundG / 255f, options.BackgroundB / 255f, 1f);
-            Gl.glClear(Gl.GL_COLOR_BUFFER_BIT | Gl.GL_DEPTH_BUFFER_BIT);
+            glViewport(0, 0, width, height);
+            glDisable(Gl.GL_CULL_FACE);
+            glDisable(Gl.GL_BLEND);
+            glEnable(Gl.GL_DEPTH_TEST);
+            glDepthFunc(Gl.GL_LESS);
+            glDepthMask(true);
+            glPolygonMode(0x0408u, options.Wireframe ? 0x1B01u : 0x1B02u); // FRONT_AND_BACK: LINE or FILL
+            glClearColor(options.BackgroundR / 255f, options.BackgroundG / 255f, options.BackgroundB / 255f, 1f);
+            glClear(Gl.GL_COLOR_BUFFER_BIT | Gl.GL_DEPTH_BUFFER_BIT);
 
             Matrix4x4 view = Matrix4x4.CreateLookAt(camera.Position, camera.Target, camera.Up);
             Matrix4x4 projection = RenderProjectionBuilder.Build(camera, width, height);
@@ -1191,19 +1253,20 @@ void main() {
                 // It is behind model geometry, does not write depth, and is blended with the existing frame.
                 glUniform1i(uGridPlane, 1);
                 glUniform1i(uSkinned, 0);
-                Gl.glPolygonMode(0x0408u, 0x1B02u);
-                Gl.glEnable(Gl.GL_BLEND);
-                Gl.glBlendFunc(Gl.GL_SRC_ALPHA, Gl.GL_ONE_MINUS_SRC_ALPHA);
-                Gl.glDepthMask(false);
+                glPolygonMode(0x0408u, 0x1B02u);
+                glEnable(Gl.GL_BLEND);
+                glBlendFunc(Gl.GL_SRC_ALPHA, Gl.GL_ONE_MINUS_SRC_ALPHA);
+                glDepthMask(false);
                 // The grid quad is synthesized from gl_VertexID and does not consume model
                 // attributes. A model swap can have deleted the buffers still referenced by
                 // enabled attribute arrays, so disable those arrays before this non-buffer draw.
-                for (uint attribute = 0; attribute <= 5; attribute++) glDisableVertexAttribArray(attribute);
-                Gl.glDrawArrays(Gl.GL_TRIANGLES, 0, 6);
-                Gl.glDepthMask(true);
-                Gl.glDisable(Gl.GL_BLEND);
+                GlVertexArrayLifecycle.Bind(gridVertexArray, glBindVertexArray);
+                glDrawArrays(Gl.GL_TRIANGLES, 0, 6);
+                glDepthMask(true);
+                glDisable(Gl.GL_BLEND);
                 glUniform1i(uGridPlane, 0);
-                Gl.glPolygonMode(0x0408u, options.Wireframe ? 0x1B01u : 0x1B02u);
+                glPolygonMode(0x0408u, options.Wireframe ? 0x1B01u : 0x1B02u);
+                glBindVertexArray((uint)gridVertexArray);
             }
 
             FillFrustum(mvpArray);
@@ -1228,15 +1291,15 @@ void main() {
                 DrawPartOpaque(opaqueScratch[i], options, forceTwoSided, disableNativeOpacity, ignoreAlpha, result);
             if (blendedScratch.Count > 0)
             {
-                Gl.glEnable(Gl.GL_BLEND);
-                Gl.glBlendFunc(Gl.GL_SRC_ALPHA, Gl.GL_ONE_MINUS_SRC_ALPHA);
-                Gl.glDepthMask(false);
+                glEnable(Gl.GL_BLEND);
+                glBlendFunc(Gl.GL_SRC_ALPHA, Gl.GL_ONE_MINUS_SRC_ALPHA);
+                glDepthMask(false);
                 DrawBlendedSorted(camera, options, forceTwoSided, disableNativeOpacity, ignoreAlpha, result, width, height);
-                Gl.glDepthMask(true);
-                Gl.glDisable(Gl.GL_BLEND);
+                glDepthMask(true);
+                glDisable(Gl.GL_BLEND);
             }
-            Gl.glDisable(Gl.GL_CULL_FACE);
-            Gl.glPolygonMode(0x0408u, 0x1B02u);
+            glDisable(Gl.GL_CULL_FACE);
+            glPolygonMode(0x0408u, 0x1B02u);
             finalResult.DrawMilliseconds += (Stopwatch.GetTimestamp() - drawStartTicks) * 1000.0 / Stopwatch.Frequency;
             // glReadPixels below is synchronous for this context and framebuffer. A separate
             // glFinish forces an extra full-pipeline drain and does not change the readback.
@@ -1263,16 +1326,16 @@ void main() {
                 readBuffer = Marshal.AllocHGlobal(bytes);
                 readCapacity = bytes;
             }
-            Gl.glPixelStorei(Gl.GL_PACK_ALIGNMENT, 1);
+            glPixelStorei(Gl.GL_PACK_ALIGNMENT, 1);
             Stopwatch readbackWatch = Stopwatch.StartNew();
             if (targetBgra == null)
             {
-                Gl.glReadPixels(0, 0, width, height, Gl.GL_RGBA, Gl.GL_UNSIGNED_BYTE, readBuffer);
+                glReadPixels(0, 0, width, height, Gl.GL_RGBA, Gl.GL_UNSIGNED_BYTE, readBuffer);
             }
             else
             {
                 GCHandle pinned = GCHandle.Alloc(targetBgra, GCHandleType.Pinned);
-                try { Gl.glReadPixels(0, 0, width, height, Gl.GL_BGRA, Gl.GL_UNSIGNED_BYTE, pinned.AddrOfPinnedObject()); }
+                try { glReadPixels(0, 0, width, height, Gl.GL_BGRA, Gl.GL_UNSIGNED_BYTE, pinned.AddrOfPinnedObject()); }
                 finally { pinned.Free(); }
             }
             readbackWatch.Stop();
@@ -1469,11 +1532,12 @@ void main() {
         {
             if (options.HonorDoubleSided && !forceTwoSided && !part.DoubleSided)
             {
-                Gl.glEnable(Gl.GL_CULL_FACE);
-                Gl.glCullFace(Gl.GL_BACK);
-                Gl.glFrontFace(Gl.GL_CCW);
+                glEnable(Gl.GL_CULL_FACE);
+                glCullFace(Gl.GL_BACK);
+                glFrontFace(Gl.GL_CCW);
             }
-            else Gl.glDisable(Gl.GL_CULL_FACE);
+            else glDisable(Gl.GL_CULL_FACE);
+            GlVertexArrayLifecycle.Bind(part.VertexArray, glBindVertexArray);
             glBindBuffer(Gl.GL_ARRAY_BUFFER, (uint)part.VertexBuffer);
             glBindBuffer(Gl.GL_ELEMENT_ARRAY_BUFFER, (uint)part.IndexBuffer);
             const int stride = VertexStrideFloats * 4;
@@ -1493,7 +1557,7 @@ void main() {
             bool useTexture = options.DrawTextured && material.Texture >= 0 && material.Texture < textureIds.Count;
             if (useTexture)
             {
-                Gl.glBindTexture(Gl.GL_TEXTURE_2D, (uint)textureIds[material.Texture]);
+                glBindTexture(Gl.GL_TEXTURE_2D, (uint)textureIds[material.Texture]);
                 glUniform1i(uUseTexture, 1);
             }
             else glUniform1i(uUseTexture, 0);
@@ -1529,7 +1593,7 @@ void main() {
         {
             GpuMaterial material = materials[part.Material];
             BindPartState(part, material, options, false, forceTwoSided, disableNativeOpacity, ignoreAlpha);
-            Gl.glDrawElements(Gl.GL_TRIANGLES, part.IndexCount, Gl.GL_UNSIGNED_INT, IntPtr.Zero);
+            glDrawElements(Gl.GL_TRIANGLES, part.IndexCount, Gl.GL_UNSIGNED_INT, IntPtr.Zero);
             result.DrawCalls++;
             result.PartsDrawn++;
             result.Triangles += part.IndexCount / 3;
@@ -1596,10 +1660,12 @@ void main() {
             for (int i = 0; i < blendedScratch.Count; i++)
             {
                 GpuPart part = blendedScratch[i];
+                GlVertexArrayLifecycle.Bind(part.VertexArray, glBindVertexArray);
                 glBindBuffer(Gl.GL_ELEMENT_ARRAY_BUFFER, (uint)part.IndexBuffer);
                 Upload(part.SortedIndices, Gl.GL_ELEMENT_ARRAY_BUFFER, Gl.GL_DYNAMIC_DRAW);
                 part.SortedCursor = 0;
             }
+            glBindVertexArray((uint)gridVertexArray);
             int cursor = 0;
             while (cursor < used)
             {
@@ -1615,7 +1681,7 @@ void main() {
                     result.Vertices += part.VertexCount;
                 }
                 BindPartState(part, material, options, true, forceTwoSided, disableNativeOpacity, ignoreAlpha);
-                Gl.glDrawElements(Gl.GL_TRIANGLES, run * 3, Gl.GL_UNSIGNED_INT, OffsetPtr(part.SortedCursor * 4));
+                glDrawElements(Gl.GL_TRIANGLES, run * 3, Gl.GL_UNSIGNED_INT, OffsetPtr(part.SortedCursor * 4));
                 part.SortedCursor += run * 3;
                 result.DrawCalls++;
                 result.Triangles += run;
@@ -1629,12 +1695,12 @@ void main() {
             ReleaseTarget();
             var fbo = new FrameBufferTarget { Width = width, Height = height };
             int color;
-            Gl.glGenTextures(1, out color);
-            Gl.glBindTexture(Gl.GL_TEXTURE_2D, (uint)color);
-            Gl.glTexImage2D(Gl.GL_TEXTURE_2D, 0, Gl.GL_RGBA8, width, height, 0, Gl.GL_RGBA, Gl.GL_UNSIGNED_BYTE, IntPtr.Zero);
-            Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MIN_FILTER, Gl.GL_NEAREST);
-            Gl.glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MAG_FILTER, Gl.GL_NEAREST);
-            Gl.glBindTexture(Gl.GL_TEXTURE_2D, 0);
+            glGenTextures(1, out color);
+            glBindTexture(Gl.GL_TEXTURE_2D, (uint)color);
+            glTexImage2D(Gl.GL_TEXTURE_2D, 0, Gl.GL_RGBA8, width, height, 0, Gl.GL_RGBA, Gl.GL_UNSIGNED_BYTE, IntPtr.Zero);
+            glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MIN_FILTER, Gl.GL_NEAREST);
+            glTexParameteri(Gl.GL_TEXTURE_2D, Gl.GL_TEXTURE_MAG_FILTER, Gl.GL_NEAREST);
+            glBindTexture(Gl.GL_TEXTURE_2D, 0);
             int depth;
             glGenRenderbuffers(1, out depth);
             glBindRenderbuffer(Gl.GL_RENDERBUFFER, (uint)depth);
@@ -1645,7 +1711,7 @@ void main() {
             glBindFramebuffer(Gl.GL_FRAMEBUFFER, (uint)framebuffer);
             glFramebufferTexture2D(Gl.GL_FRAMEBUFFER, Gl.GL_COLOR_ATTACHMENT0, Gl.GL_TEXTURE_2D, (uint)color, 0);
             glFramebufferRenderbuffer(Gl.GL_FRAMEBUFFER, Gl.GL_DEPTH_ATTACHMENT, Gl.GL_RENDERBUFFER, (uint)depth);
-            Gl.glDrawBuffer(Gl.GL_COLOR_ATTACHMENT0);
+            glDrawBuffer(Gl.GL_COLOR_ATTACHMENT0);
             uint status = glCheckFramebufferStatus(Gl.GL_FRAMEBUFFER);
             glBindFramebuffer(Gl.GL_FRAMEBUFFER, 0);
             if (status != Gl.GL_FRAMEBUFFER_COMPLETE)
@@ -1661,7 +1727,7 @@ void main() {
         void DeleteFrameBuffer(int framebuffer, int color, int depth)
         {
             if (framebuffer != 0) glDeleteFramebuffers(1, ref framebuffer);
-            if (color != 0) Gl.glDeleteTextures(1, ref color);
+            if (color != 0) glDeleteTextures(1, ref color);
             if (depth != 0) glDeleteRenderbuffers(1, ref depth);
         }
 
@@ -1679,26 +1745,28 @@ void main() {
             {
                 try { context.MakeCurrent(); } catch (Exception) { }
             }
+            if (gridVertexArray != 0) glBindVertexArray((uint)gridVertexArray);
             for (int i = 0; i < parts.Count; i++)
             {
                 GpuPart part = parts[i];
-                int vertex = part.VertexBuffer, index = part.IndexBuffer;
+                int vertex = part.VertexBuffer, index = part.IndexBuffer, vao = part.VertexArray;
                 if (vertex != 0) glDeleteBuffers(1, ref vertex);
                 if (index != 0) glDeleteBuffers(1, ref index);
+                if (vao != 0) glDeleteVertexArrays(1, ref vao);
             }
             parts.Clear();
             materials.Clear();
             for (int i = 0; i < textureIds.Count; i++)
             {
                 int texture = textureIds[i];
-                Gl.glDeleteTextures(1, ref texture);
+                glDeleteTextures(1, ref texture);
             }
             textureIds.Clear();
             uploadedTextures.Clear();
             if (boneTexture != 0)
             {
                 int bone = boneTexture;
-                Gl.glDeleteTextures(1, ref bone);
+                glDeleteTextures(1, ref bone);
                 boneTexture = 0;
             }
             boneJointCount = 0;
@@ -1718,6 +1786,8 @@ void main() {
             try { ReleaseTarget(); } catch (Exception) { }
             if (program != 0 && glDeleteProgram != null) { try { glDeleteProgram((uint)program); } catch (Exception) { } }
             program = 0;
+            if (gridVertexArray != 0 && glDeleteVertexArrays != null) { try { glDeleteVertexArrays(1, ref gridVertexArray); } catch (Exception) { } }
+            gridVertexArray = 0;
             if (context != null) { context.Dispose(); context = null; }
             if (readBuffer != IntPtr.Zero) { try { Marshal.FreeHGlobal(readBuffer); } catch (Exception) { } readBuffer = IntPtr.Zero; readCapacity = 0; }
             bottomUp = new byte[0]; topDown = new byte[0];

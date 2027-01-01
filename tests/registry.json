@@ -31,7 +31,16 @@
                   "validation",
                   "general"
               ],
-    "Tests":  [                  {
+    "Tests":  [                    {
+                      "Name": "tests/agent1/Test-DqixEglContracts.ps1",
+                      "Area": "graphics",
+                      "Classification": "rom-free",
+                      "Gate": true,
+                      "Prerequisites": [],
+                      "Params": { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence": { "Command": "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixEglContracts.ps1", "Result": "PASS", "Date": "2027-01-01" },
+                      "Note": "Tests platform context selection, fake-context proc loading and named missing symbols, plus nonzero VAO create/use/delete ordering without opening a native context."
+                    },                  {
                       "Name":  "tests/Test-DqixNestedMemberData.ps1",
                       "Area":  "archive",
                       "Classification":  "rom-free",

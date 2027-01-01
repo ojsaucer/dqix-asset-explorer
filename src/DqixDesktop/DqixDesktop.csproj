@@ -150,6 +150,7 @@
     <Compile Include="..\DqixRendering\RenderSceneBinary.cs" Link="Rendering\RenderSceneBinary.cs" />
     <Compile Include="..\DqixRendering.OpenGL\Gl.cs" Link="Rendering\Gl.cs" />
     <Compile Include="..\DqixRendering.OpenGL\WglContext.cs" Link="Rendering\WglContext.cs" />
+    <Compile Include="..\DqixRendering.OpenGL\EglContext.cs" Link="Rendering\EglContext.cs" />
     <Compile Include="..\DqixRendering.OpenGL\OpenGLRenderBackend.cs" Link="Rendering\OpenGLRenderBackend.cs" />    <Compile Include="DqixModelResources.cs" />
     <Compile Include="DqixTextureCatalog.cs" />
     <Compile Include="DqixTextureExport.cs" />

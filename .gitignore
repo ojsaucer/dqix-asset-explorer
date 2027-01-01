@@ -90,6 +90,8 @@
 # Build output for the offscreen first-run acceptance harness is generated on demand.
 /tests/agent2/DqixFirstRunHandoffOffscreen/bin/
 /tests/agent2/DqixFirstRunHandoffOffscreen/obj/
+/tests/agent1/egl-contracts/bin/
+/tests/agent1/egl-contracts/obj/
 !/data/
 !/data/**
 

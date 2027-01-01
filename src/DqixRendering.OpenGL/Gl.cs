@@ -1,6 +1,5 @@
-// Minimal OpenGL 3.3 binding. GL 1.1 entry points come from opengl32.dll; newer entry points are
-// resolved at runtime with the context's GetProc (wglGetProcAddress on Windows, eglGetProcAddress
-// for the documented EGL design), so no third-party OpenGL package is needed.
+// Minimal OpenGL 3.3 delegate binding. Every entry point is resolved from the active context
+// before rendering, so no Windows-only OpenGL import or third-party package is needed.
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -61,62 +60,35 @@ namespace Dqix.Rendering.OpenGL
         public const uint GL_VERSION = 0x1F02;
         public const uint GL_SHADING_LANGUAGE_VERSION = 0x8B8C;
 
-        [DllImport("opengl32.dll", EntryPoint = "glGetString")]
-        public static extern IntPtr glGetString(uint name);
-        [DllImport("opengl32.dll", EntryPoint = "glGetError")]
-        public static extern uint glGetError();
-        [DllImport("opengl32.dll", EntryPoint = "glGetIntegerv")]
-        public static extern void glGetIntegerv(uint pname, out int value);
-        [DllImport("opengl32.dll", EntryPoint = "glEnable")]
-        public static extern void glEnable(uint cap);
-        [DllImport("opengl32.dll", EntryPoint = "glDisable")]
-        public static extern void glDisable(uint cap);
-        [DllImport("opengl32.dll", EntryPoint = "glClearColor")]
-        public static extern void glClearColor(float r, float g, float b, float a);
-        [DllImport("opengl32.dll", EntryPoint = "glClear")]
-        public static extern void glClear(uint mask);
-        [DllImport("opengl32.dll", EntryPoint = "glViewport")]
-        public static extern void glViewport(int x, int y, int width, int height);
-        [DllImport("opengl32.dll", EntryPoint = "glDrawElements")]
-        public static extern void glDrawElements(uint mode, int count, uint type, IntPtr indices);
-        [DllImport("opengl32.dll", EntryPoint = "glDrawArrays")]
-        public static extern void glDrawArrays(uint mode, int first, int count);
-        [DllImport("opengl32.dll", EntryPoint = "glReadPixels")]
-        public static extern void glReadPixels(int x, int y, int width, int height, uint format, uint type, IntPtr data);
-        [DllImport("opengl32.dll", EntryPoint = "glCullFace")]
-        public static extern void glCullFace(uint mode);
-        [DllImport("opengl32.dll", EntryPoint = "glFrontFace")]
-        public static extern void glFrontFace(uint mode);
-        [DllImport("opengl32.dll", EntryPoint = "glPolygonMode")]
-        public static extern void glPolygonMode(uint face, uint mode);
-        [DllImport("opengl32.dll", EntryPoint = "glDepthFunc")]
-        public static extern void glDepthFunc(uint func);
-        [DllImport("opengl32.dll", EntryPoint = "glDepthMask")]
-        public static extern void glDepthMask(bool flag);
-        [DllImport("opengl32.dll", EntryPoint = "glBlendFunc")]
-        public static extern void glBlendFunc(uint sfactor, uint dfactor);
-        [DllImport("opengl32.dll", EntryPoint = "glPixelStorei")]
-        public static extern void glPixelStorei(uint pname, int param);
-        [DllImport("opengl32.dll", EntryPoint = "glFinish")]
-        public static extern void glFinish();
-        [DllImport("opengl32.dll", EntryPoint = "glGenTextures")]
-        public static extern void glGenTextures(int count, out int texture);
-        [DllImport("opengl32.dll", EntryPoint = "glBindTexture")]
-        public static extern void glBindTexture(uint target, uint texture);
-        [DllImport("opengl32.dll", EntryPoint = "glTexImage2D")]
-        public static extern void glTexImage2D(uint target, int level, int internalFormat, int width, int height, int border, uint format, uint type, IntPtr pixels);
-        [DllImport("opengl32.dll", EntryPoint = "glTexParameteri")]
-        public static extern void glTexParameteri(uint target, uint pname, int param);
-        [DllImport("opengl32.dll", EntryPoint = "glDeleteTextures")]
-        public static extern void glDeleteTextures(int count, ref int texture);
-        [DllImport("opengl32.dll", EntryPoint = "glDrawBuffer")]
-        public static extern void glDrawBuffer(uint mode);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate IntPtr GetString(uint name);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate uint GetError();
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void GetIntegerv(uint pname, out int value);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void Enable(uint cap);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void Disable(uint cap);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void ClearColor(float r, float g, float b, float a);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void Clear(uint mask);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void Viewport(int x, int y, int width, int height);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void DrawElements(uint mode, int count, uint type, IntPtr indices);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void DrawArrays(uint mode, int first, int count);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void ReadPixels(int x, int y, int width, int height, uint format, uint type, IntPtr data);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void CullFace(uint mode);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void FrontFace(uint mode);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void PolygonMode(uint face, uint mode);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void DepthFunc(uint func);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void DepthMask(bool flag);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void BlendFunc(uint sfactor, uint dfactor);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void PixelStorei(uint pname, int param);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void Finish();
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void GenTextures(int count, out int texture);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void BindTexture(uint target, uint texture);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void TexImage2D(uint target, int level, int internalFormat, int width, int height, int border, uint format, uint type, IntPtr pixels);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void TexParameteri(uint target, uint pname, int param);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void DeleteTextures(int count, ref int texture);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void DrawBuffer(uint mode);
 
-        public static string String(uint name)
-        {
-            IntPtr pointer = glGetString(name);
-            return pointer == IntPtr.Zero ? "" : (Marshal.PtrToStringAnsi(pointer) ?? "");
-        }
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void GenVertexArrays(int count, out int array);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void BindVertexArray(uint array);
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void DeleteVertexArrays(int count, ref int array);
 
         [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void ActiveTexture(uint texture);
         [UnmanagedFunctionPointer(CallingConvention.Winapi)] public delegate void GenBuffers(int count, out int buffer);
