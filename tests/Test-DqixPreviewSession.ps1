@@ -88,14 +88,19 @@ static class Test
     $previewSource = [IO.File]::ReadAllText((Join-Path $repo 'src\DqixDesktop\Models\DqixModelPreview.cs'))
     $rasterSource = [IO.File]::ReadAllText((Join-Path $repo 'src\DqixDesktop\Models\DqixModelRaster.cs'))
     $cameraSource = [IO.File]::ReadAllText((Join-Path $repo 'src\DqixCore\Models\DqixModelCamera.cs'))
+    $sessionSource = [IO.File]::ReadAllText((Join-Path $repo 'src\DqixModelSession\DqixModelPreviewSession.cs'))
     $backendSource = [IO.File]::ReadAllText((Join-Path $repo 'src\DqixRendering.OpenGL\OpenGLRenderBackend.cs'))
     if ($previewSource -notmatch 'PreviewSessionChanged[\s\S]{0,800}raster\.BackgroundR\s*=\s*sessionOptions\.BackgroundR') { throw 'Preview session no longer copies background into raster options.' }
     if ($previewSource -notmatch 'options\.BackgroundR\s*=\s*\(byte\)raster\.BackgroundR') { throw 'Raster background no longer reaches the GPU render options.' }
     Write-Output 'PASS: desktop session adapter propagates background into raster options and redraws'
-    if ($previewSource -notmatch 'camera\.ProjectionMode\s*=\s*view\.ProjectionMode' -or $backendSource -notmatch 'RenderProjectionBuilder\.Build\(camera, width, height\)') { throw 'Projection mode no longer reaches the OpenGL projection builder.' }
+    if ($previewSource -notmatch 'camera\.ProjectionMode\s*=\s*raster\.ProjectionMode' -or $rasterSource -notmatch 'Dqix\.Rendering\.RenderProjectionMode' -or $backendSource -notmatch 'RenderProjectionBuilder\.Build\(camera, width, height\)') { throw 'The shared projection mode no longer reaches the OpenGL projection builder.' }
     Write-Output 'PASS: projection mode reaches the OpenGL render call'
-    if ($cameraSource -notmatch 'public void Fit\(double aspect\)[\s\S]{0,260}Distance\s*=\s*Radius / Math\.Sin\(Math\.Atan\(Math\.Tan\(Math\.PI / 8\) \* Math\.Min\(1, a\)\)\) \* 1\.1;' -or $previewSource -notmatch 'previewSession\.Fit\(\(float\)aspect\)') { throw 'Fit no longer preserves the verified camera formula and shared session path.' }
-    Write-Output 'PASS: desktop fit preserves the shared camera formula and session path'
+    if ($sessionSource -notmatch 'Distance\s*=\s*FitDistance\(aspect\)' -or $sessionSource -notmatch 'Dqix\.Rendering\.PreviewCameraMath\.FitDistance\(Radius, aspect\)') { throw 'Fit no longer uses the shared model session and camera math path.' }
+    Write-Output 'PASS: desktop fit uses the shared session and camera math'
+    if ($sessionSource -notmatch 'public void Reset\(double aspect, double yaw\)[\s\S]{0,180}Fit\(aspect, false\)') { throw 'Model session reset no longer reuses its existing Fit method.' }
+    Write-Output 'PASS: reset reuses the existing model session Fit method'
+    if ($cameraSource -notmatch 'public void Fit\(double aspect\)[\s\S]{0,260}Distance\s*=\s*Radius / Math\.Sin\(Math\.Atan\(Math\.Tan\(Math\.PI / 8\) \* Math\.Min\(1, a\)\)\) \* 1\.1;' -or $previewSource -notmatch 'previewSession\.Fit\(\(float\)aspect\)') { throw 'Fit no longer preserves the verified camera formula and shared preview-session path.' }
+    Write-Output 'PASS: desktop fit preserves the camera formula and shared preview-session path'
     if ($cameraSource -notmatch 'public void Reset\(double aspect\)[\s\S]{0,180}Fit\(aspect\)') { throw 'DqixModelCamera.Reset no longer reuses DqixModelCamera.Fit.' }
     Write-Output 'PASS: reset reuses the existing DqixModelCamera.Fit method'
 } finally {

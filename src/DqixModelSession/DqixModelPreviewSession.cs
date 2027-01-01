@@ -126,7 +126,7 @@ namespace Dqix.ModelSession
         public double FitDistance(double aspect)
         {
             if (!(aspect > 0) || Double.IsNaN(aspect) || Double.IsInfinity(aspect)) aspect = 1.0;
-            return Radius / Math.Sin(Math.Atan(Math.Tan(Math.PI / 8.0) * Math.Min(1.0, aspect))) * 1.1;
+            return Dqix.Rendering.PreviewCameraMath.FitDistance(Radius, aspect);
         }
 
         public void Reset(double aspect, double yaw)
