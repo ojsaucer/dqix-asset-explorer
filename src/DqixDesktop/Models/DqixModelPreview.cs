@@ -1422,15 +1422,6 @@ public sealed class DqixModelBrowser : Forms.UserControl
         int jointCount = Math.Min(joints.Length, mesh.JointParent.Length);
         if (jointCount <= 0) { SelectJoint(-1); return false; }
         DqixModelCamera view = BuildCamera();
-        Point3D eye = view.Position;
-        Vector3D forward = view.Center - eye;
-        if (forward.LengthSquared < 1e-18) return false;
-        forward.Normalize();
-        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
-        if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
-        Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
-        double aspect = viewportWidth / viewportHeight;
-        double tanHalf = Math.Tan(view.FieldOfView * Math.PI / 360.0);
         double clickX = normalizedX * viewportWidth, clickY = normalizedY * viewportHeight;
         double best = Math.Max(1.0, radiusPixels) * Math.Max(1.0, radiusPixels);
         var screenX = new double[jointCount];
@@ -1439,13 +1430,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
         int selected = -1;
         for (int joint = 0; joint < jointCount; joint++)
         {
-            Vector3D delta = joints[joint] - eye;
-            double depth = Vector3D.DotProduct(delta, forward);
-            if (!(depth > view.Near)) continue;
-            double ndcX = Vector3D.DotProduct(delta, right) / (depth * tanHalf * aspect);
-            double ndcY = Vector3D.DotProduct(delta, up) / (depth * tanHalf);
-            double x = screenX[joint] = (ndcX + 1.0) * 0.5 * viewportWidth;
-            double y = screenY[joint] = (1.0 - ndcY) * 0.5 * viewportHeight;
+            double x, y, depth;
+            if (!view.TryProjectPoint(joints[joint], viewportWidth, viewportHeight, out x, out y, out depth)) continue;
+            screenX[joint] = x;
+            screenY[joint] = y;
             visible[joint] = true;
             double dx = x - clickX, dy = y - clickY, distanceSquared = dx * dx + dy * dy;
             if (distanceSquared < best) { best = distanceSquared; selected = joint; }

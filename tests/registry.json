@@ -6529,6 +6529,27 @@
                       "Note":  "Read-only offscreen GPU skeleton overlay alignment proof for four real monster rigs, all joints at rest and three stand frames plus camera move and 150% viewport resize; writes stills and per-joint offsets only to J: output directory."
                   },
                   {
+                      "Name":  "tests/Test-DqixRigProjectionAlignment.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false,
+                                     "EvidenceDirectory":  true
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixRigProjectionAlignment.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31",
+                                       "DurationSeconds":  2.8
+                                   },
+                      "Note":  "ROM-free numeric skeleton projection proof over synthetic verified joint/clip data: rest, Stand samples, one-shot midpoint, camera orbit/zoom/pan and viewport resize. Compares the shared overlay projector to the GPU view-projection matrix and checks emitted marker pixels."
+                  },
+                  {
                       "Name":  "tests/Test-DqixRigOverlayContract.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",
