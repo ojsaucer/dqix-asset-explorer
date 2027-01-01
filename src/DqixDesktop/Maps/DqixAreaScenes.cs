@@ -3089,7 +3089,7 @@ public sealed class DqixAreaBrowser : Forms.Form
             lock (scene) { parts = scene.EvaluateAt(timeState, frame); }
             var target = new DqixModelFrame(w, h); // transparent background for preview content
             DqixModelRasterizer.Render(target, view, parts, scene.Texture, raster, CancellationToken.None);
-            return target.ToBitmap();
+            return DqixModelWindowsGeometry.ToBitmap(target);
         }, parent, roots);
     }
 
@@ -3129,7 +3129,7 @@ public sealed class DqixAreaBrowser : Forms.Form
             lock (scene) { parts = scene.EvaluateAt(timeState, frame); }
             var target = new DqixModelFrame(w, h); // transparent background for preview content
             DqixModelRasterizer.Render(target, view, parts, scene.Texture, raster, CancellationToken.None);
-            return target.ToBitmap();
+            return DqixModelWindowsGeometry.ToBitmap(target);
         }, parent, roots);
     }
 
@@ -3147,7 +3147,7 @@ public sealed class DqixAreaBrowser : Forms.Form
         {
             var raster = DqixAreaScenes.SceneRasterOptions(false);
             var image = new DqixModelFrame(width, height, raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
-            DqixModelRasterizer.Render(image, view, source.EvaluateAt(timeState, frame), source.Texture, raster, token); return image.ToBitmap();
+            DqixModelRasterizer.Render(image, view, source.EvaluateAt(timeState, frame), source.Texture, raster, token); return DqixModelWindowsGeometry.ToBitmap(image);
         }
     }
     public System.Drawing.Size RenderSize

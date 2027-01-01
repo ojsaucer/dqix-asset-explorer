@@ -363,7 +363,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                 throw new NativeAbortException(DqixThumbnailFallbackReason.NativeNoVisibleGeometry,
                     "Native pose rule produced no visible pixel.");
             MakeStraightAlpha(frame);
-            image = frame.ToBitmap();
+            image = DqixModelWindowsGeometry.ToBitmap(frame);
             visible = HasNonBackgroundPixel(image, master.RenderOptions);
             if (!visible)
             {
@@ -1049,7 +1049,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
             frame = RunPoseRule(adapter, master.Pose ?? new DqixThumbnailPoseChoice(),
                 realOptions, ignoreOptions, token, out resolvedPose, out frameEvaluations);
             MakeStraightAlpha(frame);
-            image = frame.ToBitmap();
+            image = DqixModelWindowsGeometry.ToBitmap(frame);
             visible = HasNonBackgroundPixel(image, master.RenderOptions);
             return true;
         }

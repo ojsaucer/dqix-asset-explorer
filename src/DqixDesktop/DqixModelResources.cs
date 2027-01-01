@@ -10438,7 +10438,7 @@ public static class DqixModelPoseActions
         int w = Math.Max(64, Math.Min(512, width)), h = Math.Max(64, Math.Min(512, height));
         DqixModelFrame target = new DqixModelFrame(w, h, 28, 32, 42);
         DqixModelRasterizer.Render(target, camera, parts, null, new DqixModelRasterOptions { DrawTextured = false, TwoSided = false, HonorDoubleSided = true }, System.Threading.CancellationToken.None);
-        return target.ToBitmap();
+        return DqixModelWindowsGeometry.ToBitmap(target);
     }
 
     public static string Summary(DqixAnimationMember clip, string modelPath, int frame)

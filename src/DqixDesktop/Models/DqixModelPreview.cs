@@ -5056,7 +5056,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         DqixModelResources.Check(LastRenderedTriangles >= 0, "Embedded render failed.");
 
-        using (var bitmap = target.ToBitmap()) bitmap.Save(path, ImageFormat.Png);
+        using (var bitmap = DqixModelWindowsGeometry.ToBitmap(target)) bitmap.Save(path, ImageFormat.Png);
 
         return path;
 
@@ -5126,7 +5126,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             LastRenderedTriangles = RenderCurrent(target, BuildCamera(), CurrentResult.Mesh.Parts);
 
-            return target.ToBitmap();
+            return DqixModelWindowsGeometry.ToBitmap(target);
 
         }, parent, PreviewRoots(protectedRoots));
 
@@ -5230,7 +5230,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                 LastRenderedTriangles = DqixModelRasterizer.Render(target, BuildCamera(), CurrentResult.Mesh.Parts, PartTexture, raster, CancellationToken.None);
 
-                return target.ToBitmap();
+                return DqixModelWindowsGeometry.ToBitmap(target);
 
             }, parent, PreviewRoots(protectedRoots));
 
