@@ -23,7 +23,8 @@ param(
     [string]$Root = '',
     [string]$OutputDir = '',
     [string[]]$Only = @(),
-    [string[]]$Extra = @()
+    [string[]]$Extra = @(),
+    [double]$LockTimeoutSeconds = 0
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -38,7 +39,7 @@ $helper = Join-Path $Root 'ci\Get-DqixGateSuites.ps1'
 if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) { throw "Gate suite helper not found: $helper" }
 . $helper
 . (Join-Path $Root 'ci\Invoke-DqixExclusive.ps1')
-$gateLock = Enter-DqixExclusive -Name 'gate' -Operation 'Run-DqixFullGate'
+$gateLock = Enter-DqixExclusive -Name 'gate' -Operation 'Run-DqixFullGate' -TimeoutSeconds $LockTimeoutSeconds
 $gatePlan = Get-DqixGateSuitePlan -RepoRoot $Root
 $suites = New-Object System.Collections.ArrayList
 foreach ($planSuite in @($gatePlan.Suites)) {
