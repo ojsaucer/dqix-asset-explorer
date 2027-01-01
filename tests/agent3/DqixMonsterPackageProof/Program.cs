@@ -97,6 +97,112 @@ Assert(glbBytes.Length >= 20 && System.Text.Encoding.ASCII.GetString(glbBytes, 0
 Assert(BitConverter.ToUInt32(glbBytes, 8) == glbBytes.Length, "GLB total length");
 Assert(System.Text.Encoding.UTF8.GetString(glbBytes, 20, checked((int)BitConverter.ToUInt32(glbBytes, 12))).Contains("\"version\":\"2.0\""), "GLB JSON chunk is glTF 2.0");
 
+// Defect 1: repeated resourceId + role must keep every resource with deterministic ordinal paths.
+var duplicateRequest = new DqixMonsterExportPackage.Request
+{
+    EntityId = "monster:duplicate-role", DisplayName = "Duplicate role", AppVersion = "0.8.0", CheckpointIdentity = "fixture"
+};
+duplicateRequest.Resources.Add(new DqixMonsterExportPackage.StoredResource
+{
+    ResourceId = "resource:model:synthetic", Role = "model", RelativePath = "body.nsbmd", Confidence = "verified",
+    Bytes = new byte[] { 0x42, 0x4D, 0x44, 0x30, 0x01 }
+});
+foreach (var bytes in new[] { new byte[] { 1, 2, 3 }, new byte[] { 4, 5, 6 }, new byte[] { 7, 8, 9 } })
+duplicateRequest.Resources.Add(new DqixMonsterExportPackage.StoredResource
+{
+    ResourceId = "fat:6451!13!1!1", Role = "embedded-texture",
+    RelativePath = "UNPACKED/data/data/pack_lv5/enemy.gp2!b104a.mon!b104a.cchr!b104a.nsbmd", Confidence = "verified", Bytes = bytes
+});
+var duplicateGlb = MakeGlb("{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[]}],\"nodes\":[]}");
+duplicateRequest.Artifacts.Add(Artifact("model", "model/monster.glb", duplicateGlb));
+duplicateRequest.Artifacts.Add(Artifact("skeleton", "model/skeleton.json", System.Text.Encoding.UTF8.GetBytes("{\"joints\":[]}")));
+duplicateRequest.Artifacts.Add(Artifact("statistics", "statistics/monster.json", System.Text.Encoding.UTF8.GetBytes("{\"level\":15}")));
+var duplicateA = DqixMonsterExportPackage.Export(duplicateRequest, Path.Combine(output, "duplicate-role-a"), CancellationToken.None);
+var duplicateB = DqixMonsterExportPackage.Export(duplicateRequest, Path.Combine(output, "duplicate-role-b"), CancellationToken.None);
+string[] DuplicateStoredFiles(string manifestPath)
+{
+    using var manifest = JsonDocument.Parse(File.ReadAllBytes(manifestPath));
+    return manifest.RootElement.GetProperty("resources").EnumerateArray()
+        .Select(row => row.GetProperty("storedFile").GetString()!).OrderBy(path => path, StringComparer.Ordinal).ToArray();
+}
+using (var duplicateManifest = JsonDocument.Parse(File.ReadAllBytes(duplicateA.ManifestPath)))
+{
+    var duplicateRows = duplicateManifest.RootElement.GetProperty("resources").EnumerateArray().ToArray();
+    var embeddedRows = duplicateRows.Where(row => row.GetProperty("role").GetString() == "embedded-texture").ToArray();
+    Assert(embeddedRows.Length == 3, "all repeated same-id same-role resources are kept");
+    var expectedNames = new[]
+    {
+        "originals/embedded-texture/enemy.gp2!b104a.mon!b104a.cchr!b104a-3181ae4167-1.nsbmd",
+        "originals/embedded-texture/enemy.gp2!b104a.mon!b104a.cchr!b104a-3181ae4167-2.nsbmd",
+        "originals/embedded-texture/enemy.gp2!b104a.mon!b104a.cchr!b104a-3181ae4167-3.nsbmd"
+    };
+    Assert(embeddedRows.Select(row => row.GetProperty("storedFile").GetString()).OrderBy(path => path, StringComparer.Ordinal).SequenceEqual(expectedNames),
+        "same-id same-role resources receive deterministic ordinal package paths");
+    Assert(embeddedRows.All(row => row.TryGetProperty("memberOrdinal", out _) && row.TryGetProperty("resourceIndex", out _)),
+        "manifest rows carry a resource index and member ordinal");
+    Assert(embeddedRows.Select(row => row.GetProperty("memberOrdinal").GetInt32()).OrderBy(value => value).SequenceEqual(new[] { 1, 2, 3 }),
+        "repeated resources have distinct member ordinals");
+    foreach (var row in embeddedRows)
+    {
+        var path = Path.Combine(duplicateA.Directory, row.GetProperty("storedFile").GetString()!.Replace('/', Path.DirectorySeparatorChar));
+        Assert(File.Exists(path) && new FileInfo(path).Length > 0, "repeated resource file exists: " + row.GetProperty("storedFile").GetString());
+        Assert(Hash(File.ReadAllBytes(path)) == row.GetProperty("sha256").GetString(), "repeated resource hash matches manifest: " + row.GetProperty("storedFile").GetString());
+    }
+    Assert(embeddedRows.Select(row => row.GetProperty("sha256").GetString()).Distinct().Count() == 3, "all repeated resource byte streams are kept");
+}
+Assert(DuplicateStoredFiles(duplicateA.ManifestPath).SequenceEqual(DuplicateStoredFiles(duplicateB.ManifestPath)),
+    "same duplicate input produces the same package names on a second run");
+
+// Defect 2: packaged glTF must rewrite every buffer and image URI to files present in the package.
+byte[] pngA = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3 };
+byte[] pngB = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 4, 5, 6 };
+string textureA = "textures/b010a_02-" + Hash(pngA).Substring(0, 10) + ".png";
+string textureB = "textures/b010a_03-" + Hash(pngB).Substring(0, 10) + ".png";
+string gltfText = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[]}],\"nodes\":[],\"images\":[{\"name\":\"b010a_02\",\"uri\":\"images/b010a_02.png\"},{\"name\":\"b010a_03\",\"uri\":\"images/b010a_03.png\"}],\"buffers\":[{\"uri\":\"b010a.bin\",\"byteLength\":4}]}";
+var gltfRequest = new DqixMonsterExportPackage.Request
+{
+    EntityId = "monster:gltf-uris", DisplayName = "glTF URI fixture", AppVersion = "0.8.0", CheckpointIdentity = "fixture"
+};
+gltfRequest.Resources.Add(new DqixMonsterExportPackage.StoredResource
+{
+    ResourceId = "resource:model:synthetic", Role = "model", RelativePath = "body.nsbmd", Confidence = "verified",
+    Bytes = new byte[] { 0x42, 0x4D, 0x44, 0x30, 0x01 }
+});
+gltfRequest.Artifacts.Add(Artifact("model", "model/monster.gltf", System.Text.Encoding.UTF8.GetBytes(gltfText)));
+gltfRequest.Artifacts.Add(Artifact("model-buffer", "model/monster.bin", new byte[] { 1, 2, 3, 4 }));
+gltfRequest.Artifacts.Add(Artifact("texture", textureA, pngA));
+gltfRequest.Artifacts.Add(Artifact("texture", textureB, pngB));
+gltfRequest.Artifacts.Add(Artifact("uv-layout", "uv/b010a_02-" + Hash(pngA).Substring(0, 10) + ".png", new byte[] { 0x89, 0x50, 0x4E, 0x47, 9 }));
+gltfRequest.Artifacts.Add(Artifact("skeleton", "model/skeleton.json", System.Text.Encoding.UTF8.GetBytes("{\"joints\":[]}")));
+gltfRequest.Artifacts.Add(Artifact("statistics", "statistics/monster.json", System.Text.Encoding.UTF8.GetBytes("{\"level\":15}")));
+var gltfResult = DqixMonsterExportPackage.Export(gltfRequest, Path.Combine(output, "gltf-uri-package"), CancellationToken.None);
+var packagedGltfPath = Path.Combine(gltfResult.Directory, "model", "monster.gltf");
+byte[] packagedGltfBytes = File.ReadAllBytes(packagedGltfPath);
+using (var gltfManifest = JsonDocument.Parse(File.ReadAllBytes(gltfResult.ManifestPath)))
+{
+    var modelRow = gltfManifest.RootElement.GetProperty("artifacts").EnumerateArray()
+        .Single(row => row.GetProperty("role").GetString() == "model");
+    Assert(modelRow.GetProperty("bytes").GetInt64() == packagedGltfBytes.Length, "manifest glTF byte count matches rewritten file");
+    Assert(modelRow.GetProperty("sha256").GetString() == Hash(packagedGltfBytes), "manifest glTF hash matches rewritten file");
+}
+using (var gltfDoc = JsonDocument.Parse(packagedGltfBytes))
+{
+    var bufferUri = gltfDoc.RootElement.GetProperty("buffers")[0].GetProperty("uri").GetString()!;
+    var resolvedBuffer = ResolvePackageReference(gltfResult.Directory, "model/monster.gltf", bufferUri);
+    Assert(PathsEqual(resolvedBuffer, Path.Combine(gltfResult.Directory, "model", "monster.bin")), "glTF buffer URI resolves to packaged model/monster.bin");
+    Assert(File.Exists(resolvedBuffer) && new FileInfo(resolvedBuffer).Length > 0, "glTF buffer URI names an existing non-empty package file");
+    var imageUris = gltfDoc.RootElement.GetProperty("images").EnumerateArray().Select(image => image.GetProperty("uri").GetString()!).ToArray();
+    Assert(imageUris.Length == 2, "both glTF images are present");
+    var resolvedImages = imageUris.Select(uri => ResolvePackageReference(gltfResult.Directory, "model/monster.gltf", uri)).ToArray();
+    var expectedImages = new[] { textureA, textureB }.Select(path => Path.Combine(gltfResult.Directory, path.Replace('/', Path.DirectorySeparatorChar))).ToArray();
+    Assert(expectedImages.All(expected => resolvedImages.Any(actual => PathsEqual(actual, expected))), "each glTF image URI resolves to its packaged textures/<name>-<hash>.png file");
+    foreach (var resolved in resolvedImages)
+    {
+        Assert(resolved.StartsWith(Path.GetFullPath(gltfResult.Directory) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase), "glTF image URI stays inside package: " + resolved);
+        Assert(File.Exists(resolved) && new FileInfo(resolved).Length > 0, "glTF image URI names an existing non-empty package file: " + resolved);
+    }
+}
+
 var refused = new DqixMonsterExportPackage.Request
 {
     EntityId = "monster:missing", DisplayName = "Missing fixture", CheckpointIdentity = "fixture", AppVersion = "0.8.0"
@@ -245,6 +351,12 @@ static DqixMonsterExportPackage.Request CloneRequest(DqixMonsterExportPackage.Re
 }
 static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 static void Assert(bool passed, string name) { if (!passed) throw new Exception("FAIL " + name); Console.WriteLine("PASS " + name); }
+static string ResolvePackageReference(string packageRoot, string modelRelativePath, string uri)
+{
+    string modelDirectory = Path.GetDirectoryName(Path.Combine(packageRoot, modelRelativePath.Replace('/', Path.DirectorySeparatorChar)))!;
+    return Path.GetFullPath(Path.Combine(modelDirectory, uri.Replace('/', Path.DirectorySeparatorChar)));
+}
+static bool PathsEqual(string left, string right) => String.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
 sealed class CancelAfterProgress(CancellationTokenSource source) : IProgress<string>
 {
     private bool _cancelled;
