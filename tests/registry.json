@@ -2100,6 +2100,26 @@
                       "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
                   },
                   {
+                      "Name":  "Test-DqixModelSession.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixModelSession.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2027-01-01",
+                                       "DurationSeconds":  5
+                                   },
+                      "Note":  "ROM-free test for shared model-session camera, render decisions, synthetic scene loading, projection state, and warm-index selection ordering without WinForms."
+                  },
+                  {
                       "Name":  "Test-DqixModelAutoLoad.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",

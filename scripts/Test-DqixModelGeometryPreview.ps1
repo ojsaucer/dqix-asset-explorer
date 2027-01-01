@@ -81,6 +81,19 @@ function Render($mesh,$name){
         if($frame.Pixels[$i] -ne $options.BackgroundB -or $frame.Pixels[$i+1] -ne $options.BackgroundG -or $frame.Pixels[$i+2] -ne $options.BackgroundR){$foreground++}
     }
     Assert ($name+' renders visible pixels') ($triangles -gt 0 -and $foreground -gt 100)
+    $session=[Dqix.ModelSession.DqixModelPreviewSession]::new()
+    $session.Fit([Dqix.ModelSession.DqixModelSessionVector3]::new($camera.Center.X,$camera.Center.Y,$camera.Center.Z),$camera.Radius,256.0/192)
+    $sharedCamera=[DqixModelCamera]::new()
+    $sharedCamera.Center=[Windows.Media.Media3D.Point3D]::new($session.Camera.Center.X,$session.Camera.Center.Y,$session.Camera.Center.Z)
+    $sharedCamera.Radius=$session.Camera.Radius;$sharedCamera.Distance=$session.Camera.Distance
+    $sharedCamera.Yaw=$session.Camera.Yaw;$sharedCamera.Pitch=$session.Camera.Pitch
+    $sharedCamera.FieldOfView=$session.Camera.FieldOfView;$sharedCamera.NearFactor=$session.Camera.NearFactor;$sharedCamera.FarFactor=$session.Camera.FarFactor
+    $sharedFrame=[DqixModelFrame]::new(256,192,$options.BackgroundR,$options.BackgroundG,$options.BackgroundB)
+    [DqixModelRasterizer]::Render($sharedFrame,$sharedCamera,$mesh.Parts,$lookup,$options,$token)|Out-Null
+    $pixelDifferences=0
+    for($pixelOffset=0;$pixelOffset -lt $frame.Pixels.Length;$pixelOffset++){if($frame.Pixels[$pixelOffset] -ne $sharedFrame.Pixels[$pixelOffset]){$pixelDifferences++}}
+    Assert ($name+' shared session fixed-scene pixels are identical') ($pixelDifferences -eq 0)
+    Write-Host ("PIXEL PARITY {0}: differingBytes={1}; pixels={2}" -f $name,$pixelDifferences,($frame.Width*$frame.Height))
     $bitmap=$frame.ToBitmap()
     try{$bitmap.Save((Join-Path $run ($name+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$bitmap.Dispose()}
 }

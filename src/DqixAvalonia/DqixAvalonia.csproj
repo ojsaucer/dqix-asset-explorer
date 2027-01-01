@@ -18,6 +18,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\DqixDesktop\DqixDesktop.csproj" />
+    <ProjectReference Include="..\DqixModelSession\DqixModelSession.csproj" />
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />

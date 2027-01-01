@@ -461,7 +461,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             : "Verified body model: " + DqixSemanticEntity.FileNameOf(resource.RelativePath) + " · resolving renderer context...";
         _animationList.Items.Clear();
         RebuildClipButtons(Array.Empty<ClipChoice>());
-        if (_modelBrowser.IndexReady) SelectVerifiedBodyModel();
+        if (_modelBrowser.IndexReady) SelectPendingModel();
+        else if (!_modelBrowser.IndexFailed && !_modelBrowser.IsBusy) _modelBrowser.StartIndex();
     }
 
     public void SelectModelCode(string? modelCode)
@@ -485,7 +486,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _selectionNote.Text = _modelBrowser.IndexFailed
             ? "Model index unavailable: " + (_modelBrowser.LastError ?? "the verified renderer index could not be read")
             : "Resolving the verified model context...";
-        if (_modelBrowser.IndexReady) SelectCatalogModel();
+        if (_modelBrowser.IndexReady) SelectPendingModel();
+        else if (!_modelBrowser.IndexFailed && !_modelBrowser.IsBusy) _modelBrowser.StartIndex();
     }
 
     private void ClearDisplayedModelFrame()
