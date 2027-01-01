@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Dqix.Export;
 
@@ -40,6 +41,17 @@ public static class DqixMonsterExportPackage
         public string Directory = "", ManifestPath = "";
         public int ResourceFiles, ArtifactFiles;
         public long Bytes;
+    }
+    public sealed class BatchEntry
+    {
+        public string EntityId = "", DisplayName = "", RefusalReason = "";
+        public Request Package;
+    }
+    public delegate Task<Request> BatchRequestFactory(BatchEntry entry, CancellationToken cancellationToken);
+    public sealed class BatchResult
+    {
+        public string Directory = "", IndexPath = "";
+        public int Exported, Skipped;
     }
 
     public static Result Export(Request request, string destination, CancellationToken cancellationToken,
@@ -113,6 +125,140 @@ public static class DqixMonsterExportPackage
             progress?.Report("Package complete");
             return new Result { Directory = final, ManifestPath = Path.Combine(final, "manifest.json"), ResourceFiles = resourceRows.Count,
                 ArtifactFiles = artifactRows.Count, Bytes = total };
+        }
+        catch
+        {
+            if (Directory.Exists(stage)) Directory.Delete(stage, true);
+            throw;
+        }
+    }
+
+    /// <summary>Writes an all-or-nothing batch directory using Export for every successful asset.</summary>
+    public static BatchResult ExportBatch(IEnumerable<BatchEntry> entries, string destination, CancellationToken cancellationToken,
+        IProgress<string> progress = null)
+    {
+        if (entries == null) throw new ArgumentNullException("entries");
+        List<BatchEntry> selected = entries.ToList();
+        if (selected.Count == 0) throw new InvalidDataException("Select at least one monster.");
+        if (String.IsNullOrWhiteSpace(destination)) throw new ArgumentException("Choose a batch destination folder.", "destination");
+        string final = Path.GetFullPath(destination);
+        if (Directory.Exists(final) || File.Exists(final)) throw new IOException("The batch destination already exists; choose a new folder.");
+        string parent = Path.GetDirectoryName(final);
+        if (String.IsNullOrEmpty(parent)) throw new IOException("The batch destination must have a parent folder.");
+        Directory.CreateDirectory(parent);
+        string stage = final + ".partial-" + Guid.NewGuid().ToString("N");
+        var packages = new List<object>();
+        var skipped = new List<object>();
+        try
+        {
+            Directory.CreateDirectory(stage);
+            for (int i = 0; i < selected.Count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                BatchEntry entry = selected[i];
+                string folder = SafeLeaf(Path.GetFileNameWithoutExtension(entry.DisplayName)) + "-" + HashText(entry.EntityId).Substring(0, 10);
+                progress?.Report("Preparing " + entry.DisplayName + " (" + (i + 1).ToString(CultureInfo.InvariantCulture) + "/" + selected.Count.ToString(CultureInfo.InvariantCulture) + ")");
+                if (!String.IsNullOrWhiteSpace(entry.RefusalReason) || entry.Package == null)
+                {
+                    string reason = String.IsNullOrWhiteSpace(entry.RefusalReason) ? "No package request was prepared." : entry.RefusalReason;
+                    skipped.Add(new { entityId = entry.EntityId, displayName = entry.DisplayName, reason = reason });
+                    continue;
+                }
+                try
+                {
+                    Result package = Export(entry.Package, Path.Combine(stage, folder), cancellationToken, progress);
+                    packages.Add(new { entityId = entry.EntityId, displayName = entry.DisplayName,
+                        directory = folder, manifest = folder + "/manifest.json", resourceFiles = package.ResourceFiles,
+                        artifactFiles = package.ArtifactFiles, bytes = package.Bytes });
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception error) when (error is InvalidDataException || error is FileNotFoundException || error is ArgumentException || error is NotSupportedException)
+                {
+                    skipped.Add(new { entityId = entry.EntityId, displayName = entry.DisplayName, reason = error.GetBaseException().Message });
+                }
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            string indexText = JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                status = "complete",
+                packageCount = packages.Count,
+                skippedCount = skipped.Count,
+                packages = packages,
+                skipped = skipped
+            }, new JsonSerializerOptions { WriteIndented = true });
+            string indexPath = Path.Combine(stage, "index.json");
+            File.WriteAllText(indexPath, indexText, new UTF8Encoding(false));
+            if (new FileInfo(indexPath).Length == 0) throw new IOException("Batch index write produced an empty file.");
+            cancellationToken.ThrowIfCancellationRequested();
+            Directory.Move(stage, final);
+            progress?.Report("Batch complete");
+            return new BatchResult { Directory = final, IndexPath = Path.Combine(final, "index.json"), Exported = packages.Count, Skipped = skipped.Count };
+        }
+        catch
+        {
+            if (Directory.Exists(stage)) Directory.Delete(stage, true);
+            throw;
+        }
+    }
+
+    /// <summary>Builds one model at a time, writes each package off-thread, then atomically publishes the batch index.</summary>
+    public static async Task<BatchResult> ExportBatchAsync(IEnumerable<BatchEntry> entries, string destination,
+        BatchRequestFactory requestFactory, CancellationToken cancellationToken, IProgress<string> progress = null)
+    {
+        if (entries == null) throw new ArgumentNullException("entries");
+        if (requestFactory == null) throw new ArgumentNullException("requestFactory");
+        List<BatchEntry> selected = entries.ToList();
+        if (selected.Count == 0) throw new InvalidDataException("Select at least one monster.");
+        if (String.IsNullOrWhiteSpace(destination)) throw new ArgumentException("Choose a batch destination folder.", "destination");
+        string final = Path.GetFullPath(destination);
+        if (Directory.Exists(final) || File.Exists(final)) throw new IOException("The batch destination already exists; choose a new folder.");
+        string parent = Path.GetDirectoryName(final);
+        if (String.IsNullOrEmpty(parent)) throw new IOException("The batch destination must have a parent folder.");
+        Directory.CreateDirectory(parent);
+        string stage = final + ".partial-" + Guid.NewGuid().ToString("N");
+        var packages = new List<object>();
+        var skipped = new List<object>();
+        try
+        {
+            Directory.CreateDirectory(stage);
+            for (int i = 0; i < selected.Count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                BatchEntry entry = selected[i];
+                string folder = SafeLeaf(Path.GetFileNameWithoutExtension(entry.DisplayName)) + "-" + HashText(entry.EntityId).Substring(0, 10);
+                progress?.Report("Loading " + entry.DisplayName + " (" + (i + 1).ToString(CultureInfo.InvariantCulture) + "/" + selected.Count.ToString(CultureInfo.InvariantCulture) + ")");
+                Request request;
+                try { request = await requestFactory(entry, cancellationToken); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception error) when (error is InvalidDataException || error is FileNotFoundException || error is ArgumentException || error is NotSupportedException)
+                {
+                    skipped.Add(new { entityId = entry.EntityId, displayName = entry.DisplayName, reason = error.GetBaseException().Message });
+                    continue;
+                }
+                try
+                {
+                    Result package = await Task.Run(() => Export(request, Path.Combine(stage, folder), cancellationToken, progress), cancellationToken);
+                    packages.Add(new { entityId = entry.EntityId, displayName = entry.DisplayName,
+                        directory = folder, manifest = folder + "/manifest.json", resourceFiles = package.ResourceFiles,
+                        artifactFiles = package.ArtifactFiles, bytes = package.Bytes });
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception error) when (error is InvalidDataException || error is FileNotFoundException || error is ArgumentException || error is NotSupportedException)
+                {
+                    skipped.Add(new { entityId = entry.EntityId, displayName = entry.DisplayName, reason = error.GetBaseException().Message });
+                }
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            string indexText = JsonSerializer.Serialize(new { schemaVersion = 1, status = "complete", packageCount = packages.Count,
+                skippedCount = skipped.Count, packages = packages, skipped = skipped }, new JsonSerializerOptions { WriteIndented = true });
+            string indexPath = Path.Combine(stage, "index.json");
+            File.WriteAllText(indexPath, indexText, new UTF8Encoding(false));
+            if (new FileInfo(indexPath).Length == 0) throw new IOException("Batch index write produced an empty file.");
+            cancellationToken.ThrowIfCancellationRequested();
+            Directory.Move(stage, final);
+            progress?.Report("Batch complete");
+            return new BatchResult { Directory = final, IndexPath = Path.Combine(final, "index.json"), Exported = packages.Count, Skipped = skipped.Count };
         }
         catch
         {
