@@ -54,15 +54,20 @@ $pathKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal
 foreach ($record in $records) {
     if ([string]::IsNullOrWhiteSpace($record.Id)) { throw "Map source row has no inventory id: $($record.Source)" }
     if (!$sourceKeys.Add($record.Source) -or !$idKeys.Add($record.Id)) { throw 'Map inventory contains duplicate Source or Id identities.' }
-    if (![IO.Path]::IsPathRooted($record.Path)) { throw "Map source path is not rooted: $($record.Source)" }
-    # Accept only fully qualified local drive paths. Drive-relative (C:foo)
-    # and root-relative (\foo) spellings depend on the process current
-    # directory and are not the legacy absolute contract.
-    if ($record.Path -notmatch '^[A-Za-z]:[\\/]') { throw 'Map source path must be a fully qualified local drive path.' }
-    # Validate the original spelling before GetFullPath can erase traversal.
-    $pathRoot = [IO.Path]::GetPathRoot($record.Path)
-    if (!(Test-DqixSafeRelativePath $record.Path.Substring($pathRoot.Length))) { throw 'Map source path contains unsafe path segments.' }
-    $sourcePath = Get-DqixLocalPath $record.Path
+    if ([IO.Path]::IsPathRooted($record.Path)) {
+        # Keep accepting legacy absolute paths, but only fully qualified local
+        # drive paths. Drive-relative and root-relative spellings depend on CWD.
+        if ($record.Path -notmatch '^[A-Za-z]:[\\/]') { throw 'Map source path must be a fully qualified local drive path.' }
+        # Validate before GetFullPath can erase traversal.
+        $pathRoot = [IO.Path]::GetPathRoot($record.Path)
+        if (!(Test-DqixSafeRelativePath $record.Path.Substring($pathRoot.Length))) { throw 'Map source path contains unsafe path segments.' }
+        $sourcePath = Get-DqixLocalPath $record.Path
+    }
+    else {
+        # Current 2D inventories use build-relative paths. Resolve them only
+        # against DataRoot and reject traversal/device/reparse-unsafe segments.
+        $sourcePath = Resolve-DqixSafeRelativePath $data $record.Path 'Map source path'
+    }
     if (!(Test-DqixInside $sourcePath $data)) { throw "Map source escapes the prepared data workspace: $($record.Source)" }
     if (!(Test-Path -LiteralPath $sourcePath -PathType Leaf)) { throw "Map source file missing: $sourcePath" }
     $relativePath = Get-DqixSafeRelativePath $sourcePath $data 'Map SourcePath'
