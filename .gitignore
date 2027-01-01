@@ -87,6 +87,9 @@
 !/docs/**
 !/tests/
 !/tests/**
+# Build output for the offscreen first-run acceptance harness is generated on demand.
+/tests/agent2/DqixFirstRunHandoffOffscreen/bin/
+/tests/agent2/DqixFirstRunHandoffOffscreen/obj/
 !/data/
 !/data/**
 
