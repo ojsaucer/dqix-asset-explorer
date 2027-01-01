@@ -97,18 +97,32 @@ public static class DqixNsbmdSceneBuilder
             string paletteName = material.PaletteName ?? "";
             if (textureName.Length == 0 || paletteName.Length == 0 || model.FindTexture(textureName) != null) continue;
             string textureStem = Path.GetFileNameWithoutExtension(textureName);
-            var candidates = new List<BankCandidate>();
-            foreach (BankCandidate bank in banks)
+            var candidateStems = new List<string> { textureStem };
+            string strippedStem = StripFinalTwoDigitSuffix(textureStem);
+            if (!String.IsNullOrEmpty(strippedStem) && !candidateStems.Contains(strippedStem, StringComparer.OrdinalIgnoreCase))
+                candidateStems.Add(strippedStem);
+            List<BankCandidate> candidates = null;
+            string chosenStem = null;
+            foreach (string stem in candidateStems)
             {
-                if (!String.Equals(Path.GetFileNameWithoutExtension(bank.MemberName), textureStem, StringComparison.OrdinalIgnoreCase)) continue;
-                if (!BankHasExactBinding(bank, textureName, paletteName)) continue;
-                candidates.Add(bank);
+                var stemCandidates = new List<BankCandidate>();
+                foreach (BankCandidate bank in banks)
+                {
+                    if (!String.Equals(Path.GetFileNameWithoutExtension(bank.MemberName), stem, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!BankHasExactBinding(bank, textureName, paletteName)) continue;
+                    stemCandidates.Add(bank);
+                }
+                if (stemCandidates.Count != 1) continue;
+                candidates = stemCandidates;
+                chosenStem = stem;
+                break;
             }
-            if (candidates.Count != 1) continue;
+            if (candidates == null || candidates.Count != 1) continue;
             BankCandidate chosen = candidates[0];
+            string stemsText = String.Join(",", candidateStems);
             int before = model.Textures.Count;
             int attached = DqixNsbtx.AttachNames(chosen.Bytes, model, chosen.Identity, new List<string> { textureName },
-                "rule-chosen same-GP2 bank; exact texture and palette names; unique member stem", 0);
+                "rule-chosen same-GP2 bank; bound stem=" + chosenStem + "; candidate stems=" + stemsText + "; exact texture and palette names; unique bank", 0);
             if (attached <= 0) continue;
             for (int i = before; i < model.Textures.Count; i++)
             {
@@ -117,9 +131,19 @@ public static class DqixNsbmdSceneBuilder
                 texture.BindingCandidateCount = candidates.Count;
                 texture.ChosenBankIdentity = chosen.Identity;
                 texture.Bank = chosen.Identity;
-                texture.Provenance = "rule-chosen same-GP2 bank";
+                texture.Provenance = "rule-chosen same-GP2 bank; bound stem=" + chosenStem + "; candidate stems=" + stemsText
+                    + "; exact texture and palette names; unique bank; candidate count=" + candidates.Count.ToString(CultureInfo.InvariantCulture);
             }
         }
+    }
+
+    private static string StripFinalTwoDigitSuffix(string stem)
+    {
+        if (stem == null || stem.Length < 4) return null;
+        int underscore = stem.Length - 3;
+        if (stem[underscore] != '_' || stem[underscore + 1] < '0' || stem[underscore + 1] > '9'
+            || stem[underscore + 2] < '0' || stem[underscore + 2] > '9') return null;
+        return stem.Substring(0, underscore);
     }
 
     private static bool BankHasExactBinding(BankCandidate bank, string textureName, string paletteName)
