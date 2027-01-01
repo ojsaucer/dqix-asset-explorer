@@ -1908,8 +1908,12 @@ public static class DqixModelSkin
         if (clipIndex >= 0 && (mesh.Clips == null || clipIndex >= mesh.Clips.Count)) clipIndex = -1;
         Matrix3D[] world;
         ComputeJointWorldMatrices(mesh, clipIndex, seconds, smooth, out world);
-        var points = new Point3D[world.Length];
-        for (int joint = 0; joint < world.Length; joint++)
+        // Pose buffers are thread-static and intentionally retain their capacity across models.
+        // Their length can therefore exceed this mesh's joint count after a larger model was
+        // visited on the same thread. Expose only this mesh's joints; the spare buffer tail is stale.
+        int jointCount = mesh.JointParent.Length;
+        var points = new Point3D[jointCount];
+        for (int joint = 0; joint < jointCount; joint++)
         {
             Point3D point = world[joint].Transform(new Point3D(0, 0, 0));
             if (!mesh.InstanceWorld.IsIdentity) point = mesh.InstanceWorld.Transform(point);
