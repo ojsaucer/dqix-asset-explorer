@@ -370,7 +370,7 @@ public static class DqixPlayerStage1Animator
         Matrix3D[] local = new Matrix3D[joints];
         for (int j = 0; j < joints; j++)
         {
-            Matrix3D rest = mesh.JointRestLocal[j];
+            Matrix3D rest = DqixModelWindowsGeometry.ToMatrix3D(mesh.JointRestLocal[j]);
             float[] rotation;
             double sx, sy, sz;
             DecomposeRest(rest, j, daeJointNames[j], out rotation, out sx, out sy, out sz);
@@ -440,7 +440,7 @@ public static class DqixPlayerStage1Animator
             DqixModelJointTrack track = new DqixModelJointTrack();
             track.Joint = j;
             track.Times = new double[] { 0 };
-            track.Frames = new Matrix3D[] { locals[j] };
+            track.Frames = new System.Numerics.Matrix4x4[] { DqixModelWindowsGeometry.ToMatrix4x4(locals[j]) };
             built.Tracks.Add(track);
         }
         return built;
@@ -455,7 +455,8 @@ public static class DqixPlayerStage1Animator
         {
             for (int j = 0; j < world.Length; j++)
             {
-                if (mesh.JointParent[j] < 0 && !mesh.JointStaticAbove[j].IsIdentity) world[j].Append(mesh.JointStaticAbove[j]);
+                if (mesh.JointParent[j] < 0 && mesh.JointStaticAbove[j] != System.Numerics.Matrix4x4.Identity)
+                    world[j].Append(DqixModelWindowsGeometry.ToMatrix3D(mesh.JointStaticAbove[j]));
             }
         }
         return world;
@@ -533,7 +534,8 @@ public static class DqixPlayerStage1Animator
             if (smooth && clip != null && amount > 1e-7 && at + 1 < frames)
             {
                 Matrix3D upper = NodeLocalAt(node, tracks[i], clip, at + 1);
-                local[i] = DqixModelSkin.InterpolateSmooth(lower, upper, amount);
+                local[i] = DqixModelWindowsGeometry.ToMatrix3D(DqixModelSkin.InterpolateSmooth(
+                    DqixModelWindowsGeometry.ToMatrix4x4(lower), DqixModelWindowsGeometry.ToMatrix4x4(upper), amount));
             }
             else local[i] = lower;
         }
@@ -570,11 +572,11 @@ public static class DqixPlayerStage1Animator
             DqixModelJointTrack track = new DqixModelJointTrack();
             track.Joint = j;
             track.Times = new double[frames];
-            track.Frames = new Matrix3D[frames];
+            track.Frames = new System.Numerics.Matrix4x4[frames];
             for (int k = 0; k < frames; k++)
             {
                 track.Times[k] = k / FrameRate;
-                track.Frames[k] = locals[k][j];
+                track.Frames[k] = DqixModelWindowsGeometry.ToMatrix4x4(locals[k][j]);
             }
             built.Tracks.Add(track);
         }
@@ -927,7 +929,7 @@ public static class DqixPlayerStage1Composer
             {
                 token.ThrowIfCancellationRequested();
                 DqixModelPart copy = ClonePart(source, Matrix3D.Identity, false);
-                foreach (Point3D p in copy.Positions) { RequireFinite(p, "Base part"); bounds.Union(p); }
+                foreach (System.Numerics.Vector3 p in copy.Positions) { RequireFinite(p, "Base part"); bounds.Union(DqixModelWindowsGeometry.ToPoint3D(p)); }
                 merged.Parts.Add(copy);
                 result.BasePartCount++;
             }
@@ -941,7 +943,7 @@ public static class DqixPlayerStage1Composer
             {
                 token.ThrowIfCancellationRequested();
                 DqixModelPart copy = ClonePart(source, headWorld, true);
-                foreach (Point3D p in copy.Positions) { RequireFinite(p, "Head part"); bounds.Union(p); }
+                foreach (System.Numerics.Vector3 p in copy.Positions) { RequireFinite(p, "Head part"); bounds.Union(DqixModelWindowsGeometry.ToPoint3D(p)); }
                 merged.Parts.Add(copy);
                 result.HeadPartCount++;
             }
@@ -952,7 +954,7 @@ public static class DqixPlayerStage1Composer
             token.ThrowIfCancellationRequested();
             DqixModelPart copy = ClonePart(source, weaponWorld, true);
             if (copy.Positions.Count == 0) throw new InvalidDataException("Weapon part has no positions.");
-            foreach (Point3D p in copy.Positions) { RequireFinite(p, "Weapon part"); bounds.Union(p); }
+            foreach (System.Numerics.Vector3 p in copy.Positions) { RequireFinite(p, "Weapon part"); bounds.Union(DqixModelWindowsGeometry.ToPoint3D(p)); }
             merged.Parts.Add(copy);
             result.WeaponPartCount++;
         }
@@ -967,20 +969,20 @@ public static class DqixPlayerStage1Composer
                 token.ThrowIfCancellationRequested();
                 DqixModelPart copy = ClonePart(source, shieldWorld, true);
                 if (copy.Positions.Count == 0) throw new InvalidDataException("Shield part has no positions.");
-                foreach (Point3D p in copy.Positions) { RequireFinite(p, "Shield part"); bounds.Union(p); }
+                foreach (System.Numerics.Vector3 p in copy.Positions) { RequireFinite(p, "Shield part"); bounds.Union(DqixModelWindowsGeometry.ToPoint3D(p)); }
                 merged.Parts.Add(copy);
                 result.ShieldPartCount++;
             }
         }
         if (merged.Parts.Count == 0 || bounds.IsEmpty) throw new InvalidDataException("Stage 1 composition contains no geometry.");
-        merged.Bounds = bounds;
+        merged.Bounds = bounds.IsEmpty ? DqixModelBounds3.Empty : new DqixModelBounds3(bounds.X, bounds.Y, bounds.Z, bounds.SizeX, bounds.SizeY, bounds.SizeZ);
         merged.Vertices = 0; merged.Polygons = 0;
         foreach (DqixModelPart part in merged.Parts) { merged.Vertices += part.Positions.Count; merged.Polygons += part.Indices.Count / 3; }
         result.Mesh = merged;
         return result;
     }
 
-    static void RequireFinite(Point3D p, string what)
+    static void RequireFinite(System.Numerics.Vector3 p, string what)
     {
         if (Double.IsNaN(p.X) || Double.IsNaN(p.Y) || Double.IsNaN(p.Z) || Double.IsInfinity(p.X) || Double.IsInfinity(p.Y) || Double.IsInfinity(p.Z))
             throw new InvalidDataException(what + " transform produced a non-finite position.");
@@ -1014,12 +1016,12 @@ public static class DqixPlayerStage1Composer
             BaseTexturePath = source.BaseTexturePath,
             BaseTextureSHA256 = source.BaseTextureSHA256
         };
-        foreach (Point3D p in source.Positions) copy.Positions.Add(applyTransform ? transform.Transform(p) : p);
+        foreach (System.Numerics.Vector3 p in source.Positions) copy.Positions.Add(applyTransform ? DqixModelWindowsGeometry.ToVector3(transform.Transform(DqixModelWindowsGeometry.ToPoint3D(p))) : p);
         copy.UV.AddRange(source.UV);
         copy.Indices.AddRange(source.Indices);
         if (applyTransform)
         {
-            foreach (Vector3D n in source.Normals) copy.Normals.Add(transform.Transform(n));
+            foreach (System.Numerics.Vector3 n in source.Normals) copy.Normals.Add(DqixModelWindowsGeometry.ToVector3(transform.Transform(DqixModelWindowsGeometry.ToVector3D(n))));
         }
         else copy.Normals.AddRange(source.Normals);
         copy.SourceUV.AddRange(source.SourceUV);

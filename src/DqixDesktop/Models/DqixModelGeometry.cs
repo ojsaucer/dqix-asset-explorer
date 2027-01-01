@@ -160,7 +160,7 @@ public static class DqixModelGeometry
             }
             double extent = p.Max(v => (v - p[0]).Length);
             Check(normal.LengthSquared > 0 && extent > 0, "Degenerate concave quad is unsupported.");
-            normal = System.Numerics.Vector3.Normalize(normal);
+            normal = DqixModelWindowsGeometry.ToVector3D(System.Numerics.Vector3.Normalize(DqixModelWindowsGeometry.ToVector3(normal)));
             nonplanar = p.Any(v => Math.Abs(Vector3D.DotProduct(normal, v - p[0])) > Math.Max(1e-9, extent * 1e-7));
             // A warped quad has no unique planar interior. Use the same source-order fan as other
             // nonplanar quads, rather than inferring a diagonal from an arbitrary 2D projection.
