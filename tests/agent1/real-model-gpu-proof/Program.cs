@@ -26,6 +26,8 @@ static class Program
             using var backend = new OpenGLRenderBackend();
             backend.Initialize();
             Console.WriteLine("GPU=" + backend.DescribeDevice());
+            if (after && !Directory.Exists(Path.Combine(workspace, "UNPACKED", "data", "data", "map")))
+                throw new InvalidDataException("Full-workspace render requires the map folder to be present.");
             var rows = new List<string> { "case\tdecoded_textures\tforeground_pixels\tpng" };
             var modelPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -58,7 +60,35 @@ static class Program
                 SavePng(Path.Combine(output, file), pixels);
                 int decodedTextures = model.Textures.Count(texture => texture.Rgba != null);
                 Console.WriteLine(modelCode + " decodedTextures=" + decodedTextures + " foreground=" + foreground + " png=" + file);
+                foreach (string note in model.TextureResolutionNotes) Console.WriteLine("TEXTURE-REFUSAL " + modelCode + " " + note);
                 rows.Add(modelCode + "\t" + decodedTextures + "\t" + foreground + "\t" + file);
+            }
+
+            if (after)
+            {
+                string isolatedPath = Path.Combine(output, "d_h170c-area-fallback-isolated.nsbmd");
+                try
+                {
+                    File.WriteAllBytes(isolatedPath, DqixNsbmdSceneBuilder.ReadWorkspaceMemberBytes(workspace, modelPaths["d_h170c"]));
+                    var isolatedModel = DqixNsbmdSceneBuilder.ReadWorkspaceModel(workspace, isolatedPath);
+                    var refusal = isolatedModel.TextureResolutionNotes.FirstOrDefault(note =>
+                        note.Contains("Area-bank fallback refused material", StringComparison.OrdinalIgnoreCase)
+                        && note.Contains("Unsupported scene parameter tag", StringComparison.OrdinalIgnoreCase));
+                    if (refusal == null) throw new InvalidDataException("Malformed area-bank data did not produce the expected per-material refusal.");
+                    string refusalPng = "d_h170c-area-fallback-refused.png";
+                    var refusalScene = DqixNsbmdSceneBuilder.Build(isolatedModel);
+                    byte[] refusalPixels = Render(backend, refusalScene);
+                    int refusalForeground = CountForeground(refusalPixels);
+                    if (refusalForeground <= 0) throw new InvalidDataException("d_h170c did not render after the area-bank refusal.");
+                    SavePng(Path.Combine(output, refusalPng), refusalPixels);
+                    Console.WriteLine("PASS area fallback refused unresolved d_h170c material with a clear reason; rendered foreground="
+                        + refusalForeground + "; png=" + refusalPng);
+                    Console.WriteLine("AREA-REFUSAL=" + refusal);
+                }
+                finally
+                {
+                    if (File.Exists(isolatedPath)) File.Delete(isolatedPath);
+                }
             }
 
             var monster = FindPlayableMonster(index, workspace);

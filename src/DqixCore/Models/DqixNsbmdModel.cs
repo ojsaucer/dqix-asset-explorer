@@ -235,6 +235,7 @@ public sealed class DqixNsbmdModel
     public readonly List<DqixNsbmdDraw> RenderDraws = new List<DqixNsbmdDraw>();
     public readonly List<DqixNsbmdMaterial> Materials = new List<DqixNsbmdMaterial>();
     public readonly List<DqixNsbmdTexture> Textures = new List<DqixNsbmdTexture>();
+    public readonly List<string> TextureResolutionNotes = new List<string>();
     public readonly List<int[]> Palettes = new List<int[]>();
     // Palette names in the same order as Palettes: a material names the palette it wants, which is
     // how one set of texels carries several colour variants.

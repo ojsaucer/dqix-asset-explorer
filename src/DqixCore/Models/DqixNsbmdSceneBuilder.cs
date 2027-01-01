@@ -20,6 +20,7 @@ public static class DqixNsbmdSceneBuilder
     private static readonly Dictionary<string, Tuple<long, long, List<BankCandidate>>> BankCache = new Dictionary<string, Tuple<long, long, List<BankCandidate>>>(StringComparer.OrdinalIgnoreCase);
     private static readonly object AreaBankCacheGate = new object();
     private static readonly Dictionary<string, DqixAreaBankChainCore> AreaBankCache = new Dictionary<string, DqixAreaBankChainCore>(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, string> AreaBankFailureCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     public static RenderScene Load(string path)
     {
@@ -49,13 +50,38 @@ public static class DqixNsbmdSceneBuilder
         string mapRoot = DqixAreaBankChainCore.MapRootOf(workspace);
         if (String.IsNullOrEmpty(mapRoot)) return;
         DqixAreaBankChainCore index;
+        string indexFailure = null;
         lock (AreaBankCacheGate)
         {
-            if (!AreaBankCache.TryGetValue(mapRoot, out index))
+            if (AreaBankFailureCache.TryGetValue(mapRoot, out indexFailure))
             {
-                index = DqixAreaBankChainCore.Read(mapRoot, token);
-                AreaBankCache.Add(mapRoot, index);
+                index = null;
             }
+            else if (!AreaBankCache.TryGetValue(mapRoot, out index))
+            {
+                try
+                {
+                    index = DqixAreaBankChainCore.Read(mapRoot, token);
+                    AreaBankCache.Add(mapRoot, index);
+                }
+                catch (InvalidDataException error)
+                {
+                    indexFailure = error.Message;
+                    AreaBankFailureCache.Add(mapRoot, indexFailure);
+                    index = null;
+                }
+            }
+        }
+        if (indexFailure != null)
+        {
+            foreach (DqixNsbmdMaterial material in model.Materials)
+            {
+                if (String.IsNullOrEmpty(material.TextureName) || model.FindTexture(material.TextureName) != null) continue;
+                model.TextureResolutionNotes.Add("Area-bank fallback refused material " + material.Index.ToString(CultureInfo.InvariantCulture)
+                    + " (texture " + material.TextureName + ", palette " + (material.PaletteName ?? "")
+                    + "): map bank index unavailable: " + indexFailure);
+            }
+            return;
         }
         string[] segments = semanticRelativePath.Replace('\\', '/').Split('!');
         string name = Path.GetFileNameWithoutExtension(segments[segments.Length - 1]);
@@ -76,6 +102,13 @@ public static class DqixNsbmdSceneBuilder
                     "area chain " + order[i].Name, 0);
             }
             catch (InvalidDataException) { }
+        }
+        foreach (DqixNsbmdMaterial material in model.Materials)
+        {
+            if (String.IsNullOrEmpty(material.TextureName) || model.FindTexture(material.TextureName) != null) continue;
+            model.TextureResolutionNotes.Add("Area-bank fallback refused material " + material.Index.ToString(CultureInfo.InvariantCulture)
+                + " (texture " + material.TextureName + ", palette " + (material.PaletteName ?? "")
+                + "): no verified area-bank texture was attached.");
         }
     }
 
