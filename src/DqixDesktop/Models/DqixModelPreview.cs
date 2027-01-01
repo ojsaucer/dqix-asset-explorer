@@ -1150,7 +1150,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     // Renderer-neutral introspection so the validation harness no longer reflects WPF internals.
 
-    public Point3D CameraPosition { get { return BuildCamera().Position; } }
+    public Point3D CameraPosition { get { return DqixModelWindowsGeometry.ToPoint3D(BuildCamera().Position); } }
 
     // Current camera (centre, distance, radius, yaw, pitch) for headless checks and zoom maths.
     public DqixModelCamera CurrentCamera { get { return BuildCamera(); } }
@@ -1434,6 +1434,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
         int jointCount = Math.Min(joints.Length, mesh.JointParent.Length);
         if (jointCount <= 0) { SelectJoint(-1); return false; }
         DqixModelCamera view = BuildCamera();
+        Point3D eye = DqixModelWindowsGeometry.ToPoint3D(view.Position);
+        Vector3D forward = DqixModelWindowsGeometry.ToPoint3D(view.Center) - eye;
+        if (forward.LengthSquared < 1e-18) return false;
+        forward.Normalize();
+        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
+        if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
+        Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
+        double aspect = viewportWidth / viewportHeight;
+        double tanHalf = Math.Tan(view.FieldOfView * Math.PI / 360.0);
         double clickX = normalizedX * viewportWidth, clickY = normalizedY * viewportHeight;
         double best = Math.Max(1.0, radiusPixels) * Math.Max(1.0, radiusPixels);
         var screenX = new double[jointCount];
@@ -1442,8 +1451,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
         int selected = -1;
         for (int joint = 0; joint < jointCount; joint++)
         {
-            double x, y, depth;
-            if (!view.TryProjectPoint(joints[joint], viewportWidth, viewportHeight, out x, out y, out depth)) continue;
+            Vector3D delta = joints[joint] - eye;
+            double depth = Vector3D.DotProduct(delta, forward);
+            if (!(depth > view.Near)) continue;
+            double ndcX = Vector3D.DotProduct(delta, right) / (depth * tanHalf * aspect);
+            double ndcY = Vector3D.DotProduct(delta, up) / (depth * tanHalf);
+            double x = (ndcX + 1.0) * 0.5 * viewportWidth;
+            double y = (1.0 - ndcY) * 0.5 * viewportHeight;
             screenX[joint] = x;
             screenY[joint] = y;
             visible[joint] = true;
@@ -1887,7 +1901,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         if (CurrentResult == null) return;
         DqixModelCamera camera = BuildCamera();
-        Vector3D forward = camera.Center - camera.Position;
+        Vector3D forward = DqixModelWindowsGeometry.ToPoint3D(camera.Center) - DqixModelWindowsGeometry.ToPoint3D(camera.Position);
         if (forward.LengthSquared < 1e-18) return;
         forward.Normalize();
         Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
@@ -4089,9 +4103,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
 
         previewSession.SynchronizeCameraState((float)yaw, (float)pitch, (float)Math.Max(0.000001, distance));
-        return new DqixModelCamera { Center = center, Radius = radius, Distance = distance, Yaw = yaw, Pitch = pitch,
-            ProjectionMode = raster.ProjectionMode, OrthographicSize = raster.OrthographicSize,
-            FieldOfView = session.Camera.FieldOfView, NearFactor = session.Camera.NearFactor, FarFactor = session.Camera.FarFactor };
+        return new DqixModelCamera { Center = DqixModelWindowsGeometry.ToVector3(center), Radius = radius, Distance = distance, Yaw = yaw, Pitch = pitch, FieldOfView = session.Camera.FieldOfView, NearFactor = session.Camera.NearFactor, FarFactor = session.Camera.FarFactor };
 
     }
 
@@ -4814,8 +4826,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         if (!(radius > 0)) return;
         DqixModelCamera cam = BuildCamera();
-        cam.ZoomAround(SelectedAnchor(cam.Center), factor);
-        center = cam.Center; distance = cam.Distance;
+        cam.ZoomAround(DqixModelWindowsGeometry.ToVector3(SelectedAnchor(DqixModelWindowsGeometry.ToPoint3D(cam.Center))), factor);
+        center = DqixModelWindowsGeometry.ToPoint3D(cam.Center); distance = cam.Distance;
         UpdateCamera();
     }
 
@@ -4838,8 +4850,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         int hit = DqixModelPicker.PickPoint(CurrentResult == null || CurrentResult.Mesh == null ? null : CurrentResult.Mesh.Parts,
             cam, ndcX, ndcY, aspect, raster.TwoSided, out anchor);
         if (hit < 0 || Double.IsNaN(anchor.X) || Double.IsInfinity(anchor.X)) anchor = CursorPlanePoint(cam, ndcX, ndcY, aspect);
-        cam.ZoomAround(anchor, factor);
-        center = cam.Center; distance = cam.Distance;
+        cam.ZoomAround(DqixModelWindowsGeometry.ToVector3(anchor), factor);
+        center = DqixModelWindowsGeometry.ToPoint3D(cam.Center); distance = cam.Distance;
         UpdateCamera();
     }
 
@@ -4867,8 +4879,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     static Point3D CursorPlanePoint(DqixModelCamera cam, double ndcX, double ndcY, double aspect)
     {
         if (!(aspect > 0) || Double.IsNaN(aspect) || Double.IsInfinity(aspect)) aspect = 1;
-        Point3D eye = cam.Position;
-        Vector3D forward = cam.Center - eye;
+        Point3D eye = DqixModelWindowsGeometry.ToPoint3D(cam.Position);
+        Vector3D forward = DqixModelWindowsGeometry.ToPoint3D(cam.Center) - eye;
         if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, -1); else forward.Normalize();
         Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
         if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
@@ -4926,7 +4938,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
             int visibleWidth = maxX - minX + 1, visibleHeight = maxY - minY + 1;
             if (visibleWidth <= 0 || visibleHeight <= 0) return;
             var currentCamera = BuildCamera();
-            Vector3D forward = currentCamera.Center - currentCamera.Position;
+            Vector3D forward = DqixModelWindowsGeometry.ToPoint3D(currentCamera.Center) - DqixModelWindowsGeometry.ToPoint3D(currentCamera.Position);
             if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, -1); else forward.Normalize();
             Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
             if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();

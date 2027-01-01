@@ -103,112 +103,6 @@ public sealed class DqixModelRasterOptions
     public int MarkerR = 255, MarkerG = 230, MarkerB = 90;
 }
 
-// Orbit camera with the exact parameterisation used by the retained WPF presenter, so camera
-// position, orbit, zoom, fit and reset stay deterministic and comparable.
-public sealed class DqixModelCamera
-{
-    public Point3D Center;
-    public double Radius = 1, Distance = 2, Yaw = 0.5, Pitch = 0.15;
-    public double FieldOfView = 45;
-    public DqixModelProjectionMode ProjectionMode = DqixModelProjectionMode.Perspective;
-    public float OrthographicSize = 4f;
-    public double NearFactor = 0.01, FarFactor = 100;
-    const double PitchLimit = 1.4;
-
-    Vector3D Offset()
-    {
-        return new Vector3D(Math.Sin(Yaw) * Math.Cos(Pitch), Math.Sin(Pitch), Math.Cos(Yaw) * Math.Cos(Pitch)) * Distance;
-    }
-    public Point3D Position
-    {
-        get { var offset = Offset(); return new Point3D(Center.X + offset.X, Center.Y + offset.Y, Center.Z + offset.Z); }
-    }
-    /// <summary>Projects a world-space point with the preview camera used by model and rig overlays.</summary>
-    public bool TryProjectPoint(Point3D point, double width, double height, out double screenX, out double screenY, out double depth)
-    {
-        screenX = screenY = depth = 0;
-        if (width <= 0 || height <= 0) return false;
-        Point3D eye = Position;
-        Vector3D forward = Center - eye;
-        if (forward.LengthSquared < 1e-18) return false;
-        forward.Normalize();
-        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
-        if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
-        Vector3D up = Vector3D.CrossProduct(right, forward);
-        if (up.LengthSquared < 1e-18) return false;
-        up.Normalize();
-        Vector3D delta = point - eye;
-        depth = Vector3D.DotProduct(delta, forward);
-        if (!(depth > Near)) return false;
-        double tanHalf = Math.Tan(FieldOfView * Math.PI / 360.0);
-        double aspect = width / (double)height;
-        double ndcX = Vector3D.DotProduct(delta, right) / (depth * tanHalf * aspect);
-        double ndcY = Vector3D.DotProduct(delta, up) / (depth * tanHalf);
-        screenX = (ndcX + 1.0) * 0.5 * width;
-        screenY = (1.0 - ndcY) * 0.5 * height;
-        return !Double.IsNaN(screenX) && !Double.IsInfinity(screenX) && !Double.IsNaN(screenY) && !Double.IsInfinity(screenY);
-    }
-    public void Orbit(double horizontal, double vertical)
-    {
-        Yaw += horizontal; Pitch = Math.Max(-PitchLimit, Math.Min(PitchLimit, Pitch + vertical));
-    }
-    // Wide zoom-in range for the model viewer (Jay 2026-12-24): ZoomAround and ClampDistance
-    // reach 0.02x the model radius, 55x closer than the old 1.1x limit, so a face, a hand or a
-    // weapon can fill the view. The far limit stays 20x the radius so the whole model fits.
-    // Zoom keeps the map view's existing 1.1x..20x radius bounds so the map is unchanged.
-    public const double MinDistanceFactor = 0.02;
-    public const double MaxDistanceFactor = 20.0;
-    // When zoomed inside the model radius the near plane is 1% of the camera distance
-    // instead of the fixed 1% of the radius, so parts close to the camera stay visible.
-    // At normal distance the near plane is unchanged.
-    public const double CloseNearFraction = 0.01;
-    public void Zoom(double factor)
-    {
-        if (Radius <= 0) return;
-        Distance = Math.Max(Radius * 1.1, Math.Min(Radius * MaxDistanceFactor, Distance * factor));
-    }
-    // Zooms about a point: the eye moves along the line from the anchor to the eye, so the
-    // anchor keeps its place on screen. Used for the cursor and the selected part.
-    public void ZoomAround(Point3D anchor, double factor)
-    {
-        if (!(Radius > 0) || !(Distance > 0)) return;
-        double target = ClampDistance(Distance * factor, Radius);
-        if (Double.IsNaN(target) || Double.IsInfinity(target) || target <= 0) return;
-        double ratio = target / Distance;
-        if (ratio != 1.0)
-            Center = new Point3D(
-                anchor.X + (Center.X - anchor.X) * ratio,
-                anchor.Y + (Center.Y - anchor.Y) * ratio,
-                anchor.Z + (Center.Z - anchor.Z) * ratio);
-        Distance = target;
-    }
-    public static double ClampDistance(double distance, double radius)
-    {
-        if (!(radius > 0) || Double.IsNaN(distance) || Double.IsInfinity(distance)) return distance;
-        return Math.Max(radius * MinDistanceFactor, Math.Min(radius * MaxDistanceFactor, distance));
-    }
-    public void Fit(double aspect)
-    {
-        if (Radius <= 0) return;
-        Distance = DqixModelProjectionMath.FitDistance(Radius, aspect);
-    }
-    public void Reset(double aspect)
-    {
-        Yaw = 0.5; Pitch = 0.15; Fit(aspect);
-    }
-    public double Near
-    {
-        get
-        {
-            double floor = Math.Max(Radius * 1e-9, 1e-12);
-            double baseNear = Math.Max(floor, Radius * NearFactor);
-            if (!(Distance > 0) || Distance >= Radius) return baseNear;
-            return Math.Max(floor, Math.Min(baseNear, Distance * CloseNearFraction));
-        }
-    }
-    public double Far { get { return Math.Max(Near * 2, Radius * FarFactor); } }
-}
-
 // Camera framing bounds that ignore extreme outlier vertices. Normal meshes keep the same
 // center and radius as before. A small set of vertices far outside the axis median band (the
 // z017b case: 4 vertices about 65,000 units away from a 10-unit monster) must not shrink the
@@ -314,7 +208,7 @@ public static class DqixModelThumbnailFraming
         List<Point3D> points = BindPosePoints(mesh);
         if (points.Count == 0)
         {
-            camera.Center = new Point3D(0, 0, 0);
+            camera.Center = new System.Numerics.Vector3(0, 0, 0);
             camera.Radius = 1.0;
             camera.Fit(aspect);
             return camera;
@@ -342,7 +236,7 @@ public static class DqixModelThumbnailFraming
         Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
         if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
         Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
-        camera.Center = center; camera.Radius = radius;
+        camera.Center = DqixModelWindowsGeometry.ToVector3(center); camera.Radius = radius;
         camera.Fit(aspect);
         double minDistance = radius * 1.05;
         double distance = Math.Max(camera.Distance, minDistance);
@@ -380,7 +274,7 @@ public static class DqixModelThumbnailFraming
             Point3D boundsCenter;
             double boundsRadius;
             DqixModelCameraBounds.Fit(mesh, out boundsCenter, out boundsRadius);
-            camera.Center = boundsCenter;
+            camera.Center = DqixModelWindowsGeometry.ToVector3(boundsCenter);
             camera.Radius = boundsRadius;
             camera.Fit(aspect);
             return camera;
@@ -394,7 +288,7 @@ public static class DqixModelThumbnailFraming
             double d = Math.Sqrt(dx * dx + dy * dy + dz * dz);
             if (d > finalRadius) finalRadius = d;
         }
-        camera.Center = center;
+        camera.Center = DqixModelWindowsGeometry.ToVector3(center);
         camera.Distance = distance;
         camera.Radius = finalRadius;
         return camera;
@@ -663,8 +557,8 @@ public static class DqixModelRasterizer
     const double EdgeOnPixels = 1.0;
     public static bool EdgeOnView(DqixModelFrame frame, DqixModelCamera camera, IList<DqixModelPart> parts)
     {
-        Point3D eye = camera.Position;
-        Vector3D forward = camera.Center - eye;
+        Point3D eye = DqixModelWindowsGeometry.ToPoint3D(camera.Position);
+        Vector3D forward = DqixModelWindowsGeometry.ToPoint3D(camera.Center) - eye;
         if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, 1); else forward.Normalize();
         Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
         if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
@@ -809,8 +703,8 @@ public static class DqixModelRasterizer
         if (textures == null) textures = delegate { return null; };
         usedNativeOpacity = false;
 
-        Point3D eye = camera.Position;
-        Vector3D forward = camera.Center - eye;
+        Point3D eye = DqixModelWindowsGeometry.ToPoint3D(camera.Position);
+        Vector3D forward = DqixModelWindowsGeometry.ToPoint3D(camera.Center) - eye;
         if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, 1); else forward.Normalize();
         Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
         if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
@@ -902,22 +796,31 @@ public static class DqixModelRasterizer
     public static void DrawOverlays(DqixModelFrame frame, DqixModelCamera camera, DqixModelRasterOptions options)
     {
         if (frame == null || camera == null || options == null) return;
-        DrawLinePairs(frame, options.OverlayLines, options.OverlayR, options.OverlayG, options.OverlayB, camera);
-        DrawLinePairs(frame, options.BoundsLines, options.BoundsR, options.BoundsG, options.BoundsB, camera);
-        DrawLinePairs(frame, options.MarkerLines, options.MarkerR, options.MarkerG, options.MarkerB, camera);
+        Point3D eye = DqixModelWindowsGeometry.ToPoint3D(camera.Position);
+        Vector3D forward = DqixModelWindowsGeometry.ToPoint3D(camera.Center) - eye;
+        if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, 1); else forward.Normalize();
+        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
+        if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
+        Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
+        double tanHalf = Math.Tan(camera.FieldOfView * Math.PI / 180.0 / 2.0);
+        double aspect = frame.Width / (double)frame.Height;
+        double near = camera.Near;
+        DrawLinePairs(frame, options.OverlayLines, options.OverlayR, options.OverlayG, options.OverlayB, eye, right, up, forward, near, tanHalf, aspect);
+        DrawLinePairs(frame, options.BoundsLines, options.BoundsR, options.BoundsG, options.BoundsB, eye, right, up, forward, near, tanHalf, aspect);
+        DrawLinePairs(frame, options.MarkerLines, options.MarkerR, options.MarkerG, options.MarkerB, eye, right, up, forward, near, tanHalf, aspect);
     }
     static void DrawLinePairs(DqixModelFrame frame, List<Point3D[]> lines, int r, int g, int b,
-        DqixModelCamera camera)
+        Point3D eye, Vector3D right, Vector3D up, Vector3D forward, double near, double tanHalf, double aspect)
     {
         if (lines == null || lines.Count == 0) return;
         foreach (Point3D[] pair in lines)
         {
             if (pair == null || pair.Length < 2 || pair[0] == null || pair[1] == null) continue;
-            double sx, sy, sd, ex, ey, ed;
-            if (!camera.TryProjectPoint(pair[0], frame.Width, frame.Height, out sx, out sy, out sd)
-                || !camera.TryProjectPoint(pair[1], frame.Width, frame.Height, out ex, out ey, out ed)) continue;
-            Segment(frame, new ScreenVertex { X = sx, Y = sy, InvZ = 1.0 / sd },
-                new ScreenVertex { X = ex, Y = ey, InvZ = 1.0 / ed }, r, g, b);
+            ViewVertex start = View(pair[0], default(WpfPoint), eye, right, up, forward);
+            ViewVertex end = View(pair[1], default(WpfPoint), eye, right, up, forward);
+            if (start.Z < near || end.Z < near) continue;
+            Segment(frame, Project(start, tanHalf, aspect, frame.Width, frame.Height),
+                Project(end, tanHalf, aspect, frame.Width, frame.Height), r, g, b);
         }
     }
 
@@ -1294,8 +1197,8 @@ public static class DqixModelPicker
         point = default(Point3D);
         if (parts == null || camera == null) return -1;
         if (aspect <= 0 || Double.IsNaN(aspect) || Double.IsInfinity(aspect)) aspect = 1;
-        Point3D eye = camera.Position;
-        Vector3D forward = camera.Center - eye;
+        Point3D eye = DqixModelWindowsGeometry.ToPoint3D(camera.Position);
+        Vector3D forward = DqixModelWindowsGeometry.ToPoint3D(camera.Center) - eye;
         if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, 1); else forward.Normalize();
         Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
         if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
@@ -2190,7 +2093,9 @@ public static class DqixModelMaterialCapture
         if (mesh == null || mesh.Parts.Count == 0) return null;
         DqixModelSkin.ApplyMaterialAnimation(mesh, Math.Max(0, frame));
         DqixModelCamera camera = new DqixModelCamera();
-        DqixModelCameraBounds.Fit(mesh, out camera.Center, out camera.Radius);
+        Point3D center;
+        DqixModelCameraBounds.Fit(mesh, out center, out camera.Radius);
+        camera.Center = DqixModelWindowsGeometry.ToVector3(center);
         camera.Reset((double)width / Math.Max(1, height));
         Func<DqixModelPart, DqixModelTexture> textures = delegate (DqixModelPart part)
         {
