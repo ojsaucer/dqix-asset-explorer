@@ -102,6 +102,31 @@ public sealed class DqixModelCamera
     {
         get { var offset = Offset(); return new Point3D(Center.X + offset.X, Center.Y + offset.Y, Center.Z + offset.Z); }
     }
+    /// <summary>Projects a world-space point with the preview camera used by model and rig overlays.</summary>
+    public bool TryProjectPoint(Point3D point, double width, double height, out double screenX, out double screenY, out double depth)
+    {
+        screenX = screenY = depth = 0;
+        if (width <= 0 || height <= 0) return false;
+        Point3D eye = Position;
+        Vector3D forward = Center - eye;
+        if (forward.LengthSquared < 1e-18) return false;
+        forward.Normalize();
+        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
+        if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
+        Vector3D up = Vector3D.CrossProduct(right, forward);
+        if (up.LengthSquared < 1e-18) return false;
+        up.Normalize();
+        Vector3D delta = point - eye;
+        depth = Vector3D.DotProduct(delta, forward);
+        if (!(depth > Near)) return false;
+        double tanHalf = Math.Tan(FieldOfView * Math.PI / 360.0);
+        double aspect = width / (double)height;
+        double ndcX = Vector3D.DotProduct(delta, right) / (depth * tanHalf * aspect);
+        double ndcY = Vector3D.DotProduct(delta, up) / (depth * tanHalf);
+        screenX = (ndcX + 1.0) * 0.5 * width;
+        screenY = (1.0 - ndcY) * 0.5 * height;
+        return !Double.IsNaN(screenX) && !Double.IsInfinity(screenX) && !Double.IsNaN(screenY) && !Double.IsInfinity(screenY);
+    }
     public void Orbit(double horizontal, double vertical)
     {
         Yaw += horizontal; Pitch = Math.Max(-PitchLimit, Math.Min(PitchLimit, Pitch + vertical));
@@ -846,9 +871,9 @@ public static class DqixModelRasterizer
         }
         // Overlay lines last, so a skeleton is never hidden by a triangle it belongs to. The depth test
         // is skipped on purpose: a bone inside the body must still be visible.
-        DrawLinePairs(frame, options.OverlayLines, options.OverlayR, options.OverlayG, options.OverlayB, eye, right, up, forward, near, tanHalf, aspect);
-        DrawLinePairs(frame, options.BoundsLines, options.BoundsR, options.BoundsG, options.BoundsB, eye, right, up, forward, near, tanHalf, aspect);
-        DrawLinePairs(frame, options.MarkerLines, options.MarkerR, options.MarkerG, options.MarkerB, eye, right, up, forward, near, tanHalf, aspect);
+        DrawLinePairs(frame, options.OverlayLines, options.OverlayR, options.OverlayG, options.OverlayB, camera);
+        DrawLinePairs(frame, options.BoundsLines, options.BoundsR, options.BoundsG, options.BoundsB, camera);
+        DrawLinePairs(frame, options.MarkerLines, options.MarkerR, options.MarkerG, options.MarkerB, camera);
         return submitted;
     }
 
@@ -857,31 +882,22 @@ public static class DqixModelRasterizer
     public static void DrawOverlays(DqixModelFrame frame, DqixModelCamera camera, DqixModelRasterOptions options)
     {
         if (frame == null || camera == null || options == null) return;
-        Point3D eye = camera.Position;
-        Vector3D forward = camera.Center - eye;
-        if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, 1); else forward.Normalize();
-        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
-        if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
-        Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
-        double tanHalf = Math.Tan(camera.FieldOfView * Math.PI / 180.0 / 2.0);
-        double aspect = frame.Width / (double)frame.Height;
-        double near = camera.Near;
-        DrawLinePairs(frame, options.OverlayLines, options.OverlayR, options.OverlayG, options.OverlayB, eye, right, up, forward, near, tanHalf, aspect);
-        DrawLinePairs(frame, options.BoundsLines, options.BoundsR, options.BoundsG, options.BoundsB, eye, right, up, forward, near, tanHalf, aspect);
-        DrawLinePairs(frame, options.MarkerLines, options.MarkerR, options.MarkerG, options.MarkerB, eye, right, up, forward, near, tanHalf, aspect);
+        DrawLinePairs(frame, options.OverlayLines, options.OverlayR, options.OverlayG, options.OverlayB, camera);
+        DrawLinePairs(frame, options.BoundsLines, options.BoundsR, options.BoundsG, options.BoundsB, camera);
+        DrawLinePairs(frame, options.MarkerLines, options.MarkerR, options.MarkerG, options.MarkerB, camera);
     }
     static void DrawLinePairs(DqixModelFrame frame, List<Point3D[]> lines, int r, int g, int b,
-        Point3D eye, Vector3D right, Vector3D up, Vector3D forward, double near, double tanHalf, double aspect)
+        DqixModelCamera camera)
     {
         if (lines == null || lines.Count == 0) return;
         foreach (Point3D[] pair in lines)
         {
             if (pair == null || pair.Length < 2 || pair[0] == null || pair[1] == null) continue;
-            ViewVertex start = View(pair[0], default(WpfPoint), eye, right, up, forward);
-            ViewVertex end = View(pair[1], default(WpfPoint), eye, right, up, forward);
-            if (start.Z < near || end.Z < near) continue;
-            Segment(frame, Project(start, tanHalf, aspect, frame.Width, frame.Height),
-                Project(end, tanHalf, aspect, frame.Width, frame.Height), r, g, b);
+            double sx, sy, sd, ex, ey, ed;
+            if (!camera.TryProjectPoint(pair[0], frame.Width, frame.Height, out sx, out sy, out sd)
+                || !camera.TryProjectPoint(pair[1], frame.Width, frame.Height, out ex, out ey, out ed)) continue;
+            Segment(frame, new ScreenVertex { X = sx, Y = sy, InvZ = 1.0 / sd },
+                new ScreenVertex { X = ex, Y = ey, InvZ = 1.0 / ed }, r, g, b);
         }
     }
 
