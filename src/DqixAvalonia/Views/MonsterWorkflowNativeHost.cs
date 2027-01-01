@@ -56,6 +56,11 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly List<(ClipChoice Clip, Button Button)> _clipButtons = new();
     private readonly Grid _pageGrid;
     private readonly Grid _previewPage;
+    private readonly Grid _hostRoot;
+    private readonly Grid _viewportControls;
+    private readonly Border _stageBorder;
+    private readonly Button _expandViewportButton;
+    private readonly Button _viewportSettingsNotice;
     private readonly TextureInspectorPanel _textureInspectorPanel;
     private readonly string _workspace;
     private DqixTextureInspector? _textureInspector;
@@ -103,6 +108,10 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private bool _pendingClipSwitchCold;
     private readonly HashSet<string> _pickedClips = new(StringComparer.Ordinal);
     private bool _showTextures;
+    private bool _expandedViewportMode;
+    private bool _preserveCameraOnViewportResize;
+    private bool _rigSidebarVisibleBeforeExpansion;
+    private GridLength _rigSidebarWidthBeforeExpansion;
     private int _textureLoadGeneration;
 
     public string SelectedModelCode => _selectedEntity?.FindResourceByRole("model") is { } model
@@ -113,6 +122,30 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         .Select(part => part.TexturePath).Where(path => !string.IsNullOrWhiteSpace(path))
         .Distinct(StringComparer.OrdinalIgnoreCase).Count() ?? 0;
 
+    public bool IsExpandedViewport => _expandedViewportMode;
+    public bool CanExpandViewport => _previewPage.IsVisible && !_showTextures;
+    public event Action<bool>? ExpandedViewportRequested;
+
+    public void SetExpandedViewportMode(bool expanded)
+    {
+        if (_expandedViewportMode == expanded) return;
+        _expandedViewportMode = expanded;
+        _preserveCameraOnViewportResize = true;
+        if (expanded)
+        {
+            _rigSidebarVisibleBeforeExpansion = _rigSidebar.IsVisible;
+            _rigSidebarWidthBeforeExpansion = _rigSidebarColumn.Width;
+        }
+        _hostRoot.RowDefinitions[0].Height = expanded ? new GridLength(0) : GridLength.Auto;
+        _hostRoot.RowSpacing = expanded ? 0 : 3;
+        _selectionNote.IsVisible = !expanded;
+        _viewportControls.IsVisible = !expanded;
+        _rigSidebar.IsVisible = expanded ? false : _rigSidebarVisibleBeforeExpansion;
+        _rigSidebarColumn.Width = expanded ? new GridLength(0) : _rigSidebarWidthBeforeExpansion;
+        _stageBorder.BorderThickness = expanded ? new Thickness(0) : new Thickness(1);
+        _stageBorder.CornerRadius = expanded ? new CornerRadius(0) : new CornerRadius(8);
+        _expandViewportButton.Content = expanded ? "Exit (Esc)" : "Expand (F11)";
+    }
     public void UpdateSelectionThumbnail(Avalonia.Media.Imaging.Bitmap? thumbnail) => _viewport.ShowSelectionThumbnail(thumbnail);
 
     public MonsterWorkflowNativeHost(DqixModelBrowser browser, string workspace)
@@ -147,7 +180,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         };
         _viewport.SizeChanged += (_, _) =>
         {
-            FitCameraToThumbnailRecipe(resetAngle: false);
+            if (!_preserveCameraOnViewportResize) FitCameraToThumbnailRecipe(resetAngle: false);
             UpdateViewportRenderSize();
         };
         AttachedToVisualTree += OnAttachedToVisualTree;
@@ -243,24 +276,39 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         playbackRow.Children.Add(_frameSlider);
         playbackRow.Children.Add(_frameLabel);
         playbackRow.Children.Add(_speedPicker);
-        var controls = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto"), RowSpacing = 3 };
-        controls.Children.Add(playbackRow);
-        controls.Children.Add(actionScroll);
+        _viewportControls = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto"), RowSpacing = 3 };
+        _viewportControls.Children.Add(playbackRow);
+        _viewportControls.Children.Add(actionScroll);
         Grid.SetRow(actionScroll, 1);
 
-        var overlay = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Spacing = 3, Margin = new Thickness(8) };
-        overlay.Children.Add(CompactButton("Fit", () => _modelBrowser.Fit()));
-        overlay.Children.Add(CompactButton("Reset", AlignCameraToThumbnailRecipe));
-        overlay.Children.Add(CompactToggle("Light", _lightingToggle));
-        overlay.Children.Add(CompactToggle("Wire", _wireframeToggle));
-        overlay.Children.Add(CompactToggle("Loop", _loopToggle));
-        overlay.Children.Add(CompactToggle("Tex", _texturesToggle));
-        overlay.Children.Add(CompactToggle("Floor", _floorToggle));
+        var overlay = new WrapPanel
+        {
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(6)
+        };
+        var fitButton = CompactButton("Fit", () => { _preserveCameraOnViewportResize = false; _modelBrowser.Fit(); });
+        var resetButton = CompactButton("Reset", AlignCameraToThumbnailRecipe);
+        var lightButton = CompactToggle("Light", _lightingToggle);
+        var wireButton = CompactToggle("Wire", _wireframeToggle);
+        var loopButton = CompactToggle("Loop", _loopToggle);
+        var textureButton = CompactToggle("Tex", _texturesToggle);
+        var floorButton = CompactToggle("Floor", _floorToggle);
         var cameraPreset = new ComboBox { Width = 82, SelectedIndex = 0, VerticalAlignment = VerticalAlignment.Center };
         foreach (var preset in new[] { "3/4", "Front", "Side", "Back", "Top" }) cameraPreset.Items.Add(preset);
         cameraPreset.SelectionChanged += (_, _) => ApplyCameraPreset(cameraPreset.SelectedIndex);
-        overlay.Children.Add(cameraPreset);
-        overlay.Children.Add(CompactButton("PNG", () => _ = ExportViewportPngAsync()));
+        var pngButton = CompactButton("PNG", () => _ = ExportViewportPngAsync());
+        _expandViewportButton = CompactButton("Expand (F11)", () => ExpandedViewportRequested?.Invoke(!_expandedViewportMode));
+        ToolTip.SetTip(_expandViewportButton, "Expand the model viewport (F11); Escape returns.");
+        _viewportSettingsNotice = CompactButton("Background / projection: not yet available", () => { });
+        _viewportSettingsNotice.IsEnabled = false;
+        ToolTip.SetTip(_viewportSettingsNotice, "Waiting for the shared GPU preview session settings API.");
+        foreach (var control in new Control[] { fitButton, resetButton, lightButton, wireButton, loopButton,
+                     textureButton, floorButton, cameraPreset, pngButton, _expandViewportButton, _viewportSettingsNotice })
+        {
+            control.Margin = new Thickness(2);
+            overlay.Children.Add(control);
+        }
         var stageContent = new Grid();
         stageContent.Children.Add(_viewport);
         stageContent.Children.Add(_surfaceHighlightOverlay);
@@ -270,8 +318,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         partTools.Children.Add(_partVisibilityPanel);
         stageContent.Children.Add(partTools);
 
-        _previewPage = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 4, MinHeight = 0 };
-        var stage = new Border
+        _previewPage = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 2, MinHeight = 0 };
+        _stageBorder = new Border
         {
             Background = Brush("#1B2029"),
             BorderBrush = Brush("#30404F"),
@@ -281,14 +329,14 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             Child = stageContent,
             MinHeight = 0
         };
-        stage.PointerPressed += OnPointerPressed;
-        stage.PointerMoved += OnPointerMoved;
-        stage.PointerReleased += OnPointerReleased;
-        stage.PointerCaptureLost += OnPointerCaptureLost;
-        stage.PointerWheelChanged += OnPointerWheelChanged;
+        _stageBorder.PointerPressed += OnPointerPressed;
+        _stageBorder.PointerMoved += OnPointerMoved;
+        _stageBorder.PointerReleased += OnPointerReleased;
+        _stageBorder.PointerCaptureLost += OnPointerCaptureLost;
+        _stageBorder.PointerWheelChanged += OnPointerWheelChanged;
         var rigLayout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,0"), ColumnSpacing = 8, MinHeight = 0 };
-        rigLayout.Children.Add(stage);
-        Grid.SetColumn(stage, 0);
+        rigLayout.Children.Add(_stageBorder);
+        Grid.SetColumn(_stageBorder, 0);
         _rigSidebarColumn = rigLayout.ColumnDefinitions[1];
         _rigSidebar = new Border
         {
@@ -322,32 +370,20 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
         _previewPage.Children.Add(rigLayout);
         Grid.SetRow(rigLayout, 0);
-        _previewPage.Children.Add(controls);
-        Grid.SetRow(controls, 1);
+        _previewPage.Children.Add(_viewportControls);
+        Grid.SetRow(_viewportControls, 1);
 
         _pageGrid = new Grid { MinHeight = 0 };
         _previewPage.Name = "MonsterPreviewPage";
         _pageGrid.Children.Add(_previewPage);
         _pageGrid.Children.Add(_textureInspectorPanel);
 
-        var title = new StackPanel { Orientation = Orientation.Vertical, Spacing = 1 };
-        var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0 };
-        titleRow.Children.Add(_heading);
-        titleRow.Children.Add(_variantMarker);
-        title.Children.Add(titleRow);
-        title.Children.Add(_identityLine);
-        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
-        header.Children.Add(title);
-        header.Children.Add(_rendererStatus);
-        Grid.SetColumn(_rendererStatus, 1);
-        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 7, MinHeight = 0, ClipToBounds = true };
-        root.Children.Add(header);
-        Grid.SetRow(header, 0);
-        root.Children.Add(_selectionNote);
-        Grid.SetRow(_selectionNote, 1);
-        root.Children.Add(_pageGrid);
-        Grid.SetRow(_pageGrid, 2);
-        Content = root;
+        _hostRoot = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 3, MinHeight = 0, ClipToBounds = true };
+        _hostRoot.Children.Add(_selectionNote);
+        Grid.SetRow(_selectionNote, 0);
+        _hostRoot.Children.Add(_pageGrid);
+        Grid.SetRow(_pageGrid, 1);
+        Content = _hostRoot;
 
         _modelBrowser.FrameRendered += OnFrameRendered;
         _modelBrowser.ModelLoaded += OnModelLoaded;
@@ -771,7 +807,11 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     });
     private void OnModelSelectionChanged() => Dispatch(() => RefreshModelState(allowAutoplay: false));
 
-    private void AlignCameraToThumbnailRecipe() => FitCameraToThumbnailRecipe(resetAngle: true);
+    private void AlignCameraToThumbnailRecipe()
+    {
+        _preserveCameraOnViewportResize = false;
+        FitCameraToThumbnailRecipe(resetAngle: true);
+    }
 
     private void FitCameraToThumbnailRecipe(bool resetAngle)
     {

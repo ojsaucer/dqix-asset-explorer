@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using DqixAvalonia.Controls;
 using DqixAvalonia.Models;
 using DqixAvalonia.Services;
 using DqixAvalonia.ViewModels;
@@ -42,6 +43,7 @@ public partial class MainWindow : Window
     private DqixModelBrowser? _modelBrowser;
     private Task<StartupResult>? _workspaceStartupTask;
     private MonsterWorkflowNativeHost? _monsterWorkflowHost;
+    private ViewportExpansionCoordinator? _viewportExpansion;
     private MapSceneAvaloniaView? _mapSceneView;
     private readonly ColumnDefinition _navColumn;
     private readonly ColumnDefinition _navSplitterColumn;
@@ -179,6 +181,8 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)
     {
+        if (_monsterWorkflowHost is not null)
+            _monsterWorkflowHost.ExpandedViewportRequested -= OnExpandedViewportRequested;
         if (_modelBrowser is not null)
         {
             _modelBrowser.ModelLoaded -= OnModelBrowserStateChanged;
@@ -600,6 +604,8 @@ public partial class MainWindow : Window
             else if (_vm.IsModelsPage) _monsterWorkflowHost.SelectModelCode(SelectedModelCode(), _vm.SelectedAssetThumbnail);
             ModelWorkflowContainer.IsVisible = _vm.ShowModelWorkspace;
             ModelWorkflowContainer.Children.Add(_monsterWorkflowHost);
+            _monsterWorkflowHost.ExpandedViewportRequested += OnExpandedViewportRequested;
+            _viewportExpansion = new ViewportExpansionCoordinator(ContentGrid, ExpandedViewportLayer, ModelWorkflowContainer, ExpandedViewportContainer, _monsterWorkflowHost);
             _modelBrowser.Activate(null);
             WriteFlowDiagnostic("model-host-attached", $"category={_vm.SelectedAsset?.Record.CategoryId}; tab={_vm.ActiveTab?.Label}; showModelWorkspace={_vm.ShowModelWorkspace}; hostVisible={_monsterWorkflowHost.IsVisible}; hostBounds={_monsterWorkflowHost.Bounds}; containerVisible={ModelWorkflowContainer.IsVisible}; containerBounds={ModelWorkflowContainer.Bounds}");
             DispatcherTimer.RunOnce(() =>
@@ -1089,8 +1095,31 @@ public partial class MainWindow : Window
         PersistLayout();
     }
 
+    private void OnExpandedViewportRequested(bool expanded) => SetExpandedViewport(expanded);
+
+    private void SetExpandedViewport(bool expanded)
+    {
+        if (_monsterWorkflowHost is null || _viewportExpansion is null) return;
+        if (expanded && !_monsterWorkflowHost.CanExpandViewport) return;
+        if (_viewportExpansion.IsExpanded == expanded) return;
+
+        // Update the host before moving it so resize notifications cannot refit its camera.
+        _monsterWorkflowHost.SetExpandedViewportMode(expanded);
+        if (!_viewportExpansion.SetExpanded(expanded))
+            _monsterWorkflowHost.SetExpandedViewportMode(!expanded);
+    }
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        var viewportFocusedElement = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        var textInputFocused = viewportFocusedElement is TextBox || viewportFocusedElement is ComboBox { IsEditable: true };
+        var viewportAction = ViewportExpansionShortcuts.Resolve(e.Key, textInputFocused,
+            _viewportExpansion?.IsExpanded == true, _monsterWorkflowHost?.CanExpandViewport == true);
+        if (viewportAction != ViewportExpansionAction.None)
+        {
+            SetExpandedViewport(viewportAction == ViewportExpansionAction.Expand);
+            e.Handled = true;
+            return;
+        }
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);

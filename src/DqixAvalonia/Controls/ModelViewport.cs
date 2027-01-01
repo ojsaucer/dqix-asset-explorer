@@ -2,12 +2,85 @@ using System.Runtime.InteropServices;
 using System.IO;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using SkiaSharp;
 
 namespace DqixAvalonia.Controls;
+/// <summary>Shared preview settings seam. The renderer session owns these settings and their camera math.</summary>
+public enum ModelViewportProjectionMode
+{
+    Perspective,
+    Orthographic
+}
+
+/// <summary>
+/// Implemented by the model preview session when its GPU settings API is available. Avalonia UI must
+/// forward these choices here instead of implementing a second projection or background path.
+/// </summary>
+public interface IModelViewportSessionSettings
+{
+    void SetViewportBackground(byte r, byte g, byte b);
+    void SetProjectionMode(ModelViewportProjectionMode mode, double orthographicHeight);
+}
+
+public enum ViewportExpansionAction
+{
+    None,
+    Expand,
+    Collapse
+}
+
+/// <summary>Keyboard policy shared by the window handler and the ROM-free expansion test.</summary>
+public static class ViewportExpansionShortcuts
+{
+    public static ViewportExpansionAction Resolve(Key key, bool textInputFocused, bool isExpanded, bool canExpand)
+    {
+        if (textInputFocused) return ViewportExpansionAction.None;
+        if (key == Key.F11 && canExpand)
+            return isExpanded ? ViewportExpansionAction.Collapse : ViewportExpansionAction.Expand;
+        if (key == Key.Escape && isExpanded) return ViewportExpansionAction.Collapse;
+        return ViewportExpansionAction.None;
+    }
+}
+
+/// <summary>Moves one live viewport host between its normal slot and a full-window overlay.</summary>
+public sealed class ViewportExpansionCoordinator
+{
+    private readonly Control _normalSurface;
+    private readonly Control _expandedLayer;
+    private readonly Panel _normalSlot;
+    private readonly Panel _expandedSlot;
+    private readonly Control _viewportHost;
+
+    public bool IsExpanded { get; private set; }
+
+    public ViewportExpansionCoordinator(Control normalSurface, Control expandedLayer, Panel normalSlot,
+        Panel expandedSlot, Control viewportHost)
+    {
+        _normalSurface = normalSurface ?? throw new ArgumentNullException(nameof(normalSurface));
+        _expandedLayer = expandedLayer ?? throw new ArgumentNullException(nameof(expandedLayer));
+        _normalSlot = normalSlot ?? throw new ArgumentNullException(nameof(normalSlot));
+        _expandedSlot = expandedSlot ?? throw new ArgumentNullException(nameof(expandedSlot));
+        _viewportHost = viewportHost ?? throw new ArgumentNullException(nameof(viewportHost));
+    }
+
+    public bool SetExpanded(bool expanded)
+    {
+        if (expanded == IsExpanded) return true;
+        var source = expanded ? _normalSlot : _expandedSlot;
+        var target = expanded ? _expandedSlot : _normalSlot;
+        if (!source.Children.Contains(_viewportHost)) return false;
+        source.Children.Remove(_viewportHost);
+        target.Children.Add(_viewportHost);
+        _normalSurface.IsVisible = !expanded;
+        _expandedLayer.IsVisible = expanded;
+        IsExpanded = expanded;
+        return true;
+    }
+}
 
 public sealed class PreviewFrameHandoff
 {

@@ -58,7 +58,7 @@
                                        "Date":  "2026-12-31",
                                        "DurationSeconds":  24
                                    },
-                      "Note":  "Runs the release Avalonia selection-handoff state used by the native model viewport: current thumbnail stays visible, an obsolete context or blank/wrong frame cannot replace it, and only the latest visible frame can. It also exercises independent per-part visibility state; live monster loading remains measured separately."
+                     "Note":  "ROM-free offscreen viewport contract: thumbnail-first handoff rejects stale/blank frames, part visibility stays independent, F11 toggles and Escape exits expanded mode, text input suppresses the shortcuts, and moving the same host grows its render area without replacing its camera or animation state. Live monster rendering and Jay's window remain separate checks."
                   }, {
                       "Name":  "tests/agent2/Test-DqixPortablePayload.ps1",
                       "Area":  "release",
