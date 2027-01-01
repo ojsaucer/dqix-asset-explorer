@@ -35,7 +35,6 @@ $script:AllowedSkips = [ordered]@{
     'Test-DqixOverlayEvidence.ps1' = 'UNPACKED y9.bin is absent from this checkout'
     'Test-DqixPlayerPreviewRealSample.ps1' = 'real player-model sample bundle and prepared workspace are absent from this checkout'
     'Test-DqixPlayerPreviewWorkspaceInventory.ps1' = 'ROM-built equipment inventory index is absent from this checkout'
-    'Test-DqixTextureCoverage.ps1' = 'no prepared texture-effect model or source GPC archives in this checkout'
 }
 $script:ExpectedSuiteCount = [int]$gatePlan.ExpectedTotal
 $script:ExpectedPassedSuites = $script:ExpectedSuiteCount - $script:AllowedSkips.Count
