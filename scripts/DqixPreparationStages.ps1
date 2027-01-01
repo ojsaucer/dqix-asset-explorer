@@ -240,7 +240,7 @@ function Get-DqixPreparationBuildName {
 # readers accept relative paths, active-build absolute paths and paths from an older build.
 $script:DqixStagePathAnchors = @('UNPACKED', 'FONT_MASK_LIBRARY', 'SYMBOL_LIBRARY_ROM', 'TEXTURE_EXPORT',
     'TEXTURE_2D', 'TEXTURE_MAPS', 'TEXTURE_WRAPPED', 'TEXTURE_CANDIDATES', 'TEXTURE_CONTEXT',
-    'TEXTURE_METADATA', 'TEXTURE_LIBRARY', 'TEXTURE_EFFECTS', 'checkpoint', 'UNIVERSAL_INVENTORY')
+    'TEXTURE_METADATA', 'TEXTURE_LIBRARY', 'TEXTURE_EFFECTS', 'checkpoint', 'UNIVERSAL_INVENTORY', 'evidence')
 function ConvertTo-DqixBuildRelativePath {
     param([string]$Root, [string]$Path)
     if ([string]::IsNullOrEmpty($Path)) { return '' }

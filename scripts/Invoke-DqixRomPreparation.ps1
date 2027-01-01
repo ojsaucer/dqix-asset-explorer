@@ -363,6 +363,7 @@ Stage 'library' 'TEXTURE_LIBRARY' {
 }
 Stage 'checkpoint' 'checkpoint' { & "$PSScriptRoot\New-DqixRomCheckpoint.ps1" -ManifestDirectory (Join-Path $data 'TEXTURE_LIBRARY') -OutputDirectory (Join-Path $data 'checkpoint') -SourceRoot $data -RomSHA256 $identity.SHA256 -IncludeResourcePackages -CancellationToken $CancellationToken }
 Stage 'inventory' 'UNIVERSAL_INVENTORY' { & "$PSScriptRoot\Export-DqixUniversalInventory.ps1" -RomPath $RomPath -Workspace $data -OutputDirectory (Join-Path $data 'UNIVERSAL_INVENTORY') -CancellationToken $CancellationToken }
+Stage 'equipment-index' 'evidence\index' { & "$PSScriptRoot\Build-DqixPlayerPreviewInventoryIndex.ps1" -Workspace $data -InventoryPath (Join-Path $data 'UNIVERSAL_INVENTORY\universal-inventory.json') -OutputPath (Join-Path $data 'evidence\index\equipment-inventory-index.json') }
 Progress 'Validating the actual launcher in a fresh process'
 $checkpoint = Join-Path $data 'checkpoint\viewer-checkpoint.json'
 $start = [Diagnostics.ProcessStartInfo]::new()
