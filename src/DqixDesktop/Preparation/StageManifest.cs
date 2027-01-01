@@ -156,13 +156,15 @@ namespace Dqix.Preparation
             {
                 string data = Path.Combine(codeFolder, "data", name);
                 if (File.Exists(data)) return data;
-                string desktop = Path.Combine(Path.Combine(codeFolder, "src"), "DqixDesktop");
-                if (Directory.Exists(desktop))
+                string source = Path.Combine(Path.Combine(codeFolder, "src"), "DqixDesktop");
+                string core = Path.Combine(Path.Combine(codeFolder, "src"), "DqixCore");
+                foreach (string folder in new[] { source, core })
                 {
-                    string[] found = Directory.GetFiles(desktop, name, SearchOption.AllDirectories);
+                    if (!Directory.Exists(folder)) continue;
+                    string[] found = Directory.GetFiles(folder, name, SearchOption.AllDirectories);
                     foreach (string candidate in found)
                     {
-                        string relative = candidate.Substring(desktop.Length + 1).Replace('\\', '/');
+                        string relative = candidate.Substring(folder.Length + 1).Replace('\\', '/');
                         if (relative.IndexOf("/bin/", StringComparison.OrdinalIgnoreCase) >= 0 || relative.StartsWith("bin/", StringComparison.OrdinalIgnoreCase)
                             || relative.IndexOf("/obj/", StringComparison.OrdinalIgnoreCase) >= 0 || relative.StartsWith("obj/", StringComparison.OrdinalIgnoreCase)) continue;
                         return candidate;

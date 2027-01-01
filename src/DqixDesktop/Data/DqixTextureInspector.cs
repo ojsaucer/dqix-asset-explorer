@@ -427,7 +427,10 @@ public sealed class DqixTextureInspector
                     Identity = bound.Public.TextureIdentity, Name = DqixTextureEvidence.DisplayName(bound.Texture.NameBytes),
                     Width = bound.Texture.Width, Height = bound.Texture.Height, FormatCode = bound.Texture.Format,
                     FormatName = formatName, BitDepth = bitDepth, StoredTiling = tiling, Source = bound.TextureSource,
-                    NativeTexture = bound.Texture
+                    NativeName = bound.Texture.Name ?? "", NativeNameBytes = bound.Texture.NameBytes ?? new byte[0],
+                    NativeData = bound.Texture.Data ?? new byte[0], NativeExtra = bound.Texture.Extra ?? new byte[0],
+                    NativeOriginalWidth = bound.Texture.OriginalWidth, NativeOriginalHeight = bound.Texture.OriginalHeight,
+                    NativeParameters = bound.Texture.Params
                 };
                 SortedSet<string> modelsUsing;
                 if (usedBy.TryGetValue(texture.Identity, out modelsUsing)) texture.UsedByModelIds.AddRange(modelsUsing);
@@ -441,7 +444,9 @@ public sealed class DqixTextureInspector
                     palette = new DqixTextureInspectorPalette {
                         Identity = bound.Public.PaletteIdentity, Name = DqixTextureEvidence.DisplayName(bound.Palette.NameBytes),
                         EntryCount = PaletteEntryCount(bound.Palette, bound.Resource ?? snapshot.OwnTextures),
-                        Source = bound.PaletteSource, NativePalette = bound.Palette
+                        Source = bound.PaletteSource, NativeName = bound.Palette.Name ?? "",
+                        NativeNameBytes = bound.Palette.NameBytes ?? new byte[0], NativeData = bound.Palette.Data ?? new byte[0],
+                        NativeOffset = bound.Palette.Offset
                     };
                     palettes.Add(palette.Identity, palette);
                     result.Palettes.Add(palette);
@@ -495,20 +500,20 @@ public sealed class DqixTextureInspector
 
     public static void ExportPng(DqixTextureInspectorTexture texture, DqixTextureInspectorPalette palette, string outputPath)
     {
-        if (texture == null || texture.NativeTexture == null || String.IsNullOrWhiteSpace(outputPath)) throw new ArgumentException("A verified texture and output path are required.");
+        if (texture == null || texture.NativeData == null || String.IsNullOrWhiteSpace(outputPath)) throw new ArgumentException("A verified texture and output path are required.");
         if (palette != null && !texture.Palettes.Any(candidate => String.Equals(candidate.Identity, palette.Identity, StringComparison.Ordinal)))
             throw new InvalidDataException("Palette is not an exact material-proved palette relationship for this texture member.");
         string full = Path.GetFullPath(outputPath);
-        using (var bitmap = DqixTextureEvidence.Decode(texture.NativeTexture, palette == null ? null : palette.NativePalette))
+        using (var bitmap = DqixTextureEvidence.Decode(ToNativeTexture(texture), ToNativePalette(palette)))
             bitmap.Save(full, ImageFormat.Png);
     }
 
     public static string DecodedRgbaSHA256(DqixTextureInspectorTexture texture, DqixTextureInspectorPalette palette)
     {
-        if (texture == null || texture.NativeTexture == null) throw new ArgumentException("A verified texture is required.");
+        if (texture == null || texture.NativeData == null) throw new ArgumentException("A verified texture is required.");
         if (palette != null && !texture.Palettes.Any(candidate => String.Equals(candidate.Identity, palette.Identity, StringComparison.Ordinal)))
             throw new InvalidDataException("Palette is not an exact material-proved palette relationship for this texture member.");
-        using (var bitmap = DqixTextureEvidence.Decode(texture.NativeTexture, palette == null ? null : palette.NativePalette))
+        using (var bitmap = DqixTextureEvidence.Decode(ToNativeTexture(texture), ToNativePalette(palette)))
             return DqixTextureExport.NativeRgbaHash(bitmap);
     }
 
@@ -557,15 +562,29 @@ public sealed class DqixTextureInspector
 
     public static DqixTextureInspectorStoredExport ExportStoredBytes(DqixTextureInspectorTexture texture, string outputStem)
     {
-        if (texture == null || texture.NativeTexture == null || String.IsNullOrWhiteSpace(outputStem)) throw new ArgumentException("A verified texture and output stem are required.");
+        if (texture == null || texture.NativeData == null || String.IsNullOrWhiteSpace(outputStem)) throw new ArgumentException("A verified texture and output stem are required.");
         string stem = Path.GetFullPath(outputStem);
         string dataPath = stem + ".texel-data.bin";
         string extraPath = stem + ".texel-extra.bin";
         if (File.Exists(dataPath) || File.Exists(extraPath)) throw new IOException("Texture inspector export destination already exists.");
-        File.WriteAllBytes(dataPath, texture.NativeTexture.Data);
-        File.WriteAllBytes(extraPath, texture.NativeTexture.Extra ?? new byte[0]);
+        File.WriteAllBytes(dataPath, texture.NativeData);
+        File.WriteAllBytes(extraPath, texture.NativeExtra ?? new byte[0]);
         return new DqixTextureInspectorStoredExport { TexelDataPath = dataPath, ExtraDataPath = extraPath,
-            TexelDataSHA256 = Hash(texture.NativeTexture.Data), ExtraDataSHA256 = Hash(texture.NativeTexture.Extra ?? new byte[0]) };
+            TexelDataSHA256 = Hash(texture.NativeData), ExtraDataSHA256 = Hash(texture.NativeExtra ?? new byte[0]) };
+    }
+
+    static DqixTextureEvidence.Texture ToNativeTexture(DqixTextureInspectorTexture value)
+    {
+        return new DqixTextureEvidence.Texture { Name = value.NativeName, NameBytes = value.NativeNameBytes,
+            Width = value.Width, Height = value.Height, Format = value.FormatCode,
+            OriginalWidth = value.NativeOriginalWidth, OriginalHeight = value.NativeOriginalHeight,
+            Params = value.NativeParameters, Data = value.NativeData, Extra = value.NativeExtra };
+    }
+
+    static DqixTextureEvidence.Palette ToNativePalette(DqixTextureInspectorPalette value)
+    {
+        return value == null ? null : new DqixTextureEvidence.Palette { Name = value.NativeName,
+            NameBytes = value.NativeNameBytes, Data = value.NativeData, Offset = value.NativeOffset };
     }
 
     static void Format(int code, out string name, out int bits, out string tiling)
