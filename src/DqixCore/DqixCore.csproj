@@ -7,4 +7,7 @@
     <AssemblyName>DqixCore</AssemblyName>
     <RootNamespace>Dqix</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\DqixRendering\DqixRendering.csproj" />
+  </ItemGroup>
 </Project>

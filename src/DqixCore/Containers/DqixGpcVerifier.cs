@@ -7,6 +7,11 @@ using System.Text;
 
 public static class DqixGpcVerifier
 {
+    static DqixGpcVerifier()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+    }
+
     public sealed class Member
     {
         public int Index, Offset, StoredLength, CompressionType;

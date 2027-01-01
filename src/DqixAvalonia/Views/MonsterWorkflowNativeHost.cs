@@ -1731,33 +1731,88 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     }
 }
 #else
+using System;
+using System.IO;
+using Dqix.Working;
+using DqixAvalonia.Controls;
 using Avalonia.Controls;
 using Avalonia.Media;
 
 namespace DqixAvalonia.Views;
 
-/// <summary>Visible platform status for model services that are not yet available on plain net10.0.</summary>
+/// <summary>Portable native-model preview host for plain net10.0.</summary>
 public sealed class MonsterWorkflowNativeHost : UserControl
 {
     private readonly TextBlock _status;
+    private readonly string _workspace;
+    private readonly DqixSemanticIndex _index;
+    private readonly ModelViewport _viewport;
 
     public MonsterWorkflowNativeHost(string workspace)
     {
+        _workspace = workspace ?? "";
+        _index = DqixSemanticIndex.Load(_workspace, "");
+        _viewport = new ModelViewport { ClipToBounds = true, MinHeight = 220, Focusable = true };
         _status = new TextBlock
         {
-            Text = "Model preview, animation, Rig & Bones, and texture inspection are unavailable on this target because the native model service still depends on the Windows adapter. The prepared workspace is open: " + workspace,
+            Text = string.Equals(_index.Status, DqixSemanticIndex.StatusLoaded, StringComparison.Ordinal)
+                ? "Native model preview is ready. Select a monster or model."
+                : "Native model preview is unavailable: " + _index.StatusMessage,
             TextWrapping = TextWrapping.Wrap,
             Foreground = new SolidColorBrush(Color.Parse("#A7B4C2")),
             Margin = new Avalonia.Thickness(12)
         };
-        Content = _status;
+        var root = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 7 };
+        root.Children.Add(_viewport);
+        Grid.SetRow(_viewport, 0);
+        root.Children.Add(_status);
+        Grid.SetRow(_status, 1);
+        Content = root;
+        _viewport.SizeChanged += (_, _) =>
+        {
+            if (_viewport.RenderNativeModelScene()) UpdateRendererStatus();
+        };
+    }
+
+    private void Select(DqixSemanticEntity? entity)
+    {
+        if (entity is null)
+        {
+            _status.Text = "The selected record has no verified model resource.";
+            return;
+        }
+        var resource = entity.FindResourceByRole("model");
+        if (resource is null || string.IsNullOrWhiteSpace(resource.RelativePath))
+        {
+            _status.Text = "No verified model path is recorded for " + entity.TechnicalName + ".";
+            return;
+        }
+        if (!_viewport.TryLoadAndRenderNativeResource(_workspace, resource.RelativePath))
+        {
+            _status.Text = entity.TechnicalName + " · OpenGL/native model unavailable: " + _viewport.Reason;
+            return;
+        }
+        UpdateRendererStatus(entity.TechnicalName);
+    }
+
+    private void UpdateRendererStatus(string? label = null)
+    {
+        _status.Text = (string.IsNullOrWhiteSpace(label) ? "Native model" : label) + " · " + _viewport.Backend + " · " + _viewport.Reason;
     }
 
     public void ShowRigAndBones(bool visible) { }
     public void ShowTexturesTab(bool visible) { }
-    public void SelectMonsterEntity(string? entityId) { }
-    public void SelectModelCode(string modelCode) { }
-    public void ShowStatusMessage(string message) => _status.Text = message;
+    public void SelectMonsterEntity(string? entityId)
+    {
+        if (string.IsNullOrWhiteSpace(entityId)) return;
+        Select(_index.Entities.Find(entity => string.Equals(entity.EntityId, entityId, StringComparison.Ordinal)));
+    }
+    public void SelectModelCode(string modelCode)
+    {
+        if (string.IsNullOrWhiteSpace(modelCode)) return;
+        Select(_index.Entities.Find(entity => string.Equals(entity.ModelCode, modelCode, StringComparison.OrdinalIgnoreCase)));
+    }
+    public void ShowStatusMessage(string message) => _status.Text = message ?? "";
     public void DisposeWorkflow() { }
 }
 #endif
