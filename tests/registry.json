@@ -6624,6 +6624,27 @@
                                  },
                       "Evidence":  null,
                       "Note":  "GPU/software routed pixel parity on real prepared models and maps; kept outside the gate because it requires a prepared checkpoint and GPU."
+                  },
+                  {
+                      "Name":  "tests/agent4/Test-DqixSyntheticWorkspace.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent4\\Test-DqixSyntheticWorkspace.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2027-01-01"
+                                   },
+                      "Note":  "Builds the deterministic ROM-free synthetic workspace twice (same hashes, under one minute), checks its synthetic manifest and catalog contracts, then runs the real Avalonia offscreen probe to open it, list two synthetic monsters, select monster:9001, render a non-blank 1350x850 interface frame with pixel checks and record the model-preview limitation."
                   }
               ],
     "Drivers":  [
