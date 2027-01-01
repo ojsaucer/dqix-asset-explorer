@@ -1,18 +1,25 @@
 <#
 .SYNOPSIS
-Checks the map geometry export's guards, and skips the geometry itself by name when it cannot run.
+Checks map geometry guards and, when supplied, exports real prepared map geometry and scenes.
 .DESCRIPTION
-Rom-free test. The geometry needs the pinned apicula converter and a prepared workspace, so a rom-free
-run cannot draw a map. What it can prove is the contract every map export must pass through: a missing
-options object, a missing or invalid map id, a folder that already holds files, and an unbound area
-helper are each refused with their own message. The geometry check itself is written down as a named
-SKIP, and a skip is never counted as a pass.
+The synthetic contract checks refuse a missing options object, a missing or invalid map id, a folder
+that already holds files, and an unbound area helper. When a prepared workspace, the pinned Apicula
+converter and the Release Desktop command host are available, the suite also runs the real B01M05
+geometry export and verified multi-area glTF scene checks in fresh child processes. Missing real inputs
+are reported as named skips, never counted as passes.
 #>
 [CmdletBinding()]
-param([string]$TestRoot)
+param([string]$TestRoot,[string]$Workspace='',[string]$Exe='')
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Run this test with Windows PowerShell -STA.' }
+if([string]::IsNullOrWhiteSpace($Workspace)){$Workspace=[string]$env:DQIX_PREPARED_WORKSPACE}
+if([string]::IsNullOrWhiteSpace($Exe)){$Exe=[string]$env:DQIX_APP_EXE}
+if([string]::IsNullOrWhiteSpace($Exe)){$Exe=Join-Path $PSScriptRoot '..\src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.exe'}
+if([string]::IsNullOrWhiteSpace([string]$env:DQIX_APICULA)){
+    $defaultApicula=Join-Path $PSScriptRoot '..\apicula-latest-windows\apicula.exe'
+    if(Test-Path -LiteralPath $defaultApicula -PathType Leaf){$env:DQIX_APICULA=$defaultApicula}
+}
 if (!$TestRoot) { $TestRoot = Join-Path $env:LOCALAPPDATA ('Temp\opencode\map-' + [Guid]::NewGuid().ToString('N').Substring(0, 6)) }
 $run = [IO.Path]::GetFullPath($TestRoot)
 [void][IO.Directory]::CreateDirectory($run)
@@ -53,14 +60,33 @@ Refused 'a map scene export with a bad map id' { [DqixMapGeometryExport]::Export
 Refused 'a map scene export into a folder that holds files' { [DqixMapGeometryExport]::ExportScene($options, 'B01M05', $held, $token) } 'already holds files'
 Refused 'a map scene export whose area helpers are not startup-bound' { [DqixMapGeometryExport]::ExportScene($options, 'B01M05', (Join-Path $run 'sd'), $token) } 'startup-bound'
 
-# 2. The geometry itself needs the converter and real assets. Name the skip, never count it as a pass.
-$converter = Join-Path $PSScriptRoot '..\apicula-latest-windows\apicula.exe'
-if (!(Test-Path -LiteralPath $converter)) {
-    Skip 'map geometry export' 'the pinned apicula converter is not installed (apicula-latest-windows\apicula.exe)'
-} else {
-    Skip 'map geometry export' 'a rom-free test has no prepared map assets; proved by -FamilyProbe map on 2026-12-10 (B01M05, B01M06, B01M07)'
+# 2. Use real map data when a prepared workspace and release command host are supplied.
+# The nested checks validate the actual OBJ geometry and multi-area glTF scene outputs.
+$converter = [string]$env:DQIX_APICULA
+$realMapInputs = (-not [string]::IsNullOrWhiteSpace($Workspace)) -and
+    (Test-Path -LiteralPath $Workspace -PathType Container) -and
+    (Test-Path -LiteralPath $Exe -PathType Leaf) -and
+    (Test-Path -LiteralPath $converter -PathType Leaf)
+if($realMapInputs){
+    & (Join-Path $PSScriptRoot 'Test-DqixMapGeometryExport.ps1') -Workspace $Workspace -Exe $Exe -MapId 'B01M05'
+    $sceneTest=Join-Path $PSScriptRoot '..\tests\v1-01\Test-DqixMapSceneExport.ps1'
+    $sceneStdout=Join-Path $run 'map-scene.stdout.txt';$sceneStderr=Join-Path $run 'map-scene.stderr.txt'
+    $sceneProcess=Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -Wait -PassThru -NoNewWindow `
+        -ArgumentList @('-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',('"'+$sceneTest+'"'),'-Workspace',('"'+$Workspace+'"')) `
+        -RedirectStandardOutput $sceneStdout -RedirectStandardError $sceneStderr
+    $sceneOutput=(Get-Content -LiteralPath $sceneStdout -Raw -ErrorAction SilentlyContinue) + "`n" +
+        (Get-Content -LiteralPath $sceneStderr -Raw -ErrorAction SilentlyContinue)
+    if($sceneProcess.ExitCode -ne 0){throw "Real map scene export suite failed (exit $($sceneProcess.ExitCode)): $sceneOutput"}
+    Write-Output $sceneOutput
+}else{
+    if([string]::IsNullOrWhiteSpace($Workspace) -or !(Test-Path -LiteralPath $Workspace -PathType Container)){
+        Skip 'map geometry and scene export' 'a prepared map workspace is unavailable; set DQIX_PREPARED_WORKSPACE or pass -Workspace'
+    }elseif(!(Test-Path -LiteralPath $Exe -PathType Leaf)){
+        Skip 'map geometry and scene export' "the release command host is unavailable: $Exe"
+    }else{
+        Skip 'map geometry and scene export' "the pinned Apicula converter is unavailable: $converter"
+    }
 }
-Skip 'map scene export' 'the glTF scene needs the converter and real map assets; proved by tests/v1-01/Test-DqixMapSceneExport.ps1'
 
 # 3. Synthetic export contract checks (no ROM): OBJ vertex/UV counters, opacity material keys,
 # the shared repeat/mirror wrap mapping and the explicit day-phase selector.

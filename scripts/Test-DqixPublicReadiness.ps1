@@ -31,18 +31,10 @@ $suites = @($gatePlan.Suites)
 # A skipped suite is never counted as passed: the passed expectation is the registry total
 # minus the explicit allowlisted skips below. Every allowlisted skip names its reason.
 $script:AllowedSkips = [ordered]@{
-    'Test-DqixPreviewBackground.ps1' = 'font mask bank in this checkout is absent; the four font-mask export cases did not run'
-    'Test-DqixSymbolNativeAudit.ps1' = 'no ROM at the checkout path; native certificate cases mutate a copy of a real ROM'
-    'Test-DqixOptionalFonts.ps1' = 'private FONT_MASK_LIBRARY is absent; 2 optional-font assertions skipped'
-    'Test-DqixFontSealedExport.ps1' = 'no ROM-prepared font data in this checkout'
-    'Test-DqixMapGeometryContract.ps1' = 'no prepared map assets in a ROM-free checkout; map geometry and scene export cases skipped'
-    'Test-DqixGpcVerifier.ps1' = 'UNPACKED ev99_liner.gp1 is absent from this checkout'
     'Test-DqixObg.ps1' = 'research proof CSV is outside this checkout; synthetic OBG checks ran'
     'Test-DqixOverlayEvidence.ps1' = 'UNPACKED y9.bin is absent from this checkout'
     'Test-DqixPlayerPreviewRealSample.ps1' = 'real player-model sample bundle and prepared workspace are absent from this checkout'
     'Test-DqixPlayerPreviewWorkspaceInventory.ps1' = 'ROM-built equipment inventory index is absent from this checkout'
-    'Test-DqixTextureCoverage.ps1' = 'TEXTURE_EFFECTS ev999993200.nsbmd is absent from this checkout'
-    'Test-DqixTextureEvidence.ps1' = 'UNPACKED ani arrow0.spr is absent from this checkout'
 }
 $script:ExpectedSuiteCount = [int]$gatePlan.ExpectedTotal
 $script:ExpectedPassedSuites = $script:ExpectedSuiteCount - $script:AllowedSkips.Count

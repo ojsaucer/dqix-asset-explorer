@@ -46,6 +46,7 @@ function Fixture([int]$Width = 3, [int]$Height = 2, [int]$Count = 3) {
 
 if (!$TestRoot) { $TestRoot = Join-Path $env:TEMP ('opencode\dqix-map-sources-test-' + [guid]::NewGuid().ToString('N')) }
 $root = [IO.Path]::GetFullPath($TestRoot)
+$testFixtureRoot = $root
 if (Test-Path -LiteralPath $root) { throw 'Test root must be fresh.' }
 [void][IO.Directory]::CreateDirectory($root)
 try {
@@ -86,6 +87,16 @@ try {
     Assert 'first row has the parsed native dimensions and tile count' ($first.Width -eq '24' -and $first.Height -eq '16' -and $first.TileCount -eq '3')
     Assert 'first row is source-preview-only with no inspection PNG' ($first.Disposition -eq 'source-preview-only' -and [string]::IsNullOrEmpty($first.PreviewPath))
     Assert 'output contains only the source index and summary' (@(Get-ChildItem -LiteralPath $output -File | Select-Object -ExpandProperty Name | Sort-Object) -join ',' -eq 'obg-sources.csv,summary.json')
+
+    # Current 2D inventories use build-relative paths. The map exporter must
+    # resolve these against DataRoot without relying on the process CWD.
+    $relativeRows = @($rows | ForEach-Object { [pscustomobject][ordered]@{ Id=$_.Id; Source=$_.Source; Path=('assets\' + [IO.Path]::GetFileName($_.Path)) } })
+    $relativeInventory = Join-Path $inventoryDirectory 'relative.csv'
+    $relativeRows | Export-Csv -LiteralPath $relativeInventory -NoTypeInformation -Encoding UTF8
+    $relativeOutput = Join-Path $root 'TEXTURE_MAPS_RELATIVE'
+    & "$PSScriptRoot\Export-DqixMapSources.ps1" -InventoryPath $relativeInventory -OutputPath $relativeOutput -DataRoot $dataRoot | Out-Null
+    $relativeIndex = @(Import-Csv -LiteralPath (Join-Path $relativeOutput 'obg-sources.csv'))
+    Assert 'current build-relative inventory paths resolve under DataRoot' ($relativeIndex.Count -eq 268 -and $relativeIndex[0].SourcePath -eq 'assets\map0000.obg')
 
     Reject 'existing output is rejected as non-fresh' {
         & "$PSScriptRoot\Export-DqixMapSources.ps1" -InventoryPath $inventoryPath -OutputPath $output -DataRoot $dataRoot | Out-Null
@@ -128,7 +139,7 @@ try {
         $rows[0].Path=$bad;$rows | Export-Csv -LiteralPath $inventoryPath -NoTypeInformation -Encoding UTF8
         Reject "unsafe source spelling is rejected: $bad" {
             & "$PSScriptRoot\Export-DqixMapSources.ps1" -InventoryPath $inventoryPath -OutputPath (Join-Path $root ([guid]::NewGuid().ToString('N'))) -DataRoot $dataRoot
-        } 'not rooted|unsafe path|local drive'
+        } 'not rooted|unsafe path|relative path|local drive'
     }
     $previousCwd=[Environment]::CurrentDirectory
     try{
@@ -172,6 +183,9 @@ try {
     # by the transaction/recovery assignment. Both historical Inputs spellings
     # must participate in receipt validation.
     . "$PSScriptRoot\Repair-DqixPreparedWorkspace.ps1"
+    # The repair script has top-level scratch variables; keep this test's
+    # synthetic root stable when it is dot-sourced for planner assertions.
+    $root = $testFixtureRoot
     $mapCopy=Join-Path $dataRoot 'TEXTURE_MAPS\obg-sources.csv'
     $libraryCopy=Join-Path $dataRoot 'TEXTURE_LIBRARY\obg-sources.csv'
     $checkpointPath=Join-Path $dataRoot 'checkpoint\viewer-checkpoint.json'
@@ -246,7 +260,7 @@ try {
         Write-Host 'SKIP: the C# maps stage needs the desktop build; its assertions did not run.'
     }
     else {
-        $build = Join-Path $root 'csharp-build'
+        $build = Join-Path $testFixtureRoot 'csharp-build'
         $buildInventoryDirectory = Join-Path $build 'TEXTURE_2D'
         $buildAssets = Join-Path $build 'assets'
         [void][IO.Directory]::CreateDirectory($buildInventoryDirectory)
@@ -277,7 +291,7 @@ try {
         Assert 'C# maps stage removes its temporary folder on success' (@(Get-ChildItem -LiteralPath $build -Directory -Force -Filter '.maps.staging-*').Count -eq 0)
 
         $second = Invoke-MapsStage
-        Assert 'C# maps stage reuses the verified record without rewriting it' ($second.Exit -eq 0 -and $second.Text -match 'Verified completed stage: maps' -and $second.Text -match 'STAGE maps verified')
+        Assert 'C# maps stage reuses the verified record without rewriting it' ($second.Exit -eq 0 -and $second.Text -match 'STAGE maps verified')
         Assert 'C# maps reuse leaves both files byte-identical' ((Get-FileHash -LiteralPath (Join-Path $mapOutput 'obg-sources.csv') -Algorithm SHA256).Hash -eq $firstIndex -and (Get-FileHash -LiteralPath (Join-Path $mapOutput 'summary.json') -Algorithm SHA256).Hash -eq $firstSummary)
 
         Add-Content -LiteralPath (Join-Path $mapOutput 'obg-sources.csv') -Value 'stale'

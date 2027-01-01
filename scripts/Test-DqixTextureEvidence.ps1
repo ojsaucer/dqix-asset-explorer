@@ -1,13 +1,6 @@
 ﻿param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-# The sprite and wide-SPR cases at the end read the ROM tree under UNPACKED, which a clean checkout does
-# not have. Name that by name instead of failing on a file that will not ship.
-$romSprite = Join-Path $PSScriptRoot 'UNPACKED\data\data\ani\arrow0.spr'
-if (!(Test-Path -LiteralPath $romSprite)) {
-    Write-Output ('SKIP Texture evidence: ' + $romSprite + ' is not in this checkout. The native SPR and wide-SPR cases did not run.')
-    return
-}
 Add-Type -AssemblyName System.Drawing
 if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixGraphics.cs","$PSScriptRoot\..\src\DqixDesktop\Containers\DqixNarc.cs" -ReferencedAssemblies System.Drawing }
 if (!('DqixTextureEvidence' -as [type])) { Add-Type -Path "$PSScriptRoot\..\src\DqixDesktop\Graphics\DqixTextureEvidence.cs" -ReferencedAssemblies System.Drawing }
@@ -21,6 +14,29 @@ function Pixel($Texture, $Palette, [int]$X, [int]$Y) {
     try { return $bitmap.GetPixel($X, $Y) }
     finally { $bitmap.Dispose() }
 }
+function New-SpriteFixture([int]$Version,[int]$Width,[int]$Height,[int]$WidthExponent,[int]$HeightExponent) {
+    $bits=if($Version -eq 3){4}else{8};$colors=if($bits -eq 4){16}else{256}
+    $pixelBytes=$Width*$Height*$bits/8
+    $bytes=[byte[]]::new(4+8+8+$pixelBytes+4+$colors*2)
+    [Buffer]::BlockCopy([BitConverter]::GetBytes([uint16]1),0,$bytes,0,2)
+    [Buffer]::BlockCopy([BitConverter]::GetBytes([uint16]$Version),0,$bytes,2,2)
+    [Buffer]::BlockCopy([BitConverter]::GetBytes([uint16]$Width),0,$bytes,4,2)
+    [Buffer]::BlockCopy([BitConverter]::GetBytes([uint16]$Height),0,$bytes,6,2)
+    [Buffer]::BlockCopy([BitConverter]::GetBytes([uint16]1),0,$bytes,8,2)
+    [Buffer]::BlockCopy([BitConverter]::GetBytes([uint16]$WidthExponent),0,$bytes,16,2)
+    [Buffer]::BlockCopy([BitConverter]::GetBytes([uint16]$HeightExponent),0,$bytes,18,2)
+    for($i=0;$i -lt $pixelBytes;$i++){$bytes[20+$i]=[byte](($i*7+3)-band 255)}
+    $paletteOffset=20+$pixelBytes
+    [Buffer]::BlockCopy([BitConverter]::GetBytes([uint32]$colors),0,$bytes,$paletteOffset,4)
+    for($i=0;$i -lt $colors;$i++){[Buffer]::BlockCopy([BitConverter]::GetBytes([uint16]($i -band 0x7fff)),0,$bytes,$paletteOffset+4+$i*2,2)}
+    return ,$bytes
+}
+$spriteFixtureRoot=Join-Path $env:TEMP ('dqix-texture-evidence-'+[guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($spriteFixtureRoot)
+$spritePath=Join-Path $spriteFixtureRoot 'synthetic-v3.spr'
+$widePath=Join-Path $spriteFixtureRoot 'synthetic-wide-v4.spr'
+[IO.File]::WriteAllBytes($spritePath,(New-SpriteFixture 3 8 8 0 0))
+[IO.File]::WriteAllBytes($widePath,(New-SpriteFixture 4 256 128 5 4))
 $palette = [DqixTextureEvidence+Palette]::new()
 $palette.Name = 'colors'
 $palette.Data = [byte[]]::new(512)
@@ -176,7 +192,7 @@ if (Test-Path -LiteralPath $resourcePath) {
     }
     finally { $decoded.Dispose(); $original.Dispose() }
 }
-$sprite = [DqixGraphics]::ReadSprite([IO.File]::ReadAllBytes("$PSScriptRoot\UNPACKED\data\data\ani\arrow0.spr"))
+$sprite = [DqixGraphics]::ReadSprite([IO.File]::ReadAllBytes($spritePath))
 $part = $sprite.Frames[0].Parts[0]
 $native = [DqixTextureEvidence]::SpritePart($part.Width,$part.Height,$sprite.Bits,$part.Pixels,$sprite.Palette)
 $frame = [DqixGraphics]::RenderFrame($sprite,0)
@@ -187,16 +203,15 @@ try {
             if ($native.GetPixel($x,$y).ToArgb() -ne $frame.GetPixel($x,$y).ToArgb()) { $equal=$false }
         }
     }
-    Assert $equal 'Single native SPR part retains stored pixels'
+    Assert $equal 'Synthetic v3 SPR part retains stored pixels through native-part decode and frame render'
 }
 finally { $native.Dispose(); $frame.Dispose() }
-$widePath="$PSScriptRoot\TEXTURE_EXPORT\assets\a006350\export\dqa_01_en.spr"
 $wideBytes=[IO.File]::ReadAllBytes($widePath)
 $wide=[DqixGraphics]::ReadSprite($wideBytes)
-Assert ($wide.Frames[0].Parts[0].Width -eq 256) 'Development-branch SPR selector formula supports real 256-wide source parts'
+Assert ($wide.Frames[0].Parts[0].Width -eq 256) 'Synthetic v4 SPR selector formula supports 256-wide source parts'
 Assert ($wide.PaletteOffset -gt $wide.Frames[0].Parts[0].PixelOffset) 'Wide native sprite walk reaches embedded palette'
 $widePart=$wide.Frames[0].Parts[0]
 $wideImage=[DqixTextureEvidence]::SpritePart($widePart.Width,$widePart.Height,$wide.Bits,$widePart.Pixels,$wide.Palette)
-try { Assert ($wideImage.Width -eq 256 -and $wideImage.Height -eq 128) 'Provisional wide row-major interpretation has verified payload dimensions, not proven runtime ordering' }
+try { Assert ($wideImage.Width -eq 256 -and $wideImage.Height -eq 128) 'Synthetic wide SPR payload dimensions are retained; fixture does not claim native runtime ordering' }
 finally { $wideImage.Dispose() }
 Write-Host "$script:assertions texture evidence assertions passed."

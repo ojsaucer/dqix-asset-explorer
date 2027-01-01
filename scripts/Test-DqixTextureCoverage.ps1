@@ -1,14 +1,17 @@
 ﻿<#
 .SYNOPSIS
-Dependency-free coverage regression tests using synthetic artifacts, optionally
-followed by a real workspace audit. Fixtures/reports persist in a fresh directory.
+Coverage regression checks with a real shared effect model from the prepared workspace.
+.DESCRIPTION
+Uses the verified ev999993200.nsbmd member as a real shared-leaf fixture, then checks
+coverage behavior against synthetic inventories and recovery records in a fresh directory.
 #>
 [CmdletBinding()]
 param(
     [string]$ArtifactDirectory,
     [switch]$AuditWorkspace,
     [string]$LibraryDirectory,
-    [string]$CandidatePath
+    [string]$CandidatePath,
+    [string]$Workspace=''
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
 . "$PSScriptRoot\DqixTestOutput.ps1"
@@ -16,6 +19,9 @@ $ownTestRoot=$false
 if(!$ArtifactDirectory){$ArtifactDirectory=New-DqixTestRun 'tc' -PathOnly;$ownTestRoot=$true}
 if(!$LibraryDirectory){$LibraryDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY')}
 if(!$CandidatePath){$CandidatePath=(Join-Path $PSScriptRoot 'TEXTURE_CONTEXT_FINAL\candidates.csv')}
+if([string]::IsNullOrWhiteSpace($Workspace)){$Workspace=[string]$env:DQIX_PREPARED_WORKSPACE}
+$sourceRoot=$PSScriptRoot
+if(![string]::IsNullOrWhiteSpace($Workspace)){$sourceRoot=[IO.Path]::GetFullPath($Workspace)}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 # This suite's shared-leaf case reads one real effect model. The export folder id differs per build,
@@ -24,8 +30,14 @@ $ErrorActionPreference = 'Stop'
 # rest of the gate is unchanged.
 $sharedLeafFixture = Join-Path $PSScriptRoot 'TEXTURE_EFFECTS\assets\a000005\files\ev999993200.nsbmd'
 if (!(Test-Path -LiteralPath $sharedLeafFixture)) {
-    $found = @(Get-ChildItem -Path @((Join-Path $PSScriptRoot 'TEXTURE_EFFECTS'), (Join-Path $PSScriptRoot 'TEXTURE_EXPORT'), (Join-Path $PSScriptRoot 'DQIX_DATA')) -Filter 'ev999993200.nsbmd' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1)
+    $searchRoots=@((Join-Path $PSScriptRoot 'TEXTURE_EFFECTS'),(Join-Path $PSScriptRoot 'TEXTURE_EXPORT'),(Join-Path $PSScriptRoot 'DQIX_DATA'))
+    if(![string]::IsNullOrWhiteSpace($Workspace)){$searchRoots+=@((Join-Path $Workspace 'TEXTURE_EFFECTS'),(Join-Path $Workspace 'TEXTURE_EXPORT'))}
+    $found = @(Get-ChildItem -Path $searchRoots -Filter 'ev999993200.nsbmd' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1)
     if ($found.Count) { $sharedLeafFixture = $found[0].FullName }
+}
+foreach($relative in @('UNPACKED\data\data\ani\lay_dama.gp2','UNPACKED\data\data\effect\ev99_liner.gp1')){
+    $sourcePath=Join-Path $sourceRoot $relative
+    if(!(Test-Path -LiteralPath $sourcePath -PathType Leaf)){throw "Prepared texture coverage source is missing: $sourcePath"}
 }
 if (!(Test-Path -LiteralPath $sharedLeafFixture)) {
     $builds = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'DQIX_DATA') -Directory -ErrorAction SilentlyContinue | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Directory -ErrorAction SilentlyContinue } | Select-Object -ExpandProperty Name -Unique)
@@ -134,8 +146,8 @@ $gpc2 = [byte[]]::new(20)
 [Buffer]::BlockCopy((Bytes 'GPC2'),0,$gpc2,0,4); U16 $gpc2 4 1
 Put 'opaque.foo' $gpc2
 Put 'opaque-alias.foo' $gpc2
-Put 'verified.gp2' ([IO.File]::ReadAllBytes("$PSScriptRoot\UNPACKED\data\data\ani\lay_dama.gp2"))
-Put 'verified.gp1' ([IO.File]::ReadAllBytes("$PSScriptRoot\UNPACKED\data\data\effect\ev99_liner.gp1"))
+Put 'verified.gp2' ([IO.File]::ReadAllBytes((Join-Path $sourceRoot 'UNPACKED\data\data\ani\lay_dama.gp2')))
+Put 'verified.gp1' ([IO.File]::ReadAllBytes((Join-Path $sourceRoot 'UNPACKED\data\data\effect\ev99_liner.gp1')))
 # Named GPC1 whose table index establishes an independent nested member chain.
 $gpc = [byte[]]::new(40 + $pac.Length)
 [Buffer]::BlockCopy((Bytes 'GPC1'),0,$gpc,0,4)

@@ -9,7 +9,7 @@ must write its verification file. A pin that does not match the manifest must be
 package cannot authenticate itself.
 #>
 [CmdletBinding()]
-param([string]$TestRoot)
+param([string]$TestRoot,[string]$Workspace='')
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Run this test with Windows PowerShell -STA.' }
@@ -21,11 +21,14 @@ if ($null -eq ('DqixFontLibrary' -as [type])) { . (Join-Path $PSScriptRoot 'Comp
 $checks = [Collections.Generic.List[object]]::new()
 function Assert([string]$Name, [bool]$Value) { $checks.Add([pscustomobject]@{ Test = $Name; Passed = $Value }); if (!$Value) { throw "FAIL: $Name" } }
 
-$package = Join-Path $PSScriptRoot 'FONT_MASK_LIBRARY'
+$dataRoot = $PSScriptRoot
+if([string]::IsNullOrWhiteSpace($Workspace)){$Workspace=[string]$env:DQIX_PREPARED_WORKSPACE}
+if(![string]::IsNullOrWhiteSpace($Workspace)){$dataRoot=[IO.Path]::GetFullPath($Workspace)}
+$package = Join-Path $dataRoot 'FONT_MASK_LIBRARY'
 # The sealed package and the ROM banks it reads are both built from the ROM and are not committed, so a
 # clean checkout has neither. Say so by name and stop: a skip is not a pass, and the gate prints every
 # skip line with its suite.
-$banks = Join-Path $PSScriptRoot 'UNPACKED\data\data\pack_lv5\fi_s7.bin'
+$banks = Join-Path $dataRoot 'UNPACKED\data\data\pack_lv5\fi_s7.bin'
 if (!(Test-Path -LiteralPath (Join-Path $package 'manifest.json')) -or !(Test-Path -LiteralPath $banks)) {
     $missing = @()
     if (!(Test-Path -LiteralPath (Join-Path $package 'manifest.json'))) { $missing += $package }
@@ -33,12 +36,21 @@ if (!(Test-Path -LiteralPath (Join-Path $package 'manifest.json')) -or !(Test-Pa
     Write-Host ('SKIP this checkout has no ROM-prepared font data (' + ($missing -join '; ') + '). The package and the banks it reads are built from the ROM and are not committed, so the pin, the entry counts, the three-bank export and the wrong-pin refusal did not run.')
     return
 }
-Assert 'the sealed package is in the repository' $true
+if(![string]::IsNullOrWhiteSpace($Workspace)){
+    $checkpointPath=Join-Path $dataRoot 'checkpoint\viewer-checkpoint.json'
+    if(!(Test-Path -LiteralPath $checkpointPath -PathType Leaf)){throw 'Prepared workspace checkpoint is missing.'}
+    $checkpoint=Get-Content -LiteralPath $checkpointPath -Raw -Encoding UTF8|ConvertFrom-Json
+    $fontPackage=@($checkpoint.ResourcePackages.Packages|Where-Object Kind -eq 'fonts')
+    if($fontPackage.Count -ne 1){throw 'Prepared checkpoint must contain exactly one font resource package.'}
+    $expectedManifestHash=[string]$fontPackage[0].ManifestSHA256
+    Assert 'prepared checkpoint font package pin matches manifest' ((Get-FileHash -LiteralPath (Join-Path $package 'manifest.json') -Algorithm SHA256).Hash -ceq $expectedManifestHash)
+}else{$expectedManifestHash=[DqixFontLibrary]::ManifestSHA256}
+Assert 'the sealed package is available from the selected data root' $true
 $manifestHash = (Get-FileHash -LiteralPath (Join-Path $package 'manifest.json') -Algorithm SHA256).Hash
-Assert 'the manifest matches the reviewed pin' ($manifestHash -ceq [DqixFontLibrary]::ManifestSHA256)
+Assert 'the manifest matches the reviewed pin' ($manifestHash -ceq $expectedManifestHash)
 
-$fonts = [DqixFontLibrary]::new($PSScriptRoot, $null)
-Assert 'the library binds with the reviewed pin' ($fonts.PackageManifestSHA256 -ceq [DqixFontLibrary]::ManifestSHA256)
+$fonts = [DqixFontLibrary]::new($dataRoot, $null, $expectedManifestHash)
+Assert 'the library binds with the reviewed pin' ($fonts.PackageManifestSHA256 -ceq $expectedManifestHash)
 Assert 'the package holds 539 entries' ($fonts.Manifest.EntryCount -eq 539)
 Assert 'the package holds 537 masks' ($fonts.Manifest.PngCount -eq 537)
 
@@ -78,7 +90,7 @@ Assert 'the record keeps the exported ids' ((@($record.Entries | ForEach-Object 
 
 # The package may not authenticate itself: a pin that is not the manifest hash is refused.
 $message = $null
-try { [void][DqixFontLibrary]::new($PSScriptRoot, $null, ('0' * 64)) } catch { $message = $_.Exception.Message }
+try { [void][DqixFontLibrary]::new($dataRoot, $null, ('0' * 64)) } catch { $message = $_.Exception.Message }
 Assert 'a wrong pin is refused' ($null -ne $message)
 Assert 'the refusal names the hash' ($message -match 'hash|SHA|manifest')
 

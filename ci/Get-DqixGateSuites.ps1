@@ -49,6 +49,31 @@ function Get-DqixGateSuitePlan {
         if ($null -eq $path) { throw ('Gate suite script is missing: ' + $name) }
         $gateArgs = @()
         if ($argOverrides.ContainsKey($name)) { $gateArgs = @($argOverrides[$name]) }
+        if ($name -ceq 'Test-DqixPreviewBackground.ps1' -and
+            -not [string]::IsNullOrWhiteSpace([string]$env:DQIX_PREPARED_WORKSPACE)) {
+            $gateArgs = @('-Workspace', [string]$env:DQIX_PREPARED_WORKSPACE)
+        }
+        if ($name -ceq 'Test-DqixSymbolNativeAudit.ps1' -and
+            -not [string]::IsNullOrWhiteSpace([string]$env:DQIX_ROM_PATH)) {
+            $gateArgs = @('-RomPath', [string]$env:DQIX_ROM_PATH)
+        }
+        if ($name -ceq 'Test-DqixOptionalFonts.ps1' -and
+            -not [string]::IsNullOrWhiteSpace([string]$env:DQIX_PREPARED_WORKSPACE)) {
+            $gateArgs = @('-Workspace', [string]$env:DQIX_PREPARED_WORKSPACE)
+        }
+        if ($name -ceq 'Test-DqixFontSealedExport.ps1' -and
+            -not [string]::IsNullOrWhiteSpace([string]$env:DQIX_PREPARED_WORKSPACE)) {
+            $gateArgs = @('-Workspace', [string]$env:DQIX_PREPARED_WORKSPACE)
+        }
+        if ($name -ceq 'Test-DqixMapGeometryContract.ps1' -and
+            -not [string]::IsNullOrWhiteSpace([string]$env:DQIX_PREPARED_WORKSPACE)) {
+            $gateArgs = @('-Workspace', [string]$env:DQIX_PREPARED_WORKSPACE)
+            if(-not [string]::IsNullOrWhiteSpace([string]$env:DQIX_APP_EXE)){$gateArgs += @('-Exe',[string]$env:DQIX_APP_EXE)}
+        }
+        if ($name -ceq 'Test-DqixTextureCoverage.ps1' -and
+            -not [string]::IsNullOrWhiteSpace([string]$env:DQIX_PREPARED_WORKSPACE)) {
+            $gateArgs = @('-Workspace', [string]$env:DQIX_PREPARED_WORKSPACE)
+        }
         [void]$specs.Add([pscustomobject]@{
             File = $name
             Path = $path

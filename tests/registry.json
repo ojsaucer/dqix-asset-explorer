@@ -558,16 +558,16 @@
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
-                                     "Workspace":  false,
+                                     "Workspace":  true,
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixFontSealedExport.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixFontSealedExport.ps1 -Workspace $env:DQIX_PREPARED_WORKSPACE",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-10",
-                                       "DurationSeconds":  3.4
+                                       "Date":  "2027-01-01",
+                                       "DurationSeconds":  6.2
                                    },
-                      "Note":  "Binds the sealed FONT_MASK_LIBRARY with the reviewed manifest pin, which is the constructor the launcher calls for that package, then exports the widest drawable glyph in each of the three banks through the same Export the font browser uses. Checks 539 entries, 537 masks, a real PNG per bank at the bank height, the export record and verification file, and that a pin which is not the manifest hash is refused. 25 assertions, PASS 2026-12-10.",
+                      "Note":  "Binds the prepared schema-2 FONT_MASK_LIBRARY with the font manifest pin from checkpoint ResourcePackages, then exports the widest drawable glyph in each bank through the same Export the font browser uses. Checks 539 entries, 537 masks, real PNGs at each bank height, export records, verification and wrong-pin refusal. 26 assertions, PASS 2027-01-01.",
                       "Blocker":  ""
                   },
                   {
@@ -604,15 +604,15 @@
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
-                                     "Workspace":  false,
+                                     "Workspace":  true,
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixMapGeometryContract.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixMapGeometryContract.ps1 -Workspace $env:DQIX_PREPARED_WORKSPACE",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-18"
+                                       "Date":  "2027-01-01"
                                    },
-                      "Note":  "Proves the guards every map geometry and glTF map scene export passes through: a missing options object, an empty map id, a malformed map id, a destination that already holds files, and an area helper that was not startup-bound are each refused with their own message, for both Export and ExportScene. The geometry itself needs the pinned apicula converter and real map assets, so the suite prints named SKIPs for both exports and the skips are not counted as passes. Real geometry is proved by -FamilyProbe map on 2026-12-10 (B01M05, B01M06, B01M07); real scenes are proved by tests/v1-01/Test-DqixMapSceneExport.ps1. 20 assertions, PASS 2026-12-18.",
+                      "Note":  "Runs 26 map geometry/scene contract checks plus real prepared-workspace evidence: B01M05 export verifies OBJ geometry, bounds, archive hashes and overwrite refusal (24 checks); the map scene suite checks C01M14, F02, D13M02, Z05M01, H05, X01M05, F56 and M09M12 (67 checks). Requires DQIX_PREPARED_WORKSPACE and the Release Desktop command host; the pinned Apicula converter is resolved from the checkout or DQIX_APICULA.",
                       "Blocker":  ""
                   },
                   {
@@ -2666,14 +2666,14 @@
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
-                                     "Workspace":  false,
+                                     "Workspace":  true,
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixOptionalFonts.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixOptionalFonts.ps1 -Workspace $env:DQIX_PREPARED_WORKSPACE",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-08",
-                                       "DurationSeconds":  8.2
+                                       "Date":  "2027-01-01",
+                                       "DurationSeconds":  14.2
                                    }
                   },
                   {
@@ -3345,14 +3345,14 @@
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
-                                     "Workspace":  false,
+                                     "Workspace":  true,
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPreviewBackground.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixPreviewBackground.ps1 -Workspace $env:DQIX_PREPARED_WORKSPACE",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-08",
-                                       "DurationSeconds":  10.9
+                                       "Date":  "2027-01-01",
+                                       "DurationSeconds":  9.9
                                    }
                   },
                   {
@@ -4297,16 +4297,16 @@
 
                                         ],
                       "Params":  {
-                                     "RomPath":  false,
+                                     "RomPath":  true,
                                      "Checkpoint":  false,
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixSymbolNativeAudit.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixSymbolNativeAudit.ps1 -RomPath $env:DQIX_ROM_PATH",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-08",
-                                       "DurationSeconds":  9.2
+                                       "Date":  "2027-01-01",
+                                       "DurationSeconds":  14.0
                                    }
                   },
                   {
@@ -4360,14 +4360,14 @@
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
-                                     "Workspace":  false,
+                                     "Workspace":  true,
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixTextureCoverage.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixTextureCoverage.ps1 -Workspace $env:DQIX_PREPARED_WORKSPACE",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-08",
-                                       "DurationSeconds":  4.1
+                                       "Date":  "2027-01-01",
+                                       "DurationSeconds":  34.0
                                    }
                   },
                   {
