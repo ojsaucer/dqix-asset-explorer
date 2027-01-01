@@ -2839,8 +2839,8 @@ public sealed class DqixModelResources
     {
         Check(part.HasTextureCoordinates, "Native geometry has no texture coordinates; textured sampling is unavailable.");
         Check(mode != null && String.IsNullOrEmpty(mode.UnsupportedReason), "Unsupported native material transform.");
-        var transformed = part.UV.Select(p => new System.Windows.Point(p.X * mode.UMultiplier + mode.UOffset,
-            p.Y * mode.VMultiplier + mode.VOffset)).ToList();
+        var transformed = part.UV.Select(p => new System.Numerics.Vector2((float)(p.X * mode.UMultiplier + mode.UOffset),
+            (float)(p.Y * mode.VMultiplier + mode.VOffset))).ToList();
         Check(transformed.All(p => !Double.IsNaN(p.X) && !Double.IsInfinity(p.X) && !Double.IsNaN(p.Y) &&
             !Double.IsInfinity(p.Y) && Math.Abs(p.X) <= 65536 && Math.Abs(p.Y) <= 65536), "Nonfinite/excessive transformed UV.");
         part.UV = transformed;
@@ -2878,8 +2878,8 @@ public sealed class DqixModelResources
         fullWidth = 0; fullHeight = 0;
         Check(part.HasTextureCoordinates, "Native geometry has no texture coordinates; textured sampling is unavailable.");
         Check(mode != null && String.IsNullOrEmpty(mode.UnsupportedReason), "Unsupported native material transform.");
-        var transformed = part.UV.Select(p => new System.Windows.Point(p.X * mode.UMultiplier + mode.UOffset,
-            p.Y * mode.VMultiplier + mode.VOffset)).ToList();
+        var transformed = part.UV.Select(p => new System.Numerics.Vector2((float)(p.X * mode.UMultiplier + mode.UOffset),
+            (float)(p.Y * mode.VMultiplier + mode.VOffset))).ToList();
         Check(transformed.All(p => !Double.IsNaN(p.X) && !Double.IsInfinity(p.X) && !Double.IsNaN(p.Y) &&
             !Double.IsInfinity(p.Y) && Math.Abs(p.X) <= 1024 && Math.Abs(p.Y) <= 1024), "Nonfinite/excessive transformed UV.");
         var used = part.Indices.Select(i => transformed[i]).ToArray();
@@ -2891,7 +2891,7 @@ public sealed class DqixModelResources
         fullWidth = width; fullHeight = height;
         if (!materialize)
         {
-            part.UV = transformed.Select(p => new System.Windows.Point((p.X * w - lowU * w + 1) / width, (p.Y * h - lowV * h + 1) / height)).ToList();
+            part.UV = transformed.Select(p => new System.Numerics.Vector2((float)((p.X * w - lowU * w + 1) / width), (float)((p.Y * h - lowV * h + 1) / height))).ToList();
             return null;
         }
         var output = new Bitmap(width, height, PixelFormat.Format32bppArgb);
@@ -2921,7 +2921,7 @@ public sealed class DqixModelResources
                 finally { output.UnlockBits(target); }
             }
             finally { image.UnlockBits(source); }
-            part.UV = transformed.Select(p => new System.Windows.Point((p.X * w - lowU * w + 1) / width, (p.Y * h - lowV * h + 1) / height)).ToList();
+            part.UV = transformed.Select(p => new System.Numerics.Vector2((float)((p.X * w - lowU * w + 1) / width), (float)((p.Y * h - lowV * h + 1) / height))).ToList();
             return output;
         }
         catch { output.Dispose(); throw; }
@@ -3328,7 +3328,12 @@ public sealed class DqixModelResources
             merged.NonplanarQuads += mesh.NonplanarQuads; merged.ConcaveQuads += mesh.ConcaveQuads;
             merged.BindResidual = Math.Max(merged.BindResidual, mesh.BindResidual);
             merged.SourceNormals.AddRange(mesh.SourceNormals); merged.SourceColors.AddRange(mesh.SourceColors);
-            if (!mesh.Bounds.IsEmpty) merged.Bounds.Union(mesh.Bounds);
+            if (!mesh.Bounds.IsEmpty)
+            {
+                DqixModelBounds3 b = mesh.Bounds;
+                merged.Bounds.Union(new System.Numerics.Vector3((float)b.X, (float)b.Y, (float)b.Z));
+                merged.Bounds.Union(new System.Numerics.Vector3((float)(b.X + b.SizeX), (float)(b.Y + b.SizeY), (float)(b.Z + b.SizeZ)));
+            }
             if (String.IsNullOrEmpty(merged.ModelName)) merged.ModelName = mesh.ModelName;
             else if (!String.IsNullOrEmpty(mesh.ModelName) && merged.ModelName != mesh.ModelName) merged.ModelName = merged.ModelName + " + " + mesh.ModelName;
         }
@@ -3538,7 +3543,7 @@ public sealed class DqixModelResources
         var restByShape = rest == null ? new Dictionary<int, DqixModelPoseShape>() : rest.Shapes.ToDictionary(s => s.ShapeIndex);
         var positionByShape = new Dictionary<int, List<float[]>>();
         var baseByShape = new Dictionary<int, int>();
-        var allPositions = new List<Point3D>();
+        var allPositions = new List<System.Numerics.Vector3>();
         foreach (int shapeIndex in referenced)
         {
             token.ThrowIfCancellationRequested();
@@ -3547,12 +3552,12 @@ public sealed class DqixModelResources
             if (restByShape.TryGetValue(shapeIndex, out posed) && posed.Positions.Count == shape.Positions.Count) positions = posed.Positions;
             else positions = shape.Positions;
             baseByShape.Add(shapeIndex, allPositions.Count); positionByShape.Add(shapeIndex, positions);
-            foreach (float[] p in positions) allPositions.Add(new Point3D(p[0], p[1], p[2]));
+            foreach (float[] p in positions) allPositions.Add(new System.Numerics.Vector3(p[0], p[1], p[2]));
         }
         var mesh = new DqixModelMesh { ModelName = model.ModelName, Vertices = allPositions.Count, Joints = model.Nodes.Count };
         mesh.MaterialNames.AddRange(model.Materials.OrderBy(m => m.Index).Select(m => m.Name ?? ("material" + m.Index.ToString(CultureInfo.InvariantCulture))));
-        mesh.Bounds = Rect3D.Empty;
-        foreach (Point3D p in allPositions) mesh.Bounds.Union(p);
+        mesh.Bounds = DqixModelBounds3.Empty;
+        foreach (System.Numerics.Vector3 p in allPositions) mesh.Bounds.Union(p);
         foreach (DqixNsbmdNode node in model.Nodes.OrderBy(n => n.Index))
         {
             mesh.JointNames.Add(node.Name ?? ("node" + node.Index.ToString(CultureInfo.InvariantCulture)));
@@ -3575,7 +3580,7 @@ public sealed class DqixModelResources
                 MaterialName = material.Name, MaterialTextureName = binding.TextureName, Address = binding.Address,
                 HiddenByNodeVisibility = group.Item2, AssetId = binding.AssetId, HasAlpha = binding.Alpha,
                 NativeAlpha = binding.NativeAlpha, BaseNativeAlpha = binding.NativeAlpha, DoubleSided = binding.DoubleSided };
-            foreach (Point3D p in allPositions) part.Positions.Add(p);
+            foreach (System.Numerics.Vector3 p in allPositions) part.Positions.Add(p);
             foreach (DqixNsbmdDraw draw in group.Item3)
             {
                 DqixNsbmdShape shape = shapeByIndex[draw.ShapeIndex]; int baseIndex = baseByShape[shape.Index];
@@ -3599,7 +3604,7 @@ public sealed class DqixModelResources
                     for (int v = 0; v < shape.Positions.Count; v++)
                     {
                         float[] uv = v < shape.Texcoords.Count ? shape.Texcoords[v] : null;
-                        part.UV.Add(uv == null || uv.Length < 2 ? new System.Windows.Point() : new System.Windows.Point(uv[0] / (double)binding.Width, uv[1] / (double)binding.Height));
+                        part.UV.Add(uv == null || uv.Length < 2 ? System.Numerics.Vector2.Zero : new System.Numerics.Vector2(uv[0] / (float)binding.Width, uv[1] / (float)binding.Height));
                     }
                 }
                 int width, height; bool nativeSampling;
@@ -3625,7 +3630,7 @@ public sealed class DqixModelResources
             {
                 if (sourceTrack.Target < 0 || sourceTrack.Target >= model.Nodes.Count) continue;
                 DqixNsbmdNode node = model.Nodes[sourceTrack.Target];
-                var times = new double[animation.Frames]; var frames = new Matrix3D[animation.Frames];
+                var times = new double[animation.Frames]; var frames = new System.Numerics.Matrix4x4[animation.Frames];
                 for (int f = 0; f < animation.Frames; f++)
                 {
                     times[f] = f / 30.0;
@@ -3637,9 +3642,9 @@ public sealed class DqixModelResources
                     double tx = sourceTrack.HasTranslation ? sourceTrack.TranslationX[f] : node.Translation[0];
                     double ty = sourceTrack.HasTranslation ? sourceTrack.TranslationY[f] : node.Translation[1];
                     double tz = sourceTrack.HasTranslation ? sourceTrack.TranslationZ[f] : node.Translation[2];
-                    frames[f] = new Matrix3D(sx * rotation[0], sx * rotation[1], sx * rotation[2], 0,
+                    frames[f] = DqixModelWindowsGeometry.ToMatrix4x4(new Matrix3D(sx * rotation[0], sx * rotation[1], sx * rotation[2], 0,
                         sy * rotation[3], sy * rotation[4], sy * rotation[5], 0, sz * rotation[6], sz * rotation[7], sz * rotation[8], 0,
-                        tx, ty, tz, 1);
+                        tx, ty, tz, 1));
                 }
                 clip.Tracks.Add(new DqixModelJointTrack { Joint = sourceTrack.Target, Times = times, Frames = frames });
             }
@@ -3663,8 +3668,8 @@ public sealed class DqixModelResources
             throw new InvalidDataException("Native skin node ordinals are not a dense renderer joint array.");
 
         int joints = model.Nodes.Count;
-        mesh.JointParent = new int[joints]; mesh.JointRestLocal = new Matrix3D[joints];
-        mesh.JointStaticAbove = new Matrix3D[joints]; mesh.JointInverseBind = Enumerable.Repeat(Matrix3D.Identity, joints).ToArray();
+        mesh.JointParent = new int[joints]; mesh.JointRestLocal = new System.Numerics.Matrix4x4[joints];
+        mesh.JointStaticAbove = new System.Numerics.Matrix4x4[joints]; mesh.JointInverseBind = Enumerable.Repeat(System.Numerics.Matrix4x4.Identity, joints).ToArray();
         var nodeByIndex = model.Nodes.ToDictionary(n => n.Index);
         for (int j = 0; j < joints; j++)
         {
@@ -3674,12 +3679,12 @@ public sealed class DqixModelResources
             // Retail stores the root as a self-parent (0 -> 0); the native pose reader treats any
             // non-earlier parent as a root. Mirror that established interpretation in the shared rig.
             mesh.JointParent[j] = node.Parent >= 0 && node.Parent < j ? node.Parent : -1;
-            mesh.JointRestLocal[j] = NativeNodeRestMatrix(node);
-            mesh.JointStaticAbove[j] = Matrix3D.Identity;
+            mesh.JointRestLocal[j] = DqixModelWindowsGeometry.ToMatrix4x4(NativeNodeRestMatrix(node));
+            mesh.JointStaticAbove[j] = System.Numerics.Matrix4x4.Identity;
         }
 
         int vertices = mesh.Vertices;
-        mesh.BindPositions = new Point3D[vertices]; mesh.InfluenceCount = new int[vertices];
+        mesh.BindPositions = new System.Numerics.Vector3[vertices]; mesh.InfluenceCount = new int[vertices];
         mesh.InfluenceJoint = new int[vertices * 5]; mesh.InfluenceWeight = new double[vertices * 5];
         var inverseVariants = new List<Tuple<int, float[], int>>();
         var cloneSources = new List<Tuple<int, int>>();
@@ -3708,7 +3713,7 @@ public sealed class DqixModelResources
                 float sy = scale * (vertexScale != null && vertexScale.Length > 1 ? vertexScale[1] : 1);
                 float sz = scale * (vertexScale != null && vertexScale.Length > 2 ? vertexScale[2] : 1);
                 float[] p = shape.Positions[v];
-                mesh.BindPositions[baseVertex + v] = new Point3D(p[0] * sx, p[1] * sy, p[2] * sz);
+                mesh.BindPositions[baseVertex + v] = new System.Numerics.Vector3(p[0] * sx, p[1] * sy, p[2] * sz);
 
                 var terms = new List<Tuple<int, int, double>>();
                 var bone = expression as DqixSkinBone;
@@ -3780,7 +3785,7 @@ public sealed class DqixModelResources
         mesh.JointParent[clone] = mesh.JointParent[sourceJoint];
         mesh.JointRestLocal[clone] = mesh.JointRestLocal[sourceJoint];
         mesh.JointStaticAbove[clone] = mesh.JointStaticAbove[sourceJoint];
-        mesh.JointInverseBind[clone] = NativeInverseBindMatrix(values);
+        mesh.JointInverseBind[clone] = DqixModelWindowsGeometry.ToMatrix4x4(NativeInverseBindMatrix(values));
         string sourceName = sourceJoint < mesh.JointNames.Count ? mesh.JointNames[sourceJoint] : ("node" + sourceJoint.ToString(CultureInfo.InvariantCulture));
         mesh.JointNames.Add(sourceName + "#bind" + bind.ToString(CultureInfo.InvariantCulture));
         mesh.Joints = clone + 1;
@@ -8687,9 +8692,9 @@ public static class DqixNsbmdExport
                     foreach (DqixNsbmdShape shape in group)
                     {
                         offsets[shape.Index] = part.UV.Count;
-                        foreach (float[] ignored in shape.Positions) part.Positions.Add(new Point3D());
+                        foreach (float[] ignored in shape.Positions) part.Positions.Add(System.Numerics.Vector3.Zero);
                         foreach (float[] uv in shape.Texcoords)
-                            part.UV.Add(new System.Windows.Point((double)uv[0] / binding.Width, (double)uv[1] / binding.Height));
+                            part.UV.Add(new System.Numerics.Vector2(uv[0] / (float)binding.Width, uv[1] / (float)binding.Height));
                         foreach (int index in shape.Triangles) part.Indices.Add(indexBase + index);
                         indexBase += shape.Positions.Count;
                     }
@@ -8721,9 +8726,9 @@ public static class DqixNsbmdExport
                         foreach (DqixNsbmdShape shape in group)
                         {
                             int start = offsets[shape.Index];
-                            var uvs = new List<System.Windows.Point>(shape.Positions.Count);
+                            var uvs = new List<System.Numerics.Vector2>(shape.Positions.Count);
                             for (int k = 0; k < shape.Positions.Count; k++) uvs.Add(part.UV[start + k]);
-                            state.UVs[shape.Index] = uvs;
+                            state.UVs[shape.Index] = uvs.Select(DqixModelWindowsGeometry.ToPoint).ToList();
                         }
                     }
                 }
@@ -10215,7 +10220,9 @@ public static class DqixModelPoseBuilder
             if (track != null) track.TargetName = node.Name;
             Matrix3D local = NodeLocalMatrix(node, track, animation, k);
             if (u > 0)
-                local = DqixModelSkin.InterpolateSmooth(local, NodeLocalMatrix(node, track, animation, k1), u);
+                local = DqixModelWindowsGeometry.ToMatrix3D(DqixModelSkin.InterpolateSmooth(
+                    DqixModelWindowsGeometry.ToMatrix4x4(local),
+                    DqixModelWindowsGeometry.ToMatrix4x4(NodeLocalMatrix(node, track, animation, k1)), u));
             if (node.Parent >= 0 && node.Parent < count && node.Parent < i) local.Append(nodeWorld[node.Parent]);
             nodeWorld[i] = local;
             pose.NodeNames.Add(node.Name);
@@ -10421,7 +10428,7 @@ public static class DqixModelPoseActions
             part.FlatB = 150 + (shape.ShapeIndex * 37) % 100;
             foreach (float[] position in shape.Positions)
             {
-                part.Positions.Add(new Point3D(position[0], position[1], position[2]));
+                part.Positions.Add(new System.Numerics.Vector3(position[0], position[1], position[2]));
                 minX = Math.Min(minX, position[0]); minY = Math.Min(minY, position[1]); minZ = Math.Min(minZ, position[2]);
                 maxX = Math.Max(maxX, position[0]); maxY = Math.Max(maxY, position[1]); maxZ = Math.Max(maxZ, position[2]);
             }
@@ -12245,9 +12252,9 @@ public static class DqixGltfExport
                     foreach (DqixNsbmdShape shape in group)
                     {
                         offsets[shape.Index] = part.UV.Count;
-                        foreach (float[] ignored in shape.Positions) part.Positions.Add(new Point3D());
+                        foreach (float[] ignored in shape.Positions) part.Positions.Add(System.Numerics.Vector3.Zero);
                         foreach (float[] uv in shape.Texcoords)
-                            part.UV.Add(new System.Windows.Point((double)uv[0] / binding.Width, (double)uv[1] / binding.Height));
+                            part.UV.Add(new System.Numerics.Vector2(uv[0] / (float)binding.Width, uv[1] / (float)binding.Height));
                         foreach (int index in shape.Triangles) part.Indices.Add(indexBase + index);
                         indexBase += shape.Positions.Count;
                     }
@@ -12269,7 +12276,7 @@ public static class DqixGltfExport
                             var uvs = new List<float[]>(shape.Positions.Count);
                             for (int k = 0; k < shape.Positions.Count; k++)
                             {
-                                System.Windows.Point uv = part.UV[start + k];
+                                System.Numerics.Vector2 uv = part.UV[start + k];
                                 uvs.Add(new float[] { (float)uv.X, (float)uv.Y });
                             }
                             prepared.UVs[shape.Index] = uvs;
