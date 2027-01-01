@@ -20,6 +20,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 
 using System.Threading;
+using Dqix.ModelSession;
 
 using System.Windows;
 
@@ -836,17 +837,24 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     PerspectiveCamera camera;
 
-    Point3D center, homeCenter;
-
-    double radius, homeRadius, distance, yaw = 0.5, pitch = 0.15;
-
-    // Aspect used for the last Fit(). Viewport resizes re-fit by the ratio between the new and
-
-    // old fit distance, so the model is never cropped by an aspect change while the user's
-
-    // relative zoom (and yaw/pitch/centre) is preserved.
-
-    double lastFitAspect = double.NaN;
+    readonly DqixModelPreviewSession session = new DqixModelPreviewSession();
+    DqixModelLoadRequest activeSessionLoad;
+    Point3D center
+    {
+        get { DqixModelSessionVector3 value = session.Camera.Center; return new Point3D(value.X, value.Y, value.Z); }
+        set { session.Camera.Center = new DqixModelSessionVector3(value.X, value.Y, value.Z); }
+    }
+    Point3D homeCenter
+    {
+        get { DqixModelSessionVector3 value = session.Camera.HomeCenter; return new Point3D(value.X, value.Y, value.Z); }
+        set { session.Camera.SetHomeBounds(new DqixModelSessionVector3(value.X, value.Y, value.Z), homeRadius); }
+    }
+    double radius { get { return session.Camera.Radius; } set { session.Camera.Radius = value; } }
+    double homeRadius { get { return session.Camera.HomeRadius; } set { session.Camera.SetHomeBounds(session.Camera.HomeCenter, value); } }
+    double distance { get { return session.Camera.Distance; } set { session.Camera.Distance = value; } }
+    double yaw { get { return session.Camera.Yaw; } set { session.Camera.Yaw = value; } }
+    double pitch { get { return session.Camera.Pitch; } set { session.Camera.Pitch = value; } }
+    double lastFitAspect { get { return session.Camera.LastFitAspect; } set { session.Camera.LastFitAspect = value; } }
 
     System.Windows.Point lastMouse;
 
@@ -1070,6 +1078,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     public int IndexCount { get { return index == null ? 0 : index.Contexts.Count; } }
 
     public DqixModelIndex Index { get { return index; } }
+
+    public DqixModelPreviewSession Session { get { return session; } }
 
     public DqixModelResult CurrentResult { get; private set; }
 
@@ -2771,7 +2781,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (schedulingPaused || shutdownStarted || disposed) return;
 
-        CancelPending(); index = null; indexFailed = false; Filter();
+        CancelPending(); index = null; indexFailed = false; session.BeginIndexLoad(); Filter();
 
         int request = version; var source = new CancellationTokenSource(); cancellation = source;
 
@@ -2794,15 +2804,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                     message => Ui(request, delegate { SetStatus(message); }), out note);
 
-                // The finished index is published where it is built. A completion posted to a window
-                // that has no handle yet is dropped by Ui, and the panel then waits for an index that
-                // already exists. The callback below still does its own job: refresh the list and say
-                // where the index came from on the UI thread.
-                if (request == version) { index = ready; indexFailed = false; IsBusy = false; indexing = false; }
-
                 Ui(request, delegate {
 
-                                        index = ready; IsBusy = false; indexing = false; cancel.Enabled = false; UpdateActionControls(); Filter();
+                    // Publish readiness only with the UI completion and its notification. A worker
+                    // must not make IndexReady true before host callbacks can observe that state.
+                    index = ready; session.CompleteIndexLoad(true); IsBusy = false; indexing = false; cancel.Enabled = false; UpdateActionControls(); Filter();
 
                     IndexSource = note.FromCache ? "cache" : "rebuilt"; IndexSeconds = note.Seconds;
 
@@ -2816,7 +2822,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                         catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; indexing = false; UpdateActionControls(); SetStatus("Model indexing cancelled."); }); }
 
-            catch (Exception error) { Ui(request, delegate { IsBusy = false; indexing = false; indexFailed = true; UpdateActionControls(); LastError = error.Message; SetStatus("Preview unavailable: model list could not load. " + error.Message); }); }
+            catch (Exception error) { Ui(request, delegate { session.CompleteIndexLoad(false); IsBusy = false; indexing = false; indexFailed = true; UpdateActionControls(); LastError = error.Message; SetStatus("Preview unavailable: model list could not load. " + error.Message); if (IndexReadyChanged != null) IndexReadyChanged(); }); }
 
             finally { source.Dispose(); Interlocked.Decrement(ref activeWorkers); }
 
@@ -3788,6 +3794,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (selected == null) throw new InvalidOperationException("Choose an explicit model source.");
 
+        activeSessionLoad = session.RequestModel(selected.Id);
+
         CancelPending(true); int request = version; var source = new CancellationTokenSource(); cancellation = source;
 
                 IsBusy = true;
@@ -3834,6 +3842,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
                         if (materialAnimationToggle.Checked != materialAnimation) materialAnimationToggle.Checked = materialAnimation;
 
                         Present(result); CurrentContext = selected; CurrentResult = result; selected.LastDisposition = result.Disposition;
+                        if (activeSessionLoad != null)
+                        {
+                            session.CompleteModelLoad(selected.Id, activeSessionLoad.Generation,
+                                new DqixModelSessionScene
+                                {
+                                    ContextId = selected.Id,
+                                    BoundsCenter = new DqixModelSessionVector3(homeCenter.X, homeCenter.Y, homeCenter.Z),
+                                    BoundsRadius = homeRadius,
+                                    PartCount = result.Mesh == null || result.Mesh.Parts == null ? 0 : result.Mesh.Parts.Count
+                                });
+                        }
 
                         Action changed = SelectionChanged;
 
@@ -3894,6 +3913,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 {
 
                     ClearScene(); selected.LastDisposition = "Unavailable: " + error.Message; LastError = error.Message;
+                    if (activeSessionLoad != null) session.CompleteModelLoad(selected.Id, activeSessionLoad.Generation, false);
                     if (stateLabel != null) { stateLabel.Text = "Preview unavailable: " + error.Message; stateLabel.Visible = true; stateLabel.BringToFront(); }
 
                     SetStatus("Preview unavailable — " + error.Message);
@@ -4070,7 +4090,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         previewSession.SynchronizeCameraState((float)yaw, (float)pitch, (float)Math.Max(0.000001, distance));
         return new DqixModelCamera { Center = center, Radius = radius, Distance = distance, Yaw = yaw, Pitch = pitch,
-            ProjectionMode = raster.ProjectionMode, OrthographicSize = raster.OrthographicSize };
+            ProjectionMode = raster.ProjectionMode, OrthographicSize = raster.OrthographicSize,
+            FieldOfView = session.Camera.FieldOfView, NearFactor = session.Camera.NearFactor, FarFactor = session.Camera.FarFactor };
 
     }
 
@@ -4308,6 +4329,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
     void RenderSoftwareFrame(DqixModelResult result)
     {
         if (surface == null || result == null) return;
+        session.Invalidate();
+        bool sessionViewportReady = (externalRenderWidth > 0 && externalRenderHeight > 0) || dsScreen
+            || (surface.ClientSize.Width > 0 && surface.ClientSize.Height > 0);
+        if (session.DecideRender(sessionViewportReady) != DqixModelRenderDecision.Render) return;
         // Rebuild rig lines from the exact pose and instance transform used for this frame.
         BuildOverlay(result);
         Action<DqixModelFrame, string, string> rendered = FrameRendered;
@@ -4382,6 +4407,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 : backendSelectionReason;
             RecordRenderBackend("software", softwareReason);
         }
+        session.MarkFrameRendered();
         if (rendered != null)
         {
             try { rendered(renderFrame, lastRenderBackend, lastRenderBackendReason); }
@@ -4781,7 +4807,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
-    public void Orbit(double horizontal, double vertical) { yaw += horizontal; pitch = Math.Max(-1.4, Math.Min(1.4, pitch + vertical)); UpdateCamera(); }
+    public void Orbit(double horizontal, double vertical) { session.Camera.Orbit(horizontal, vertical); UpdateCamera(); }
 
     // Wheel and +/- buttons zoom about the selected part when there is one, else the view centre.
     public void Zoom(double factor)
@@ -4963,26 +4989,18 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
 
         if (legacyWpf || radius <= 0) return;
-
-        double aspect = Aspect();
-
-        if (aspect <= 0 || Double.IsNaN(aspect) || Double.IsInfinity(aspect)) return;
-
-        if (!(lastFitAspect > 0)) { lastFitAspect = aspect; return; }
-
-        if (Math.Abs(aspect - lastFitAspect) <= Math.Max(0.0001, lastFitAspect * 0.001)) return;
-
-        double ratio = FitDistance(aspect) / FitDistance(lastFitAspect);
-
-        if (ratio > 0 && !Double.IsNaN(ratio) && !Double.IsInfinity(ratio))
-
-            distance = DqixModelCamera.ClampDistance(distance * ratio, radius);
-
-        lastFitAspect = aspect;
+        session.Camera.RefitForAspect(Aspect());
+        UpdateCamera();
 
     }
 
-    public void ResetCamera() { if (homeRadius > 0) { center = homeCenter; radius = homeRadius; } yaw = Double.IsNaN(turnedFallbackYaw) ? 0.5 : turnedFallbackYaw; pitch = 0.15; Fit(); }
+    public void ResetCamera()
+    {
+        double resetYaw = Double.IsNaN(turnedFallbackYaw) ? 0.5 : turnedFallbackYaw;
+        session.ResetCamera(Aspect(), resetYaw);
+        UpdateCamera();
+        if (!legacyWpf && CurrentResult != null) FitVisibleRasterContent(CurrentResult);
+    }
 
     public string CapturePreview(string fileName)
 

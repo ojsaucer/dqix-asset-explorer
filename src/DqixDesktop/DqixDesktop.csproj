@@ -10,6 +10,9 @@
   dotnet build -c Release -p:TargetFramework=net5.0-windows
 -->
 <Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\DqixModelSession\DqixModelSession.csproj" />
+  </ItemGroup>
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
