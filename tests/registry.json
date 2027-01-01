@@ -46,6 +46,20 @@
                                    },
                       "Note":  "Checks plain and packed nested-member ranges, exact stored bytes and explicit unavailable state. Optional RomPath runs six real monster-asset relations and writes evidence; no ROM is required by the gate run."
                   }, {
+                      "Name":  "tests/agent2/Test-DqixModelViewportSwitching.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixModelViewportSwitching.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31",
+                                       "DurationSeconds":  24
+                                   },
+                      "Note":  "Runs the release Avalonia selection-handoff state used by the native model viewport: current thumbnail stays visible, an obsolete context or blank/wrong frame cannot replace it, and only the latest visible frame can. It also exercises independent per-part visibility state; live monster loading remains measured separately."
+                  }, {
                       "Name":  "tests/agent2/Test-DqixPortablePayload.ps1",
                       "Area":  "release",
                       "Classification":  "rom-free",

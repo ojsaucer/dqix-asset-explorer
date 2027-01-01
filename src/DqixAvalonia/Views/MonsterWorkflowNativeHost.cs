@@ -9,6 +9,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Dqix.Working;
 using DqixAvalonia.Controls;
@@ -23,6 +24,9 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly DqixSemanticIndex _semanticIndex;
     private readonly DqixModelBrowser _modelBrowser;
     private readonly ModelViewport _viewport;
+    private readonly PreviewFrameHandoff _frameHandoff = new();
+    private readonly ModelPartVisibilityState _partVisibility = new();
+    private long _selectionGeneration;
     private readonly ModelSurfaceHighlightOverlay _surfaceHighlightOverlay;
     private readonly TextBlock _heading;
     private readonly TextBlock _identityLine;
@@ -40,6 +44,9 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly ToggleButton _floorToggle;
     private readonly ToggleButton _skeletonToggle;
     private readonly ToggleButton _restPoseToggle;
+    private readonly ToggleButton _partsToggle;
+    private readonly StackPanel _partVisibilityItems;
+    private readonly Border _partVisibilityPanel;
     private readonly Button _playButton;
     private readonly Button _pauseButton;
     private readonly Button _previousFrameButton;
@@ -105,6 +112,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     public int RenderedTextureCount => _modelBrowser.CurrentResult?.Mesh?.Parts
         .Select(part => part.TexturePath).Where(path => !string.IsNullOrWhiteSpace(path))
         .Distinct(StringComparer.OrdinalIgnoreCase).Count() ?? 0;
+
+    public void UpdateSelectionThumbnail(Avalonia.Media.Imaging.Bitmap? thumbnail) => _viewport.ShowSelectionThumbnail(thumbnail);
 
     public MonsterWorkflowNativeHost(DqixModelBrowser browser, string workspace)
     {
@@ -180,6 +189,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _floorToggle = Toggle("Floor");
         _skeletonToggle = Toggle("Show skeleton");
         _restPoseToggle = Toggle("Rest pose");
+        _partsToggle = Toggle("Parts");
         _playButton = Button("Play");
         _pauseButton = Button("Pause");
         _previousFrameButton = Button("◀|", () => StepFrame(-1));
@@ -201,6 +211,20 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _boneEmptyMessage.Foreground = Brush("#A7B4C2");
 
         _clipButtonPanel = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Stretch };
+        _partVisibilityItems = new StackPanel { Spacing = 2 };
+        _partVisibilityPanel = new Border
+        {
+            IsVisible = false,
+            Width = 190,
+            MaxHeight = 360,
+            Padding = new Thickness(8),
+            CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(1),
+            BorderBrush = Brush("#536577"),
+            Background = Brush("#E8121B24"),
+            Child = new ScrollViewer { Content = _partVisibilityItems, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
+        };
+        _partsToggle.IsCheckedChanged += (_, _) => _partVisibilityPanel.IsVisible = _partsToggle.IsChecked == true;
         var actionScroll = new ScrollViewer
         {
             Content = _clipButtonPanel,
@@ -232,10 +256,19 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         overlay.Children.Add(CompactToggle("Loop", _loopToggle));
         overlay.Children.Add(CompactToggle("Tex", _texturesToggle));
         overlay.Children.Add(CompactToggle("Floor", _floorToggle));
+        var cameraPreset = new ComboBox { Width = 82, SelectedIndex = 0, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var preset in new[] { "3/4", "Front", "Side", "Back", "Top" }) cameraPreset.Items.Add(preset);
+        cameraPreset.SelectionChanged += (_, _) => ApplyCameraPreset(cameraPreset.SelectedIndex);
+        overlay.Children.Add(cameraPreset);
+        overlay.Children.Add(CompactButton("PNG", () => _ = ExportViewportPngAsync()));
         var stageContent = new Grid();
         stageContent.Children.Add(_viewport);
         stageContent.Children.Add(_surfaceHighlightOverlay);
         stageContent.Children.Add(overlay);
+        var partTools = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8), Spacing = 4 };
+        partTools.Children.Add(_partsToggle);
+        partTools.Children.Add(_partVisibilityPanel);
+        stageContent.Children.Add(partTools);
 
         _previewPage = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 4, MinHeight = 0 };
         var stage = new Border
@@ -427,8 +460,10 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         if (width > 0 && height > 0) _modelBrowser.SetExternalRenderSize(width, height);
     }
 
-    public void SelectMonsterEntity(string? entityId)
+    public void SelectMonsterEntity(string? entityId, Avalonia.Media.Imaging.Bitmap? selectionThumbnail = null)
     {
+        _selectionGeneration = _frameHandoff.BeginSelection();
+        _viewport.ShowSelectionThumbnail(selectionThumbnail);
         CancelPlaybackForSelectionChange();
         ClearDisplayedModelFrame();
         _pendingModelCode = "";
@@ -464,8 +499,10 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         if (_modelBrowser.IndexReady) SelectVerifiedBodyModel();
     }
 
-    public void SelectModelCode(string? modelCode)
+    public void SelectModelCode(string? modelCode, Avalonia.Media.Imaging.Bitmap? selectionThumbnail = null)
     {
+        _selectionGeneration = _frameHandoff.BeginSelection();
+        _viewport.ShowSelectionThumbnail(selectionThumbnail);
         CancelPlaybackForSelectionChange();
         ClearDisplayedModelFrame();
         _pendingEntityId = "";
@@ -490,12 +527,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
     private void ClearDisplayedModelFrame()
     {
-        // A context switch immediately below cancels and clears the browser's current scene.
-        // Calling ClearClip here first synchronously re-renders the old mesh on its WGL context
-        // from inside the Avalonia selection event, which is the path seen in Jay's crash dump.
-        // Clear only the Avalonia-owned image while the verified replacement context is loading.
-        _viewport.PresentFrame(1, 1, new byte[] { 41, 32, 27, 255 }, "pending",
-            "Waiting for the selected verified model frame.");
+        // Keep the last complete image beneath the new selection thumbnail. The selected model's
+        // first visible frame replaces it after the renderer confirms the current context.
     }
 
     public void ShowRigAndBones(bool visible)
@@ -641,10 +674,12 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         }
         if (StringComparer.Ordinal.Equals(_selectedContextId, matches[0].Id))
         {
+            _frameHandoff.SetResolvedContext(_selectionGeneration, _selectedContextId);
             RefreshModelState();
             return;
         }
         _selectedContextId = matches[0].Id;
+        _frameHandoff.SetResolvedContext(_selectionGeneration, _selectedContextId);
         BeginModelFrameSample(matches[0].Id, _pendingEntityId.Length == 0 ? "Models" : "Monsters",
             _pendingEntityId.Length == 0 ? "models" : "monsters");
         _modelBrowser.SelectContext(matches[0].Id);
@@ -688,10 +723,12 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _selectedEntity = entity;
         if (StringComparer.Ordinal.Equals(_selectedContextId, matches[0].Id))
         {
+            _frameHandoff.SetResolvedContext(_selectionGeneration, _selectedContextId);
             RefreshModelState();
             return;
         }
         _selectedContextId = matches[0].Id;
+        _frameHandoff.SetResolvedContext(_selectionGeneration, _selectedContextId);
         BeginModelFrameSample(matches[0].Id, "Monsters", "monsters");
         FlowDiagnostic("monster-frame-request", $"select-context={matches[0].Id}; source={matches[0].Source}; native={matches[0].NativePath}");
         _modelBrowser.SelectContext(matches[0].Id);
@@ -729,6 +766,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         var result = _modelBrowser.CurrentResult;
         var mesh = result?.Mesh;
         FlowDiagnostic("monster-model-loaded", $"context={_modelBrowser.CurrentContext?.Id}; native={_modelBrowser.CurrentContext?.NativePath}; disposition={_modelBrowser.CurrentContext?.LastDisposition}; parts={mesh?.Parts.Count ?? 0}; triangles={mesh?.Triangles ?? 0}; textures={RenderedTextureCount}");
+        RebuildPartVisibilityList(mesh);
         if (_showTextures) _ = LoadTextureInspectorAsync();
     });
     private void OnModelSelectionChanged() => Dispatch(() => RefreshModelState(allowAutoplay: false));
@@ -1336,6 +1374,13 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private void OnFrameRendered(DqixModelFrame frame, string backend, string reason)
     {
         if (frame is null) return;
+        var frameContextId = _modelBrowser.CurrentContext?.Id;
+        var frameGeneration = _selectionGeneration;
+        if (!_frameHandoff.AcceptVisibleFrame(frameGeneration, frameContextId, frame.HasVisibleGeometry))
+        {
+            FlowDiagnostic("monster-frame-result-ignored", $"selected={_selectedContextId}; frameContext={frameContextId}; visible={frame.HasVisibleGeometry}; generation={frameGeneration}");
+            return;
+        }
         var firstFrameClock = StringComparer.Ordinal.Equals(_pendingFrameContextId, _selectedContextId)
             ? _pendingFrameClock : null;
         var firstFramePage = _pendingFramePage;
@@ -1365,6 +1410,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         {
             if (_disposed) return;
             _viewport.PresentFrame(frame.Width, frame.Height, pixels, backend, reason);
+            _viewport.ShowLiveFrame();
             UpdateModelSurfaceHighlight();
             if (firstFrameClock is not null)
                 UiPerformance.Record(firstFramePage, firstFramePageId, "viewport", "model", ".nsbmd",
@@ -1376,6 +1422,65 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             UpdateFrameReadout();
             QueueOneShotCompletionCheck();
         });
+    }
+
+    private void RebuildPartVisibilityList(DqixModelMesh? mesh)
+    {
+        _partVisibilityItems.Children.Clear();
+        if (mesh?.Parts is null) return;
+        _partVisibility.Reset(mesh.Parts.Select(part => !part.HiddenByNodeVisibility));
+        for (var index = 0; index < mesh.Parts.Count; index++)
+        {
+            var partIndex = index;
+            var part = mesh.Parts[index];
+            var check = new CheckBox
+            {
+                Content = string.IsNullOrWhiteSpace(part.ModelName) ? (part.MaterialName ?? "Mesh part") : part.ModelName + " · " + (part.MaterialName ?? "part"),
+                IsChecked = _partVisibility.IsVisible(partIndex),
+                FontSize = 10,
+                Tag = partIndex,
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+            check.IsCheckedChanged += (_, _) =>
+            {
+                if (check.Tag is not int selectedIndex || _modelBrowser.CurrentResult?.Mesh?.Parts is not { } parts
+                    || selectedIndex < 0 || selectedIndex >= parts.Count) return;
+                var visible = check.IsChecked == true;
+                if (!_partVisibility.SetVisible(selectedIndex, visible)) return;
+                parts[selectedIndex].HiddenByNodeVisibility = !visible;
+                // This existing renderer option queues a fresh GPU frame. Scene matching notices
+                // the visibility change and updates the resident render part before drawing.
+                _modelBrowser.Wireframe = _modelBrowser.Wireframe;
+            };
+            _partVisibilityItems.Children.Add(check);
+        }
+    }
+
+    private void ApplyCameraPreset(int index)
+    {
+        if (_modelBrowser.CurrentResult is null) return;
+        _modelBrowser.ResetCamera();
+        var camera = _modelBrowser.CurrentCamera;
+        var targetYaw = index switch { 1 => 0.0, 2 => Math.PI / 2, 3 => Math.PI, 4 => 0.0, _ => camera.Yaw };
+        var targetPitch = index == 4 ? 1.20 : index == 1 || index == 2 || index == 3 ? 0.0 : camera.Pitch;
+        _modelBrowser.Orbit(targetYaw - camera.Yaw, targetPitch - camera.Pitch);
+    }
+
+    private async Task ExportViewportPngAsync()
+    {
+        var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (provider is null) { _selectionNote.Text = "PNG save picker is unavailable."; return; }
+        var file = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export model viewport PNG",
+            SuggestedFileName = (_selectedEntity is null ? _pendingModelCode : _selectedEntity.ModelCode) + "-viewport.png",
+            DefaultExtension = "png",
+            FileTypeChoices = new[] { new FilePickerFileType("PNG image") { Patterns = new[] { "*.png" } } }
+        });
+        var path = file?.TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(path)) return;
+        if (!_viewport.SavePng(path)) _selectionNote.Text = "No live model frame is available to export yet.";
+        else _selectionNote.Text = "Exported viewport PNG: " + Path.GetFileName(path);
     }
 
     private void QueueOneShotCompletionCheck()
