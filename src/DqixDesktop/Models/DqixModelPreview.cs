@@ -4080,7 +4080,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         raster.BackgroundR = sessionOptions.BackgroundR;
         raster.BackgroundG = sessionOptions.BackgroundG;
         raster.BackgroundB = sessionOptions.BackgroundB;
-        raster.ProjectionMode = (DqixModelProjectionMode)(int)session.ProjectionMode;
+        raster.ProjectionMode = session.ProjectionMode;
         raster.OrthographicSize = session.OrthographicSize;
         center = new Point3D(session.ModelCenter.X, session.ModelCenter.Y, session.ModelCenter.Z);
         radius = session.ModelRadius;
@@ -4110,33 +4110,6 @@ public sealed class DqixModelBrowser : Forms.UserControl
         previewSession.SynchronizeCameraState((float)yaw, (float)pitch, (float)Math.Max(0.000001, distance));
         return new DqixModelCamera { Center = DqixModelWindowsGeometry.ToVector3(center), Radius = radius, Distance = distance, Yaw = yaw, Pitch = pitch, FieldOfView = session.Camera.FieldOfView, NearFactor = session.Camera.NearFactor, FarFactor = session.Camera.FarFactor };
 
-    }
-
-    void PreviewSessionChanged(object sender, EventArgs e)
-    {
-        Dqix.Rendering.RenderFrameOptions sessionOptions = previewSession.RenderOptions;
-        raster.BackgroundR = sessionOptions.BackgroundR;
-        raster.BackgroundG = sessionOptions.BackgroundG;
-        raster.BackgroundB = sessionOptions.BackgroundB;
-        raster.ProjectionMode = previewSession.ProjectionMode;
-        raster.OrthographicSize = previewSession.OrthographicSize;
-        center = new Point3D(previewSession.ModelCenter.X, previewSession.ModelCenter.Y, previewSession.ModelCenter.Z);
-        radius = previewSession.ModelRadius;
-        yaw = previewSession.Yaw;
-        pitch = previewSession.Pitch;
-        distance = previewSession.Distance;
-        if (surface != null)
-        {
-            surface.BackColor = System.Drawing.Color.FromArgb(raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
-            surfaceBackgroundKey = -1;
-            surfaceNeedsBackground = true;
-        }
-        if (CurrentResult != null) UpdateCamera();
-    }
-
-    static System.Numerics.Vector3 ToRenderVector(Point3D point)
-    {
-        return new System.Numerics.Vector3((float)point.X, (float)point.Y, (float)point.Z);
     }
 
     double Aspect()

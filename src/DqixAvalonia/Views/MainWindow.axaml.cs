@@ -5,7 +5,9 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using Dqix.Working;
+#if WINDOWS
 using Dqix.Export;
+#endif
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -300,7 +302,11 @@ public partial class MainWindow : Window
                 _monsterWorkflowHost.ShowRigAndBones(_vm.ActiveTab?.Kind == TabKind.RigAndBones);
                 _monsterWorkflowHost.ShowTexturesTab(_vm.IsMonstersPage && _vm.ActiveTab?.Kind == TabKind.Textures);
                 if (e.PropertyName == nameof(MainWindowViewModel.IsMonstersPage) && _vm.IsMonstersPage)
+#if WINDOWS
                     _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id, _vm.SelectedAssetThumbnail);
+#else
+                    _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
+#endif
                 else if (e.PropertyName == nameof(MainWindowViewModel.IsModelsPage) && _vm.IsModelsPage)
                     _monsterWorkflowHost.SelectModelCode(SelectedModelCode());
             }
@@ -313,18 +319,28 @@ public partial class MainWindow : Window
         }
         if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset) && _vm.IsMonstersPage)
         {
+#if WINDOWS
             _monsterWorkflowHost?.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id, _vm.SelectedAssetThumbnail);
+#else
+            _monsterWorkflowHost?.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
+#endif
         }
         if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset) && _vm.IsModelsPage)
         {
+#if WINDOWS
             _monsterWorkflowHost?.SelectModelCode(SelectedModelCode(), _vm.SelectedAssetThumbnail);
+#else
+            _monsterWorkflowHost?.SelectModelCode(SelectedModelCode());
+#endif
         }
         if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset) && _vm.IsMapsPage)
         {
             SelectCurrentMap();
         }
+#if WINDOWS
         if (e.PropertyName == nameof(MainWindowViewModel.SelectedAssetThumbnail))
             _monsterWorkflowHost?.UpdateSelectionThumbnail(_vm.SelectedAssetThumbnail);
+#endif
 
         if (e.PropertyName is nameof(MainWindowViewModel.SelectedAsset)
             or nameof(MainWindowViewModel.BrowserItems)
@@ -617,7 +633,14 @@ public partial class MainWindow : Window
             };
             _monsterWorkflowHost.ShowRigAndBones(_vm.ActiveTab?.Kind == TabKind.RigAndBones);
             _monsterWorkflowHost.ShowTexturesTab(_vm.IsMonstersPage && _vm.ActiveTab?.Kind == TabKind.Textures);
-            if (_vm.IsMonstersPage) _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id, _vm.SelectedAssetThumbnail);
+            if (_vm.IsMonstersPage)
+            {
+#if WINDOWS
+                _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id, _vm.SelectedAssetThumbnail);
+#else
+                _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
+#endif
+            }
             else if (_vm.IsModelsPage) _monsterWorkflowHost.SelectModelCode(SelectedModelCode(), _vm.SelectedAssetThumbnail);
             ModelWorkflowContainer.IsVisible = _vm.ShowModelWorkspace;
             ModelWorkflowContainer.Children.Add(_monsterWorkflowHost);
@@ -1120,6 +1143,7 @@ public partial class MainWindow : Window
 #endif
     }
 
+#if WINDOWS
     private async Task ExportSelectedMonsterPackage()
     {
         var selected = _vm.SelectedAsset;
@@ -1173,6 +1197,7 @@ public partial class MainWindow : Window
             if (gltfStage is not null && Directory.Exists(gltfStage)) Directory.Delete(gltfStage, true);
         }
     }
+#endif
 
     private async Task SelectAllShownMonsters()
     {
@@ -1182,6 +1207,7 @@ public partial class MainWindow : Window
         _monsterWorkflowHost?.ShowStatusMessage($"Selected all {shown.Length:N0} shown monsters. Use List view for multi-select before exporting a subset.");
     }
 
+#if WINDOWS
     private async Task ExportSelectedMonsterBatch()
     {
         var selected = _vm.SelectedAssets.Where(asset => asset.Record.Type == ResourceType.Monster).ToArray();
@@ -1445,6 +1471,7 @@ public partial class MainWindow : Window
     private static string SafePackageName(string value) => string.Concat((value ?? "monster").Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch)).Trim('.');
     private static string HashFile(string path) { using var stream = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant(); }
     private static string HashBytes(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+#endif
 
     private void OnGameSelectorClick(object? sender, RoutedEventArgs e)
     {

@@ -313,8 +313,12 @@ public sealed class TextureInspectorPanel : UserControl
         _selectedPalette = PickPalette(_result!, texture);
         _selectedBinding = _result!.Bindings.FirstOrDefault(item => item.State == "Verified" && item.TextureIdentity == texture.Identity);
         _image.Source = _bitmaps.TryGetValue(texture.Identity, out var bitmap) ? bitmap : null;
+#if WINDOWS
         try { _rgbaPixels = DqixTextureInspector.DecodedRgbaPixels(texture, _selectedPalette); }
         catch { _rgbaPixels = Array.Empty<uint>(); }
+#else
+        _rgbaPixels = Array.Empty<uint>();
+#endif
         // Zoom and pan are inspector-view state, so changing the selected texture keeps the
         // user's current inspection scale and position instead of silently returning to fit.
         ApplyImagePlacement();
@@ -430,7 +434,11 @@ public sealed class TextureInspectorPanel : UserControl
         }
         var rgba = _rgbaPixels[y * _selected.Width + x];
         var r = (byte)(rgba >> 24); var g = (byte)(rgba >> 16); var b = (byte)(rgba >> 8); var a = (byte)rgba;
+#if WINDOWS
         var paletteIndex = DqixTextureInspector.PaletteIndexAt(_selected, x, y);
+#else
+        int? paletteIndex = null;
+#endif
         _pixelReadout.Text = $"Pixel {x}, {y} · RGBA {r}, {g}, {b}, {a} · #{r:X2}{g:X2}{b:X2}{a:X2}"
             + (paletteIndex is int index ? $" · Palette index {index}" : "");
     }

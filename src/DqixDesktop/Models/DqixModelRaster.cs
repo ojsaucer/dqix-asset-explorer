@@ -16,20 +16,6 @@ using System.Numerics;
 // This type intentionally depends on nothing but the BCL, System.Drawing and WPF geometry value
 // types (Vector3/Vector3/Point). It never samples, invents, upscales or rewrites native pixels;
 // the caller supplies the exact atlas image it has already hash-verified.
-public enum DqixModelSampling
-{
-    Nearest,
-    Bilinear
-}
-
-// Kept with the desktop raster camera so legacy source-only helpers can compile this file
-// without also compiling or referencing the shared Dqix.Rendering contract assembly.
-public enum DqixModelProjectionMode
-{
-    Perspective = 0,
-    Orthographic = 1
-}
-
 public static class DqixModelProjectionMath
 {
     public static double FitDistance(double radius, double aspect)
@@ -653,9 +639,9 @@ public static class DqixModelRasterizer
         }
         // Overlay lines last, so a skeleton is never hidden by a triangle it belongs to. The depth test
         // is skipped on purpose: a bone inside the body must still be visible.
-        DrawLinePairs(frame, options.OverlayLines, options.OverlayR, options.OverlayG, options.OverlayB, camera);
-        DrawLinePairs(frame, options.BoundsLines, options.BoundsR, options.BoundsG, options.BoundsB, camera);
-        DrawLinePairs(frame, options.MarkerLines, options.MarkerR, options.MarkerG, options.MarkerB, camera);
+        DrawLinePairs(frame, options.OverlayLines, options.OverlayR, options.OverlayG, options.OverlayB, eye, right, up, forward, near, tanHalf, aspect);
+        DrawLinePairs(frame, options.BoundsLines, options.BoundsR, options.BoundsG, options.BoundsB, eye, right, up, forward, near, tanHalf, aspect);
+        DrawLinePairs(frame, options.MarkerLines, options.MarkerR, options.MarkerG, options.MarkerB, eye, right, up, forward, near, tanHalf, aspect);
         return submitted;
     }
 

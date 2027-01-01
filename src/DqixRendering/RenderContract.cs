@@ -297,7 +297,7 @@ namespace Dqix.Rendering
             return true;
         }
 
-        internal bool SynchronizeCameraState(float cameraYaw, float cameraPitch, float cameraDistance)
+        public bool SynchronizeCameraState(float cameraYaw, float cameraPitch, float cameraDistance)
         {
             if (float.IsNaN(cameraYaw) || float.IsInfinity(cameraYaw) || float.IsNaN(cameraPitch) || float.IsInfinity(cameraPitch)
                 || float.IsNaN(cameraDistance) || float.IsInfinity(cameraDistance) || cameraDistance <= 0f)
