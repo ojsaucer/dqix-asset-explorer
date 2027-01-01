@@ -108,6 +108,54 @@ using (var target = new RenderTargetBitmap(new PixelSize(1350, 850), new Vector(
 }
 uvRoot.Close(); Avalonia.Threading.Dispatcher.UIThread.RunJobs();
 facts.Add($"{uvPair.entity.ModelCode}|uvTexture={uvTextureIdentity}|triangles={uvPanel.UvOutlineCount}|zoom=400%|{uvPath}");
+var sculpturePair = byId.FirstOrDefault(pair => StringComparer.OrdinalIgnoreCase.Equals(pair.entity.ModelCode, "z056c"));
+if (sculpturePair.entity is null) throw new InvalidDataException("Aggrosculpture z056c is missing from the verified texture inspection inventory.");
+var sculptureTexture = sculpturePair.result.Textures.FirstOrDefault(texture => StringComparer.OrdinalIgnoreCase.Equals(texture.Name, "z056c_01"));
+if (sculptureTexture is null) throw new InvalidDataException("Aggrosculpture texture z056c_01 is absent from its verified inspection result.");
+var sculptureTriangles = sculpturePair.result.UvTriangles.Where(triangle => StringComparer.Ordinal.Equals(triangle.TextureIdentity, sculptureTexture.Identity)).ToArray();
+if (sculptureTriangles.Length == 0) throw new InvalidDataException("Aggrosculpture z056c_01 has no verified UV triangles.");
+var expectedUvWidthAtOne = sculptureTriangles.Max(triangle => triangle.MaxU - triangle.MinU);
+var sculptureUvPanel = new TextureInspectorPanel(workspace);
+sculptureUvPanel.SetResult(sculpturePair.result);
+sculptureUvPanel.SelectTextureByIdentity(sculptureTexture.Identity);
+var sculptureUvRoot = new Window { Content = sculptureUvPanel, Width = 900, Height = 566.6667, SystemDecorations = SystemDecorations.None, Position = new PixelPoint(-5000, -5000) };
+sculptureUvRoot.Show(); Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+sculptureUvRoot.Measure(new Size(900, 566.6667)); sculptureUvRoot.Arrange(new Rect(0, 0, 900, 566.6667));
+var zoomInButton = sculptureUvPanel.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => StringComparer.Ordinal.Equals(button.Content?.ToString(), "+"))
+    ?? throw new InvalidDataException("Texture inspector zoom-in button was not found.");
+var zoomScalePassed = true;
+sculptureUvPanel.SetUvOverlayForProof(true, 1);
+foreach (var zoom in new[] { 1, 3, 5, 8 })
+{
+    while (sculptureUvPanel.ZoomLevel < zoom)
+        zoomInButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    if (sculptureUvPanel.ZoomLevel != zoom)
+        throw new InvalidDataException($"Zoom buttons did not reach {zoom * 100}% from the prior step.");
+    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+    var expectedTextureWidth = sculptureTexture.Width * zoom;
+    var expectedUvWidth = expectedUvWidthAtOne * zoom;
+    var textureWidthMatches = Math.Abs(sculptureUvPanel.TextureDisplayWidth - expectedTextureWidth) < 0.01;
+    var uvWidthMatches = Math.Abs(sculptureUvPanel.MaximumUvOutlineWidth - expectedUvWidth) < 0.01;
+    var textureFillsZoomedBounds = sculptureUvPanel.TextureFillsDisplayBounds;
+    var scalePassed = textureWidthMatches && uvWidthMatches && textureFillsZoomedBounds;
+    zoomScalePassed &= scalePassed;
+    Console.WriteLine($"TEXTURE_UV_ZOOM|model=z056c|texture=z056c_01|zoom={zoom * 100}%|displayWidth={sculptureUvPanel.TextureDisplayWidth:F2}|expectedTextureWidth={expectedTextureWidth:F2}|uvWidth={sculptureUvPanel.MaximumUvOutlineWidth:F2}|expectedUvWidth={expectedUvWidth:F2}|fillsBounds={textureFillsZoomedBounds}|pass={scalePassed}");
+    if (zoom == 3)
+    {
+        var zoomPath = Path.Combine(captureFolder, "z056c-uv-zoom-300.png");
+        using var zoomTarget = new RenderTargetBitmap(new PixelSize(1350, 850), new Vector(144, 144));
+        zoomTarget.Render(sculptureUvRoot); zoomTarget.Save(zoomPath);
+        Console.WriteLine("TEXTURE_UV_ZOOM_CAPTURE|" + zoomPath);
+    }
+}
+sculptureUvRoot.Close(); Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+facts.Add($"z056c|texture=z056c_01|uvTriangles={sculptureTriangles.Length}|zoomSteps=100,300,500,800|scaleTogether={zoomScalePassed}");
+if (!zoomScalePassed) throw new InvalidDataException("Texture pixels and UV outlines do not share the same visible zoom transform at every tested step.");
+if (args.Length == 3 && StringComparer.OrdinalIgnoreCase.Equals(args[2], "uv-zoom-only"))
+{
+    Console.WriteLine("TEXTURE_UV_ZOOM_TEST|result=PASS|model=z056c|texture=z056c_01|zoomSteps=100,300,500,800");
+    return;
+}
 var sharedEntry = byId.SelectMany(pair => pair.result.Textures
         .Where(texture => texture.UsedByModelIds.Count > 1)
         .Select(texture => (pair.entity, pair.result, texture)))

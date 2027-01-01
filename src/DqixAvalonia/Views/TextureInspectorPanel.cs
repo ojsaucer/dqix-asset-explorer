@@ -44,6 +44,11 @@ public sealed class TextureInspectorPanel : UserControl
     public DqixTextureInspectorTexture? SelectedTexture => _selected;
     public bool SurfaceHighlightEnabled => _surfaceToggle.IsChecked == true;
     public int UvOutlineCount => _uvCanvas.Children.Count;
+    public int ZoomLevel => _zoom;
+    public bool TextureFillsDisplayBounds => _image.Stretch == Stretch.Fill;
+    public double TextureDisplayWidth => _image.Width;
+    public double MaximumUvOutlineWidth => _uvCanvas.Children.OfType<Avalonia.Controls.Shapes.Rectangle>()
+        .Select(outline => outline.Width).DefaultIfEmpty(0).Max();
 
     public TextureInspectorPanel(string workspace)
     {
@@ -60,7 +65,7 @@ public sealed class TextureInspectorPanel : UserControl
             Height = 104
         };
 
-        _image = new Image { Stretch = Stretch.None, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        _image = new Image { Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         RenderOptions.SetBitmapInterpolationMode(_image, BitmapInterpolationMode.None);
         _imageCanvas = new Canvas { ClipToBounds = true, MinWidth = 0, MinHeight = 0 };
         _imageCanvas.Children.Add(_image);
