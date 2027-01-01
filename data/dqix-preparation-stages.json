@@ -198,7 +198,8 @@
       ],
       "Scripts": [
         "scripts/DqixPreparationStages.ps1",
-        "scripts/Set-DqixCandidateContext.ps1"
+        "scripts/Set-DqixCandidateContext.ps1",
+        "scripts/DqixWorkspaceSourcePaths.ps1"
       ],
       "Tools": []
     },
@@ -225,7 +226,8 @@
       "Scripts": [
         "scripts/DqixPreparationStages.ps1",
         "scripts/Add-DqixReplacementMetadata.ps1",
-        "scripts/Add-DqixVerifiedRawMetadata.ps1"
+        "scripts/Add-DqixVerifiedRawMetadata.ps1",
+        "scripts/DqixWorkspaceSourcePaths.ps1"
       ],
       "Tools": []
     },

@@ -20,8 +20,9 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+if (!$Workspace) { $Workspace = (Split-Path -Parent $PSScriptRoot) }
 if($VerifiedRawMaterialContexts){
-    & "$PSScriptRoot\Add-DqixVerifiedRawMetadata.ps1" -CandidateDirectory $CandidateDirectory -OutputDirectory $OutputDirectory
+    & "$PSScriptRoot\Add-DqixVerifiedRawMetadata.ps1" -CandidateDirectory $CandidateDirectory -OutputDirectory $OutputDirectory -Workspace $Workspace
     return
 }
 Add-Type -AssemblyName System.Drawing
@@ -29,7 +30,6 @@ if (!('DqixTextureEvidence' -as [type]) -or !('DqixAssetContainers' -as [type]))
     . "$PSScriptRoot\DqixHostCompile.ps1"
     Add-DqixHostAppTypes -Root (Split-Path -Parent $PSScriptRoot) -Paths @()
 }
-if (!$Workspace) { $Workspace = (Split-Path -Parent $PSScriptRoot) }
 $root=[IO.Path]::GetFullPath($Workspace).TrimEnd('\')
 $inputRoot=(Resolve-Path -LiteralPath $CandidateDirectory).Path
 $output=[IO.Path]::GetFullPath($OutputDirectory)

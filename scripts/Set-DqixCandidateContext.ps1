@@ -19,6 +19,8 @@ if(!$LanguageEvidencePath){$LanguageEvidencePath=(Join-Path $PSScriptRoot '..\da
 if(!$Workspace){$Workspace = (Split-Path -Parent $PSScriptRoot)}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'DqixWorkspaceSourcePaths.ps1')
+$workspaceRoot = [IO.Path]::GetFullPath($Workspace)
 
 function Get-DqixContext([string]$Source, [string]$Category) {
     $slots = @{
@@ -117,7 +119,8 @@ foreach ($row in $candidates) {
             throw 'Neutral-language evidence conflicts with an explicit language marker.'
         }
         if (!$approvedSourceHashes.ContainsKey($row.SourcePath)) {
-            $approvedSourceHashes[$row.SourcePath] = (Get-FileHash -LiteralPath $row.SourcePath -Algorithm SHA256).Hash
+            $sourcePath = Resolve-DqixWorkspaceSourcePath -Workspace $workspaceRoot -SourcePath $row.SourcePath
+            $approvedSourceHashes[$row.SourcePath] = (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash
         }
         if ($approvedSourceHashes[$row.SourcePath] -ine $approval.SourceSHA256) {
             throw "Reviewed neutral-language source bytes changed: $($row.Source)"

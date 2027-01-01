@@ -55,3 +55,51 @@ if ($enemy.Count -ne 1 -or $enemy[0].Category -ne 'Monsters') { throw 'Enemy arc
 $minimap=@($rules.Rules|Where-Object { 'data\pack_lv5\minimapt.gp2 > tile.nsbtx' -match $_.Pattern })
 if ($minimap.Count -ne 1 -or $minimap[0].Subcategory -ne 'Minimap') { throw 'Minimap archive rule missing.' }
 Write-Host '3 editable-context rule assertions passed.'
+
+# The reviewed language record stores workspace-relative source paths. Verify the context stage
+# resolves that path under -Workspace even when PowerShell's current directory is elsewhere.
+$relativeEvidence = Get-Content -LiteralPath "$PSScriptRoot\..\data\dqix-language-evidence.json" -Raw | ConvertFrom-Json
+$knownApproval = @($relativeEvidence.Approvals | Where-Object { $_.Source -eq 'data\bin\icon.nsarc > kanoke.nsbmd' }) | Select-Object -First 1
+if ($null -eq $knownApproval -or $knownApproval.SourcePath -cne 'TEXTURE_EXPORT\assets\a001449\files\kanoke.nsbmd') {
+    throw 'The expected workspace-relative language evidence fixture changed.'
+}
+$fixtureRoot = Join-Path ([IO.Path]::GetTempPath()) ('dqix-context-relative-path-' + [Guid]::NewGuid().ToString('N'))
+$fixtureWorkspace = Join-Path $fixtureRoot 'workspace'
+$candidateDirectory = Join-Path $fixtureWorkspace 'TEXTURE_CANDIDATES'
+$texture2dDirectory = Join-Path $fixtureWorkspace 'TEXTURE_2D'
+$fixtureOutput = Join-Path $fixtureWorkspace 'TEXTURE_CONTEXT'
+$fixtureEvidence = Join-Path $fixtureRoot 'language-evidence.json'
+$fixtureSource = Join-Path $fixtureWorkspace $knownApproval.SourcePath
+[IO.Directory]::CreateDirectory((Split-Path -Parent $fixtureSource)) | Out-Null
+[IO.Directory]::CreateDirectory($candidateDirectory) | Out-Null
+[IO.Directory]::CreateDirectory($texture2dDirectory) | Out-Null
+try {
+    [IO.File]::WriteAllBytes($fixtureSource, [Text.Encoding]::UTF8.GetBytes('synthetic workspace-relative source'))
+    $fixtureHash = (Get-FileHash -LiteralPath $fixtureSource -Algorithm SHA256).Hash
+    @([pscustomobject]@{
+        Source = $knownApproval.Source; SourcePath = $knownApproval.SourcePath; Category = 'Unclassified'
+        Language = 'Neutral'; Kind = 'nitro-texture'; OriginalId = 'fixture:relative-source'
+    }) | Export-Csv -LiteralPath (Join-Path $candidateDirectory 'candidates.csv') -NoTypeInformation -Encoding UTF8
+    'Source,SourcePath,OriginalId,Reason' | Set-Content -LiteralPath (Join-Path $candidateDirectory 'review.csv') -Encoding UTF8
+    'Id,Source,Path,Status,Detail' | Set-Content -LiteralPath (Join-Path $texture2dDirectory 'files.csv') -Encoding UTF8
+    [ordered]@{ SchemaVersion = 1; Approvals = @([ordered]@{
+        Source = $knownApproval.Source; SourcePath = $knownApproval.SourcePath; SourceSHA256 = $fixtureHash
+        Language = 'English'; Evidence = 'Synthetic byte-bound path-resolution regression fixture.'
+    }) } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $fixtureEvidence -Encoding UTF8
+
+    $previousLocation = Get-Location
+    try {
+        Set-Location -LiteralPath $fixtureRoot
+        & "$PSScriptRoot\Set-DqixCandidateContext.ps1" -Workspace $fixtureWorkspace `
+            -CandidateDirectory $candidateDirectory -OutputDirectory $fixtureOutput -LanguageEvidencePath $fixtureEvidence | Out-Null
+    } finally {
+        Set-Location -LiteralPath $previousLocation
+    }
+    $resultRow = Import-Csv -LiteralPath (Join-Path $fixtureOutput 'candidates.csv') | Select-Object -First 1
+    if ($null -eq $resultRow -or $resultRow.Language -cne 'English' -or $resultRow.SourcePath -cne $knownApproval.SourcePath) {
+        throw 'Workspace-relative reviewed source did not hash and classify from a different current directory.'
+    }
+    Write-Host 'PASS: workspace-relative reviewed SourcePath resolves under -Workspace from a different current directory.'
+} finally {
+    if (Test-Path -LiteralPath $fixtureRoot) { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force }
+}

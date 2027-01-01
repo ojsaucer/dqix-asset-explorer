@@ -36,9 +36,9 @@ $script:DqixLegacySources = [ordered]@{
         maps       = @('DqixPreparationStages.ps1', 'Export-DqixMapSources.ps1', 'DqixWorkspace.ps1',
             'DqixFileSafety.ps1')
         candidates = @('DqixPreparationStages.ps1', 'Get-DqixTextureCandidates.ps1', 'DqixGraphicsAdmission.ps1')
-        context    = @('DqixPreparationStages.ps1', 'Set-DqixCandidateContext.ps1')
+        context    = @('DqixPreparationStages.ps1', 'Set-DqixCandidateContext.ps1', 'DqixWorkspaceSourcePaths.ps1')
         metadata   = @('DqixPreparationStages.ps1', 'Add-DqixReplacementMetadata.ps1',
-            'Add-DqixVerifiedRawMetadata.ps1')
+            'Add-DqixVerifiedRawMetadata.ps1', 'DqixWorkspaceSourcePaths.ps1')
         library    = @('DqixPreparationStages.ps1', 'Build-DqixTextureLibrary.ps1',
             'DqixCatalogIntegrity.ps1', 'DqixGraphicsAdmission.ps1')
         checkpoint = @('DqixPreparationStages.ps1', 'New-DqixRomCheckpoint.ps1',

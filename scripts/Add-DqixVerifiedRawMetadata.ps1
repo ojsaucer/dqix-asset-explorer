@@ -2,6 +2,8 @@
 if(!$Workspace){$Workspace=Split-Path -Parent $PSScriptRoot}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'DqixWorkspaceSourcePaths.ps1')
+$workspaceRoot=[IO.Path]::GetFullPath($Workspace)
 if(Test-Path -LiteralPath $OutputDirectory){throw 'Verified raw metadata output must be fresh.'}
 Add-Type -AssemblyName System.Drawing
 Add-Type -Path @("$Workspace\src\DqixDesktop\Containers\DqixAssetContainers.cs","$Workspace\src\DqixDesktop\Containers\DqixGpcVerifier.cs","$Workspace\src\DqixDesktop\Export\DqixExportRules.cs","$Workspace\src\DqixDesktop\Graphics\DqixRawMaterialContext.cs","$Workspace\src\DqixDesktop\Graphics\DqixTextureEvidence.cs","$Workspace\DqixTextureCatalog.cs") -ReferencedAssemblies @('System.Drawing','System.Core','System.Web.Extensions',[Management.Automation.PSObject].Assembly.Location)
@@ -14,7 +16,8 @@ foreach($row in $rows){
     $m=$row.ReplacementMetadata|ConvertFrom-Json
     if(!$m.VerifiedRawMaterialContext -or !$m.OriginalIndexProof -or $m.Source -cne $row.Source -or $m.EncodingVerified -or
         $row.Kind -cne 'nitro-texture' -or !$row.OriginalId){throw 'Missing explicit raw material/source proof.'}
-    $sourceHash=(Get-FileHash -LiteralPath $row.SourcePath).Hash.ToLowerInvariant()
+    $sourcePath=Resolve-DqixWorkspaceSourcePath -Workspace $workspaceRoot -SourcePath $row.SourcePath
+    $sourceHash=(Get-FileHash -LiteralPath $sourcePath).Hash.ToLowerInvariant()
     $decoded=Join-Path $Workspace $m.DecodedRelativePath
     if($sourceHash -cne $m.SourceSHA256 -or $row.SourceSHA256 -cne $sourceHash -or
         $m.PaletteSHA256 -cne $sourceHash -or $m.PaletteSource -cne $row.Source){throw 'Source/palette association changed.'}
