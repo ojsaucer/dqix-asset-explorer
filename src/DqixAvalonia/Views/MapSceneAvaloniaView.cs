@@ -1,3 +1,4 @@
+#if WINDOWS
 using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
@@ -784,3 +785,35 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
 
     private static IBrush Brush(string value) => new SolidColorBrush(Color.Parse(value));
 }
+#else
+using Avalonia.Controls;
+using Avalonia.Media;
+
+namespace DqixAvalonia.Views;
+
+/// <summary>Visible platform status for the map scene service on plain net10.0.</summary>
+public sealed class MapSceneAvaloniaView : UserControl, IDisposable
+{
+    public event Action<string>? StatusChanged;
+
+    public MapSceneAvaloniaView(string workspace)
+    {
+        Content = new TextBlock
+        {
+            Text = "Interactive map preview is unavailable on this target because the native map scene service still depends on the Windows adapter. The prepared workspace is open: " + workspace,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = new SolidColorBrush(Color.Parse("#A7B4C2")),
+            Margin = new Avalonia.Thickness(12)
+        };
+    }
+
+    public Task SelectAreaAsync(string area)
+    {
+        const string message = "Interactive map preview is unavailable on this target because the native map scene service still depends on the Windows adapter.";
+        StatusChanged?.Invoke(message);
+        return Task.CompletedTask;
+    }
+
+    public void Dispose() { }
+}
+#endif

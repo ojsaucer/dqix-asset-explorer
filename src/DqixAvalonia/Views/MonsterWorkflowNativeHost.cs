@@ -1,3 +1,4 @@
+#if WINDOWS
 using System.Collections;
 using System.Globalization;
 using System.IO;
@@ -1283,7 +1284,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         var parent = mesh.JointParent[joint];
         _boneFacts.Text = "Joint ID: " + joint.ToString(CultureInfo.InvariantCulture)
             + (parent >= 0 ? "  Parent ID: " + parent.ToString(CultureInfo.InvariantCulture) : "  Parent ID: none")
-            + "\nLocal position: (" + local.OffsetX.ToString("0.000", CultureInfo.InvariantCulture) + ", " + local.OffsetY.ToString("0.000", CultureInfo.InvariantCulture) + ", " + local.OffsetZ.ToString("0.000", CultureInfo.InvariantCulture) + ")"
+            + "\nLocal position: (" + local.M41.ToString("0.000", CultureInfo.InvariantCulture) + ", " + local.M42.ToString("0.000", CultureInfo.InvariantCulture) + ", " + local.M43.ToString("0.000", CultureInfo.InvariantCulture) + ")"
             + "\nLocal rotation quaternion: " + rotation
             + "\nLocal scale: (" + sx.ToString("0.000", CultureInfo.InvariantCulture) + ", " + sy.ToString("0.000", CultureInfo.InvariantCulture) + ", " + sz.ToString("0.000", CultureInfo.InvariantCulture) + ")"
             + "\nPose: " + (_restPoseActive ? "rest" : (clip?.DisplayName ?? "rest")) + " | frame " + (_restPoseActive ? "-" : (_modelBrowser.AnimationFrame + 1).ToString(CultureInfo.InvariantCulture));
@@ -1745,3 +1746,34 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         public override string ToString() => Frames > 0 ? $"{DisplayName} · {Frames} frames" : DisplayName;
     }
 }
+#else
+using Avalonia.Controls;
+using Avalonia.Media;
+
+namespace DqixAvalonia.Views;
+
+/// <summary>Visible platform status for model services that are not yet available on plain net10.0.</summary>
+public sealed class MonsterWorkflowNativeHost : UserControl
+{
+    private readonly TextBlock _status;
+
+    public MonsterWorkflowNativeHost(string workspace)
+    {
+        _status = new TextBlock
+        {
+            Text = "Model preview, animation, Rig & Bones, and texture inspection are unavailable on this target because the native model service still depends on the Windows adapter. The prepared workspace is open: " + workspace,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = new SolidColorBrush(Color.Parse("#A7B4C2")),
+            Margin = new Avalonia.Thickness(12)
+        };
+        Content = _status;
+    }
+
+    public void ShowRigAndBones(bool visible) { }
+    public void ShowTexturesTab(bool visible) { }
+    public void SelectMonsterEntity(string? entityId) { }
+    public void SelectModelCode(string modelCode) { }
+    public void ShowStatusMessage(string message) => _status.Text = message;
+    public void DisposeWorkflow() { }
+}
+#endif
