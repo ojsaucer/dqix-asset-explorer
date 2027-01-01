@@ -65,6 +65,11 @@ function Get-DqixGateSuitePlan {
             -not [string]::IsNullOrWhiteSpace([string]$env:DQIX_PREPARED_WORKSPACE)) {
             $gateArgs = @('-Workspace', [string]$env:DQIX_PREPARED_WORKSPACE)
         }
+        if ($name -ceq 'Test-DqixMapGeometryContract.ps1' -and
+            -not [string]::IsNullOrWhiteSpace([string]$env:DQIX_PREPARED_WORKSPACE)) {
+            $gateArgs = @('-Workspace', [string]$env:DQIX_PREPARED_WORKSPACE)
+            if(-not [string]::IsNullOrWhiteSpace([string]$env:DQIX_APP_EXE)){$gateArgs += @('-Exe',[string]$env:DQIX_APP_EXE)}
+        }
         [void]$specs.Add([pscustomobject]@{
             File = $name
             Path = $path

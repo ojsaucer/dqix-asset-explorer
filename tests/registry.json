@@ -595,15 +595,15 @@
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
-                                     "Workspace":  false,
+                                     "Workspace":  true,
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixMapGeometryContract.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixMapGeometryContract.ps1 -Workspace $env:DQIX_PREPARED_WORKSPACE",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-18"
+                                       "Date":  "2027-01-01"
                                    },
-                      "Note":  "Proves the guards every map geometry and glTF map scene export passes through: a missing options object, an empty map id, a malformed map id, a destination that already holds files, and an area helper that was not startup-bound are each refused with their own message, for both Export and ExportScene. The geometry itself needs the pinned apicula converter and real map assets, so the suite prints named SKIPs for both exports and the skips are not counted as passes. Real geometry is proved by -FamilyProbe map on 2026-12-10 (B01M05, B01M06, B01M07); real scenes are proved by tests/v1-01/Test-DqixMapSceneExport.ps1. 20 assertions, PASS 2026-12-18.",
+                      "Note":  "Runs 26 map geometry/scene contract checks plus real prepared-workspace evidence: B01M05 export verifies OBJ geometry, bounds, archive hashes and overwrite refusal (24 checks); the map scene suite checks C01M14, F02, D13M02, Z05M01, H05, X01M05, F56 and M09M12 (67 checks). Requires DQIX_PREPARED_WORKSPACE and the Release Desktop command host; the pinned Apicula converter is resolved from the checkout or DQIX_APICULA.",
                       "Blocker":  ""
                   },
                   {

@@ -55,18 +55,20 @@ function Same([double]$Left, [double]$Right) { return [Math]::Abs($Left - $Right
 
 $run = Join-Path $env:TEMP ('dqix-mapgeo-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $run | Out-Null
+$exportDirectory = Join-Path $run 'export'
+New-Item -ItemType Directory -Path $exportDirectory | Out-Null
 try {
     $stdout = Join-Path $run 'export.out.txt'
     $stderr = Join-Path $run 'export.err.txt'
     # The application is a window program, so it is started and waited for explicitly.
     $started = Start-Process -FilePath $Exe -Wait -PassThru -WindowStyle Hidden `
-        -ArgumentList @('-MapGeometry', $MapId, '-Workspace', ('"' + $Workspace + '"'), '-Out', ('"' + $run + '"')) `
+        -ArgumentList @('-MapGeometry', $MapId, '-Workspace', ('"' + $Workspace + '"'), '-Out', ('"' + $exportDirectory + '"')) `
         -RedirectStandardOutput $stdout -RedirectStandardError $stderr
     $output = @((Get-Content -LiteralPath $stdout -ErrorAction SilentlyContinue), (Get-Content -LiteralPath $stderr -ErrorAction SilentlyContinue))
     Assert ($started.ExitCode -eq 0) "map geometry export failed: $($output -join ' ')"
-    $modelObj = Join-Path $run ($MapId + '.model.obj')
-    $collisionObj = Join-Path $run ($MapId + '.collision.obj')
-    $reportPath = Join-Path $run ($MapId + '.map.json')
+    $modelObj = Join-Path $exportDirectory ($MapId + '.model.obj')
+    $collisionObj = Join-Path $exportDirectory ($MapId + '.collision.obj')
+    $reportPath = Join-Path $exportDirectory ($MapId + '.map.json')
     foreach ($path in @($modelObj, $collisionObj, $reportPath)) { Assert (Test-Path -LiteralPath $path -PathType Leaf) "expected file missing: $path" }
 
     $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
@@ -99,7 +101,7 @@ try {
     }
     else {
         $collisionText = [IO.File]::ReadAllText($collisionObj)
-        Assert ($collisionText -match 'no collision model geometry') 'an empty collision file must say so'
+        Assert ($collisionText -match 'no placed readable \.col2 collision surface') 'an empty collision file must say the area''s readable .col2 surface is not available'
         Write-Host ("Collision geometry: none decoded for {0} ({1} collision resource(s) named). The collision surface is the area's .col2 file, which is not decoded by this tool." -f $MapId, $report.Counts.CollisionResources)
     }
 
@@ -107,7 +109,7 @@ try {
     $againOut = Join-Path $run 'again.out.txt'
     $againErr = Join-Path $run 'again.err.txt'
     $again = Start-Process -FilePath $Exe -Wait -PassThru -WindowStyle Hidden `
-        -ArgumentList @('-MapGeometry', $MapId, '-Workspace', ('"' + $Workspace + '"'), '-Out', ('"' + $run + '"')) `
+        -ArgumentList @('-MapGeometry', $MapId, '-Workspace', ('"' + $Workspace + '"'), '-Out', ('"' + $exportDirectory + '"')) `
         -RedirectStandardOutput $againOut -RedirectStandardError $againErr
     $againText = (@((Get-Content -LiteralPath $againOut -ErrorAction SilentlyContinue), (Get-Content -LiteralPath $againErr -ErrorAction SilentlyContinue))) -join ' '
     Assert ($again.ExitCode -ne 0) 'a second export into the same folder must refuse'
