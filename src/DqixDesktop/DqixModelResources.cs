@@ -466,7 +466,7 @@ public static class DqixExportMaterialAlpha
         anyAlpha = partialAlpha = zeroAlpha = false;
         try
         {
-            DqixModelTexture texture = DqixModelTexture.FromFile(path);
+            DqixModelTexture texture = DqixModelWindowsGeometry.LoadTexture(path);
             TextureStats(texture.Pixels, out anyAlpha, out partialAlpha, out zeroAlpha);
         }
         catch (Exception) { }

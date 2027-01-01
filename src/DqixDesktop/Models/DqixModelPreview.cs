@@ -4136,7 +4136,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         // unreadable, return null so the rasterizer shows the missing-texture marker; never
         // substitute the rest/base texture for a different material frame.
         DqixModelTexture texture = LoadPartTexture(part, part.TexturePath, false);
-        if (texture != null) texture.ApplyAddressing(part);
+        if (texture != null) DqixModelWindowsGeometry.ApplyAddressing(texture, part);
         return texture;
     }
     DqixModelTexture LoadPartTexture(DqixModelPart part, string path, bool isBase)
@@ -4168,7 +4168,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                         catch { }
                     }
                 }
-                texture = DqixModelTexture.FromFile(path);
+                texture = DqixModelWindowsGeometry.LoadTexture(path);
                 textureByPath[path] = texture;
                 lastTextureError = null;
                 return texture;

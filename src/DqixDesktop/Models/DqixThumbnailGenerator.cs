@@ -674,8 +674,8 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                     using (Bitmap atlas = DqixModelResources.PreviewTextureSampling(part, binding.Pixels, binding.Address,
                         token, true, out atlasWidth, out atlasHeight, out nativeSampling))
                     {
-                        DqixModelTexture texture = DqixModelTexture.FromBitmap(nativeSampling ? binding.Pixels : atlas);
-                        texture.ApplyAddressing(part);
+                        DqixModelTexture texture = DqixModelWindowsGeometry.LoadTextureFromBitmap(nativeSampling ? binding.Pixels : atlas);
+                        DqixModelWindowsGeometry.ApplyAddressing(texture, part);
                         textures[part.MaterialIndex] = texture;
                     }
                 }
@@ -1095,8 +1095,8 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                     if (!String.IsNullOrEmpty(part.TextureSHA256) &&
                         !String.Equals(DqixModelResources.Hash(part.TexturePath, token), part.TextureSHA256, StringComparison.OrdinalIgnoreCase))
                         continue;
-                    decoded = DqixModelTexture.FromFile(part.TexturePath);
-                    decoded.ApplyAddressing(part);
+                    decoded = DqixModelWindowsGeometry.LoadTexture(part.TexturePath);
+                    DqixModelWindowsGeometry.ApplyAddressing(decoded, part);
                     texturesByPath[textureKey] = decoded;
                 }
                 textures[part.MaterialIndex] = decoded;
