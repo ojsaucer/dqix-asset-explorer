@@ -184,13 +184,10 @@ public partial class MainWindow : Window
             _modelBrowser.ModelLoaded -= OnModelBrowserStateChanged;
             _modelBrowser.SelectionChanged -= OnModelBrowserStateChanged;
             _modelBrowser.IndexReadyChanged -= OnModelBrowserStateChanged;
-            _modelBrowser.Dispose();
-            _modelBrowser = null;
         }
+        DisposeModelPreview();
         _modelStartup?.Dispose();
         _modelStartup = null;
-        _monsterWorkflowHost?.DisposeWorkflow();
-        _monsterWorkflowHost = null;
         _mapSceneView?.Dispose();
         _mapSceneView = null;
         PersistLayout();
@@ -297,6 +294,12 @@ public partial class MainWindow : Window
                     _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
                 else if (e.PropertyName == nameof(MainWindowViewModel.IsModelsPage) && _vm.IsModelsPage)
                     _monsterWorkflowHost.SelectModelCode(SelectedModelCode());
+                if (e.PropertyName == nameof(MainWindowViewModel.ShowModelWorkspace) && _vm.ShowModelWorkspace)
+                {
+                    _modelBrowser?.ResumeScheduling();
+                    if (_vm.IsMonstersPage) _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
+                    else if (_vm.IsModelsPage) _monsterWorkflowHost.SelectModelCode(SelectedModelCode());
+                }
             }
         }
         if (e.PropertyName is nameof(MainWindowViewModel.ShowMapBrowser) or nameof(MainWindowViewModel.IsMapsPage))
@@ -627,6 +630,20 @@ public partial class MainWindow : Window
     }
 
     private void CloseModelPreview()
+    {
+        var browser = _modelBrowser;
+        if (browser is null) return;
+        browser.CancelPending();
+        browser.BeginCloseDrain();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!browser.IsQuiescent && clock.ElapsedMilliseconds < 5000)
+            Thread.Sleep(5);
+        browser.ClearRenderTarget();
+        _monsterWorkflowHost?.ResetForClose();
+        ModelWorkflowContainer.IsVisible = false;
+    }
+
+    private void DisposeModelPreview()
     {
         var browser = _modelBrowser;
         var host = _monsterWorkflowHost;

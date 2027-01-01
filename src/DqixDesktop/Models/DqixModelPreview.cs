@@ -2672,6 +2672,14 @@ public sealed class DqixModelBrowser : Forms.UserControl
         UpdateAnimationControls();
     }
 
+    public void ClearRenderTarget()
+    {
+        if (disposed) return;
+        gpuViewport?.ResetSceneAndTarget();
+        ReleaseRenderBitmaps();
+        if (surface != null) surface.Image = null;
+    }
+
     public void CancelPending() { CancelPending(false); }
 
     void CancelPending(bool keepAnimationLayout)
@@ -8806,6 +8814,24 @@ public sealed class DqixGpuViewport : IDisposable
                 || material.Disposition != disposition || material.DiffuseColor != new System.Numerics.Vector4(r, g, b, a)) return false;
         }
         return true;
+    }
+
+    public void ResetSceneAndTarget()
+    {
+        if (disposed) return;
+        VerifyOwnerThread();
+        var current = backend;
+        if (current != null)
+        {
+            try { current.ReleaseScene(); current.ReleaseRenderTarget(); }
+            catch (Exception) { }
+            finally { try { current.ReleaseCurrent(); } catch (Exception) { } }
+        }
+        scene = null;
+        sceneMesh = null;
+        rgbaCache.Clear();
+        textureByKey.Clear(); partSources.Clear(); partInfos.Clear(); materialSources.Clear();
+        materialAnimated = false;
     }
 
     public void Dispose()

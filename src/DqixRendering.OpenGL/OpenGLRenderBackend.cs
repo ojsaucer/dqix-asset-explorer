@@ -1676,6 +1676,8 @@ void main() {
             target = null;
         }
 
+        public void ReleaseRenderTarget() { ReleaseTarget(); }
+
         public void ReleaseScene()
         {
             if (initialized && context != null)

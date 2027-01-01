@@ -60,6 +60,15 @@ public sealed class ModelViewport : Control
 
     }
 
+    public void ClearFrame()
+    {
+        _frame?.Dispose();
+        _frame = null;
+        _backend = "unavailable";
+        _reason = "No renderer frame has been presented.";
+        InvalidateVisual();
+    }
+
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);

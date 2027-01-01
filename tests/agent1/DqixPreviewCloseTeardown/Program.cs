@@ -46,6 +46,10 @@ internal static class Program
         Convert.ToString(instance?.GetType().GetProperty(name, Flags)?.GetValue(instance)
             ?? instance?.GetType().GetField(name, Flags)?.GetValue(instance), CultureInfo.InvariantCulture) ?? "";
 
+    static object ReadObject(object instance, string name) =>
+        instance?.GetType().GetProperty(name, Flags)?.GetValue(instance)
+            ?? instance?.GetType().GetField(name, Flags)?.GetValue(instance);
+
     static MonsterWorkflowNativeHost Host(MainWindow window) => Field(window, "_monsterWorkflowHost") as MonsterWorkflowNativeHost;
     static object Browser(MainWindow window) => Field(window, "_modelBrowser");
     static ModelViewport Viewport(MonsterWorkflowNativeHost host) => Field(host, "_viewport") as ModelViewport;
@@ -68,14 +72,18 @@ internal static class Program
         throw new TimeoutException("Timed out waiting for " + description + ". " + status());
     }
 
-    static async Task<MonsterWorkflowNativeHost> WaitForLoadedPreviewAsync(MainWindow window, MainWindowViewModel viewModel, string modelCode, MonsterWorkflowNativeHost differentFrom)
+    static async Task<MonsterWorkflowNativeHost> WaitForLoadedPreviewAsync(MainWindow window, MainWindowViewModel viewModel, string modelCode, MonsterWorkflowNativeHost expectedHost, object expectedBrowser)
     {
         await WaitUntilAsync(() =>
         {
             var host = Host(window);
             var browser = Browser(window);
             var viewport = host is null ? null : Viewport(host);
-            return host is not null && host != differentFrom && browser is not null
+            return host is not null
+                && (expectedHost is null || ReferenceEquals(host, expectedHost))
+                && browser is not null
+                && (expectedBrowser is null || ReferenceEquals(browser, expectedBrowser))
+                && !ReadBool(browser, "IsDisposed")
                 && ReadBool(browser, "IndexReady")
                 && string.Equals(host.SelectedModelCode, modelCode, StringComparison.OrdinalIgnoreCase)
                 && host.RenderedPartCount > 0
@@ -133,37 +141,62 @@ internal static class Program
                 await WaitUntilAsync(() => viewModel.HasWorkspace && viewModel.BrowserItems.Count > 0 && viewModel.SelectedAsset is not null,
                     TimeSpan.FromMinutes(5), "monster list loaded", () => "items=" + viewModel.BrowserItems.Count + ";error=" + (viewModel.LoadError ?? "none"));
                 if (!string.IsNullOrEmpty(viewModel.LoadError)) throw new InvalidDataException("Workspace load error: " + viewModel.LoadError);
-                var oldHost = await WaitForLoadedPreviewAsync(window, viewModel, "z000a", null);
+                var oldHost = await WaitForLoadedPreviewAsync(window, viewModel, "z000a", null, null);
                 var oldBrowser = Browser(window);
                 var container = window.FindControl<Panel>("ModelWorkflowContainer") ?? throw new InvalidOperationException("ModelWorkflowContainer is missing.");
+                var oldViewport = Viewport(oldHost);
                 var oldGpuViewport = Field(oldBrowser, "gpuViewport");
-                Check(oldGpuViewport is not null && !ReadBool(oldBrowser, "IsDisposed"), "preview is open with a live renderer before the close");
+                Check(oldGpuViewport is not null && !ReadBool(oldBrowser, "IsDisposed") && !ReadBool(oldHost, "_disposed"), "preview is open with a live reusable browser and renderer");
 
                 var files = viewModel.Tabs.FirstOrDefault(tab => tab.Kind == TabKind.Files)
                     ?? throw new InvalidOperationException("Files tab is missing.");
+                var preview = viewModel.Tabs.FirstOrDefault(tab => tab.Kind == TabKind.Preview)
+                    ?? throw new InvalidOperationException("Preview tab is missing.");
+                for (var cycle = 1; cycle <= 5; cycle++)
+                {
+                    viewModel.SelectTabCommand.Execute(files);
+                    await WaitUntilAsync(() => viewModel.ActiveTab?.Kind == TabKind.Files && !viewModel.ShowModelWorkspace && !container.IsVisible,
+                        TimeSpan.FromSeconds(30), "preview closed with Files tab cycle " + cycle,
+                        () => "tab=" + viewModel.ActiveTab?.Kind + ";show=" + viewModel.ShowModelWorkspace + ";container=" + container.IsVisible);
+                    await Task.Delay(150);
+                    Forms.Application.DoEvents();
+
+                    Check(ReferenceEquals(Browser(window), oldBrowser) && ReferenceEquals(Host(window), oldHost),
+                        "cycle " + cycle + ": closing keeps the same browser and host instances");
+                    Check(ReferenceEquals(Field(oldHost, "_viewport"), oldViewport) && ReferenceEquals(Field(oldBrowser, "gpuViewport"), oldGpuViewport),
+                        "cycle " + cycle + ": closing keeps the same renderer and viewport instances");
+                    Check(container.Children.OfType<MonsterWorkflowNativeHost>().Contains(oldHost) && !ReadBool(oldBrowser, "IsDisposed") && !ReadBool(oldHost, "_disposed"),
+                        "cycle " + cycle + ": closing keeps the host attached and does not dispose browser or host");
+                    Check(ReadBool(oldBrowser, "IsQuiescent") && !ReadBool(oldBrowser, "PrewarmRunning") && ReadObject(oldBrowser, "CurrentResult") is null && ReadObject(oldBrowser, "CurrentContext") is null,
+                        "cycle " + cycle + ": closing leaves no running work and clears the loaded model");
+                    Check(Field(oldViewport, "_frame") is null && Field(oldHost, "_pendingFrameClock") is null,
+                        "cycle " + cycle + ": closing clears the render target and pending frame state");
+
+                    viewModel.SelectTabCommand.Execute(preview);
+                    await WaitUntilAsync(() => viewModel.ActiveTab?.Kind == TabKind.Preview && viewModel.ShowModelWorkspace && container.IsVisible,
+                        TimeSpan.FromSeconds(30), "preview tab reopened cycle " + cycle,
+                        () => "tab=" + viewModel.ActiveTab?.Kind + ";show=" + viewModel.ShowModelWorkspace + ";container=" + container.IsVisible);
+                    await WaitForLoadedPreviewAsync(window, viewModel, "z000a", oldHost, oldBrowser);
+                    Check(ReferenceEquals(Browser(window), oldBrowser) && ReferenceEquals(Host(window), oldHost) && ReferenceEquals(Field(oldHost, "_viewport"), oldViewport) && ReferenceEquals(Field(oldBrowser, "gpuViewport"), oldGpuViewport),
+                        "cycle " + cycle + ": reopening reuses the same browser, host and renderer instances");
+                }
+
                 viewModel.SelectTabCommand.Execute(files);
                 await WaitUntilAsync(() => viewModel.ActiveTab?.Kind == TabKind.Files && !viewModel.ShowModelWorkspace && !container.IsVisible,
-                    TimeSpan.FromSeconds(30), "preview closed with Files tab",
+                    TimeSpan.FromSeconds(30), "preview closed after five cycles",
                     () => "tab=" + viewModel.ActiveTab?.Kind + ";show=" + viewModel.ShowModelWorkspace + ";container=" + container.IsVisible);
                 await Task.Delay(150);
                 Forms.Application.DoEvents();
+                Check(ReadBool(oldBrowser, "IsQuiescent") && ReadObject(oldBrowser, "CurrentResult") is null && ReferenceEquals(Browser(window), oldBrowser) && ReferenceEquals(Host(window), oldHost),
+                    "after 5 open/close cycles the browser and renderer are the same instances with nothing running");
 
-                Check(Browser(window) is null && Host(window) is null, "closing the preview clears the window's model browser and preview host");
-                Check(!container.Children.OfType<MonsterWorkflowNativeHost>().Any(), "closing the preview detaches the old host from the preview container");
-                Check(ReadBool(oldBrowser, "IsDisposed") && Field(oldBrowser, "gpuViewport") is null, "closing the preview disposes the old browser renderer");
-                Check(ReadBool(oldBrowser, "IsQuiescent"), "closing the preview leaves the old browser thumbnail and render workers quiescent");
-                Check(ReadBool(oldHost, "_disposed"), "closing the preview unsubscribes the old host through DisposeWorkflow");
-
-                var preview = viewModel.Tabs.FirstOrDefault(tab => tab.Kind == TabKind.Preview)
-                    ?? throw new InvalidOperationException("Preview tab is missing.");
-                viewModel.SelectTabCommand.Execute(preview);
-                await WaitUntilAsync(() => viewModel.ActiveTab?.Kind == TabKind.Preview && viewModel.ShowModelWorkspace && container.IsVisible,
-                    TimeSpan.FromSeconds(30), "preview tab reopened",
-                    () => "tab=" + viewModel.ActiveTab?.Kind + ";show=" + viewModel.ShowModelWorkspace + ";container=" + container.IsVisible);
-                var newHost = await WaitForLoadedPreviewAsync(window, viewModel, "z000a", oldHost);
-                var newBrowser = Browser(window);
-                Check(newHost is not null && !ReferenceEquals(newHost, oldHost), "reopening the preview creates a fresh host");
-                Check(newBrowser is not null && !ReferenceEquals(newBrowser, oldBrowser) && !ReadBool(newBrowser, "IsDisposed"), "reopening the preview creates a fresh live browser renderer");
+                window.Close();
+                await Task.Delay(150);
+                Forms.Application.DoEvents();
+                Check(ReadBool(oldBrowser, "IsDisposed") && Field(oldBrowser, "gpuViewport") is null && ReadBool(oldBrowser, "IsQuiescent"),
+                    "window close disposes the browser renderer and leaves it quiescent");
+                Check(ReadBool(oldHost, "_disposed") && Browser(window) is null && Host(window) is null && !container.Children.OfType<MonsterWorkflowNativeHost>().Any(),
+                    "window close unsubscribes the host and clears the preview references and container");
                 Console.WriteLine("PREVIEW_CLOSE_TEARDOWN|checks=" + checks + ";result=PASS");
             }
             catch (Exception error)
