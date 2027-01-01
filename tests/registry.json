@@ -4255,16 +4255,16 @@
 
                                         ],
                       "Params":  {
-                                     "RomPath":  false,
+                                     "RomPath":  true,
                                      "Checkpoint":  false,
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixSymbolNativeAudit.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixSymbolNativeAudit.ps1 -RomPath $env:DQIX_ROM_PATH",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-08",
-                                       "DurationSeconds":  9.2
+                                       "Date":  "2027-01-01",
+                                       "DurationSeconds":  14.0
                                    }
                   },
                   {

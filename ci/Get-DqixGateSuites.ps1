@@ -53,6 +53,10 @@ function Get-DqixGateSuitePlan {
             -not [string]::IsNullOrWhiteSpace([string]$env:DQIX_PREPARED_WORKSPACE)) {
             $gateArgs = @('-Workspace', [string]$env:DQIX_PREPARED_WORKSPACE)
         }
+        if ($name -ceq 'Test-DqixSymbolNativeAudit.ps1' -and
+            -not [string]::IsNullOrWhiteSpace([string]$env:DQIX_ROM_PATH)) {
+            $gateArgs = @('-RomPath', [string]$env:DQIX_ROM_PATH)
+        }
         [void]$specs.Add([pscustomobject]@{
             File = $name
             Path = $path
