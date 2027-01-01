@@ -20,9 +20,8 @@ public sealed class DqixAreaBankChainCore
 
     public sealed class Bank
     {
-        public string Area, Name, MemberName;
+        public string Area, Name, MemberName, ArchivePath;
         public int ArchiveIndex, Offset, StoredLength;
-        public byte[] Bytes;
     }
 
     readonly Dictionary<string, Binding> byModel = new Dictionary<string, Binding>(StringComparer.OrdinalIgnoreCase);
@@ -30,11 +29,39 @@ public sealed class DqixAreaBankChainCore
     readonly HashSet<string> sharedMembers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, List<Bank>> banksByArea = new Dictionary<string, List<Bank>>(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, string> areaAmblPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, byte[]> bankByteCache = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
 
     public string MapRoot { get; private set; }
     public int AreaCount { get; private set; }
     public int ArchivePairs { get; private set; }
     public int DeclarationCount { get; private set; }
+
+    public static string MapRootOf(string workspace)
+    {
+        if (String.IsNullOrWhiteSpace(workspace)) return null;
+        string root = Path.GetFullPath(workspace);
+        var candidates = new List<string>
+        {
+            Path.Combine(root, "data", "data", "map"),
+            Path.Combine(root, "UNPACKED", "data", "data", "map")
+        };
+        try
+        {
+            string[] folders = Directory.GetDirectories(root);
+            Array.Sort(folders, StringComparer.OrdinalIgnoreCase);
+            foreach (string folder in folders)
+            {
+                candidates.Add(Path.Combine(folder, "data", "data", "map"));
+                candidates.Add(Path.Combine(folder, "UNPACKED", "data", "data", "map"));
+                candidates.Add(Path.Combine(folder, "data", "data", "map", "map"));
+            }
+        }
+        catch (IOException) { }
+        foreach (string candidate in candidates)
+            try { if (Directory.Exists(candidate) && Directory.GetFiles(candidate, "*.ambl", SearchOption.TopDirectoryOnly).Length > 0) return candidate; }
+            catch (IOException) { }
+        return null;
+    }
 
     DqixAreaBankChainCore(string mapRoot) { MapRoot = mapRoot; }
 
@@ -118,7 +145,7 @@ public sealed class DqixAreaBankChainCore
             var areaBanks = new List<Bank>(storedBanks.Count);
             foreach (var member in storedBanks)
                 areaBanks.Add(new Bank { Area = area, Name = Path.GetFileNameWithoutExtension(member.Name), MemberName = member.Name,
-                    ArchiveIndex = member.Index, Offset = member.Offset, StoredLength = member.StoredLength, Bytes = member.Data });
+                    ArchivePath = amblPath, ArchiveIndex = member.Index, Offset = member.Offset, StoredLength = member.StoredLength });
             banksByArea[area] = areaBanks;
 
             foreach (var member in amdj.Members.Values)
@@ -181,5 +208,18 @@ public sealed class DqixAreaBankChainCore
         string area = AreaFor(modelName);
         List<Bank> banks;
         return area != null && banksByArea.TryGetValue(area, out banks) ? banks.AsReadOnly() : Array.Empty<Bank>();
+    }
+
+    public byte[] ReadBankBytes(Bank bank, CancellationToken token)
+    {
+        if (bank == null) return null;
+        string key = bank.ArchivePath + "|" + bank.MemberName;
+        byte[] cached;
+        if (bankByteCache.TryGetValue(key, out cached)) return cached;
+        DqixAreaArchiveReader.Archive archive = DqixAreaArchiveReader.ReadArchive(bank.ArchivePath, token);
+        DqixAreaArchiveReader.Member member;
+        if (!archive.Members.TryGetValue(bank.MemberName, out member)) return null;
+        bankByteCache[key] = member.Data;
+        return member.Data;
     }
 }
