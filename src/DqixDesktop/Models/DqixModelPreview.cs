@@ -4044,7 +4044,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
         raster.ProjectionMode = (DqixModelProjectionMode)(int)session.ProjectionMode;
         raster.OrthographicSize = session.OrthographicSize;
         center = new Point3D(session.ModelCenter.X, session.ModelCenter.Y, session.ModelCenter.Z);
-        radius = session.ModelRadius; yaw = session.Yaw; pitch = session.Pitch; distance = session.Distance;
+        radius = session.ModelRadius;
+        // Keep the browser's double-precision camera values when the session reports only the
+        // expected float conversion noise. Meaningful external camera changes still become the
+        // browser state, while a reset to pitch 0.15 remains 0.15 instead of 0.150000006.
+        if (Math.Abs(yaw - session.Yaw) > 0.000001) yaw = session.Yaw;
+        if (Math.Abs(pitch - session.Pitch) > 0.000001) pitch = session.Pitch;
+        if (Math.Abs(distance - session.Distance) > 0.000001) distance = session.Distance;
         if (surface != null)
         {
             surface.BackColor = System.Drawing.Color.FromArgb(raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
