@@ -36,8 +36,10 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly TextBlock _selectionNote;
     private readonly Slider _frameSlider;
     private readonly TextBlock _frameLabel;
+    private readonly TextBlock _timeReadout;
     private readonly ComboBox _speedPicker;
     private readonly ToggleButton _loopToggle;
+    private readonly ToggleButton _appearThenStandToggle;
     private readonly ToggleButton _lightingToggle;
     private readonly ToggleButton _wireframeToggle;
     private readonly ToggleButton _texturesToggle;
@@ -48,7 +50,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly StackPanel _partVisibilityItems;
     private readonly Border _partVisibilityPanel;
     private readonly Button _playButton;
-    private readonly Button _pauseButton;
+    private readonly Button _exportClipButton;
     private readonly Button _previousFrameButton;
     private readonly Button _nextFrameButton;
     private readonly ListBox _animationList;
@@ -210,12 +212,16 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _selectionNote.TextWrapping = TextWrapping.Wrap;
 
         _frameSlider = new Slider { Minimum = 0, Maximum = 0, Width = 112, IsEnabled = false, VerticalAlignment = VerticalAlignment.Center };
-        _frameLabel = NewText("0 / 0", 10, FontWeight.Normal);
+        _frameLabel = NewText("Frame 0 / 0", 10, FontWeight.Normal);
         _frameLabel.Foreground = Brush("#A7B4C2");
+        _timeReadout = NewText("0.00 / 0.00 s", 10, FontWeight.Normal);
+        _timeReadout.Foreground = Brush("#A7B4C2");
         _speedPicker = new ComboBox { Width = 68, IsEnabled = true, SelectedIndex = 1 };
         foreach (var speed in new[] { "0.5x", "1x", "2x", "4x", "8x" }) _speedPicker.Items.Add(speed);
         _speedPicker.SelectedIndex = 1;
         _loopToggle = Toggle("Loop");
+        _appearThenStandToggle = Toggle("Appear → Stand");
+        _exportClipButton = Button("Export clip");
         _lightingToggle = Toggle("Lighting");
         _wireframeToggle = Toggle("Wireframe");
         _texturesToggle = Toggle("Textures");
@@ -224,7 +230,6 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _restPoseToggle = Toggle("Rest pose");
         _partsToggle = Toggle("Parts");
         _playButton = Button("Play");
-        _pauseButton = Button("Pause");
         _previousFrameButton = Button("◀|", () => StepFrame(-1));
         _nextFrameButton = Button("|▶", () => StepFrame(1));
         _animationList = new ListBox { MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
@@ -273,15 +278,16 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             AllowAutoHide = true
         };
 
-        var playbackRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        playbackRow.Children.Add(_previousFrameButton);
-        playbackRow.Children.Add(_playButton);
-        playbackRow.Children.Add(_pauseButton);
-        playbackRow.Children.Add(_nextFrameButton);
-        _frameSlider.Width = 190;
-        playbackRow.Children.Add(_frameSlider);
-        playbackRow.Children.Add(_frameLabel);
-        playbackRow.Children.Add(_speedPicker);
+        var playbackRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,*,Auto,Auto,Auto,Auto,Auto,Auto"), ColumnSpacing = 5 };
+        _frameSlider.Width = 240;
+        var playbackControls = new Control[] { _previousFrameButton, _playButton, _nextFrameButton, _frameSlider,
+            _frameLabel, _timeReadout, _speedPicker, _loopToggle, _appearThenStandToggle, _exportClipButton };
+        for (var index = 0; index < playbackControls.Length; index++)
+        {
+            playbackControls[index].VerticalAlignment = VerticalAlignment.Center;
+            playbackRow.Children.Add(playbackControls[index]);
+            Grid.SetColumn(playbackControls[index], index);
+        }
         _viewportControls = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto"), RowSpacing = 3 };
         _viewportControls.Children.Add(playbackRow);
         _viewportControls.Children.Add(actionScroll);
@@ -297,7 +303,6 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         var resetButton = CompactButton("Reset", AlignCameraToThumbnailRecipe);
         var lightButton = CompactToggle("Light", _lightingToggle);
         var wireButton = CompactToggle("Wire", _wireframeToggle);
-        var loopButton = CompactToggle("Loop", _loopToggle);
         var textureButton = CompactToggle("Tex", _texturesToggle);
         var floorButton = CompactToggle("Floor", _floorToggle);
         var cameraPreset = new ComboBox { Width = 82, SelectedIndex = 0, VerticalAlignment = VerticalAlignment.Center };
@@ -309,7 +314,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _viewportSettingsNotice = CompactButton("Background / projection: not yet available", () => { });
         _viewportSettingsNotice.IsEnabled = false;
         ToolTip.SetTip(_viewportSettingsNotice, "Waiting for the shared GPU preview session settings API.");
-        foreach (var control in new Control[] { fitButton, resetButton, lightButton, wireButton, loopButton,
+        foreach (var control in new Control[] { fitButton, resetButton, lightButton, wireButton,
                      textureButton, floorButton, cameraPreset, pngButton, _expandViewportButton, _viewportSettingsNotice })
         {
             control.Margin = new Thickness(2);
@@ -399,12 +404,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _modelBrowser.UseSelectedTextureOnly(false);
         _modelBrowser.ShowAnimationsPanel = false;
         UpdateViewportRenderSize();
-        _playButton.Click += (_, _) => PlaySelectedClip();
-        _pauseButton.Click += (_, _) =>
-        {
-            _oneShotCompletionExpected = false;
-            _modelBrowser.PauseAnimation();
-        };
+        _playButton.Click += (_, _) => TogglePlayback();
+        _exportClipButton.Click += (_, _) => _ = ExportSelectedClipAsync();
         _speedPicker.SelectionChanged += (_, _) =>
         {
             if (_updatingControls || _speedPicker.SelectedItem is not string speed) return;
@@ -429,6 +430,16 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             else if (active is not null && !isStand)
             {
                 BeginOneShot(active, restart: false);
+            }
+        };
+        _appearThenStandToggle.IsChecked = true;
+        _appearThenStandToggle.IsCheckedChanged += (_, _) =>
+        {
+            if (_updatingControls || _appearThenStandToggle.IsChecked == true) return;
+            if (CurrentClipChoice is { } active && StringComparer.Ordinal.Equals(active.Name, ChooseAppearClip(_clipButtons.Select(pair => pair.Clip).ToArray())?.Name))
+            {
+                if (_standClip is not null) PlayStand(restart: true);
+                else { _modelBrowser.ClearClip(); SetRestPoseState(true); }
             }
         };
         _lightingToggle.IsChecked = _modelBrowser.Lighting;
@@ -1116,10 +1127,86 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         else BeginOneShot(clip, restart: false);
     }
 
+    private void TogglePlayback()
+    {
+        if (_modelBrowser.IsAnimating)
+        {
+            _oneShotCompletionExpected = false;
+            _modelBrowser.PauseAnimation();
+            UpdateFrameReadout();
+            return;
+        }
+        if (CurrentClipChoice is not { } clip) { PlaySelectedClip(); return; }
+        if (IsStand(clip.Name)) PlayStand(restart: false);
+        else if (_userLoopEnabled) BeginLoop(clip, restart: false);
+        else BeginOneShot(clip, restart: false);
+        UpdateFrameReadout();
+    }
+
+    public bool HandleAnimationShortcut(Key key, KeyModifiers modifiers = KeyModifiers.None)
+    {
+        if (!_pageGrid.IsVisible || !_previewPage.IsVisible || _showTextures || _modelBrowser.CurrentResult?.Mesh is null) return false;
+        var shortcut = AnimationPlaybackControls.Resolve(key, textInputFocused: false, modifiers: modifiers);
+        switch (shortcut.Action)
+        {
+            case AnimationControlAction.TogglePlayback: TogglePlayback(); return true;
+            case AnimationControlAction.PreviousFrame: StepFrame(-1); return true;
+            case AnimationControlAction.NextFrame: StepFrame(1); return true;
+            case AnimationControlAction.FirstFrame: SetFrame(0); return true;
+            case AnimationControlAction.LastFrame: SetFrame((CurrentClipChoice?.Frames ?? 1) - 1); return true;
+            case AnimationControlAction.ToggleLoop: _loopToggle.IsChecked = AnimationPlaybackControls.ToggleLoop(_loopToggle.IsChecked == true); return true;
+            case AnimationControlAction.FitModel:
+                _preserveCameraOnViewportResize = false;
+                _modelBrowser.Fit();
+                return true;
+            case AnimationControlAction.SelectClip:
+                if (shortcut.ClipIndex < 0 || shortcut.ClipIndex >= _clipButtons.Count) return false;
+                PlayClipOnce(_clipButtons[shortcut.ClipIndex].Clip, restart: true);
+                return true;
+            default: return false;
+        }
+    }
+
+    private void SetFrame(int frame)
+    {
+        if (_restPoseActive) return;
+        var clip = CurrentClipChoice;
+        if (clip is null || clip.Frames <= 0) return;
+        _oneShotCompletionExpected = false;
+        _modelBrowser.ScrubAnimation(Math.Clamp(frame, 0, clip.Frames - 1));
+        UpdateFrameReadout();
+    }
+
+    private async Task ExportSelectedClipAsync()
+    {
+        var clipChoice = CurrentClipChoice;
+        var clips = _modelBrowser.CurrentResult?.Mesh?.Clips;
+        var clip = clipChoice is null ? null : clips?.FirstOrDefault(item => StringComparer.Ordinal.Equals(item.Name, clipChoice.Name));
+        if (clip is null) { _selectionNote.Text = "Selected clip export refused: no decoded clip data is available."; return; }
+        var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (provider is null) { _selectionNote.Text = "Clip export picker is unavailable."; return; }
+        var file = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export decoded animation clip JSON",
+            SuggestedFileName = (string.IsNullOrWhiteSpace(clip.Name) ? "animation" : clip.Name) + ".json",
+            DefaultExtension = "json",
+            FileTypeChoices = new[] { new FilePickerFileType("JSON animation clip") { Patterns = new[] { "*.json" } } }
+        });
+        var path = file?.TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(path)) return;
+        try
+        {
+            var written = AnimationPlaybackControls.ExportClip(clip, path, out var message);
+            _selectionNote.Text = written is null ? message : "Exported decoded clip: " + Path.GetFileName(written);
+        }
+        catch (Exception ex) { _selectionNote.Text = "Clip export refused: " + ex.Message; }
+    }
+
     // Monster Autoplay: Appear plays once, then Stand (or idle) loops. Picked actions play
     // once and return to that loop unless the user has enabled Loop.
     private void StartMonsterAutoplay(ClipChoice? appear)
     {
+        if (!AnimationPlaybackControls.ShouldPlayAppearThenStand(_appearThenStandToggle.IsChecked == true)) appear = null;
         if (_userLoopEnabled)
         {
             _autoplayNotice = "Loop is on; choose a clip to play it in a loop.";
@@ -1370,10 +1457,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         if (_restPoseActive) return;
         var clip = CurrentClipChoice;
         if (clip is null || clip.Frames <= 0) return;
-        var frame = Math.Clamp(_modelBrowser.AnimationFrame + delta, 0, clip.Frames - 1);
-        _oneShotCompletionExpected = false;
-        _modelBrowser.ScrubAnimation(frame);
-        UpdateFrameReadout();
+        SetFrame(AnimationPlaybackControls.StepFrame(_modelBrowser.AnimationFrame, delta, clip.Frames));
     }
 
     private void SetRestPoseState(bool active)
@@ -1397,8 +1481,11 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             _previousFrameButton.IsEnabled = frames > 0 && !_restPoseActive;
             _nextFrameButton.IsEnabled = frames > 0 && !_restPoseActive;
             _frameSlider.Value = Math.Clamp(_modelBrowser.AnimationFrame, 0, Math.Max(0, frames - 1));
-            _frameLabel.Text = _restPoseActive ? "Rest pose" : (frames == 0 ? "0 / 0" : $"{_modelBrowser.AnimationFrame + 1} / {frames}");
+            _frameLabel.Text = _restPoseActive ? "Rest pose" : AnimationPlaybackControls.FrameText(_modelBrowser.AnimationFrame, frames);
             _loopToggle.IsChecked = _userLoopEnabled;
+            _playButton.Content = AnimationPlaybackControls.PlayButtonText(_modelBrowser.IsAnimating);
+            _timeReadout.Text = _restPoseActive ? "Rest pose" : AnimationPlaybackControls.TimeText(_modelBrowser.AnimationTime,
+                clip is null ? 0 : clip.Duration > 0 ? clip.Duration : clip.Frames / Math.Max(1.0, clip.SampleRate));
         }
         finally { _updatingControls = false; }
     }
@@ -1414,7 +1501,11 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             _previousFrameButton.IsEnabled = frames > 0 && !_restPoseActive;
             _nextFrameButton.IsEnabled = frames > 0 && !_restPoseActive;
             _frameSlider.Value = Math.Clamp(_modelBrowser.AnimationFrame, 0, Math.Max(0, frames - 1));
-            _frameLabel.Text = _restPoseActive ? "Rest pose" : (frames == 0 ? "0 / 0" : $"{_modelBrowser.AnimationFrame + 1} / {frames}");
+            _frameLabel.Text = _restPoseActive ? "Rest pose" : AnimationPlaybackControls.FrameText(_modelBrowser.AnimationFrame, frames);
+            _playButton.Content = AnimationPlaybackControls.PlayButtonText(_modelBrowser.IsAnimating);
+            var clip = CurrentClipChoice;
+            _timeReadout.Text = _restPoseActive ? "Rest pose" : AnimationPlaybackControls.TimeText(_modelBrowser.AnimationTime,
+                clip is null ? 0 : clip.Duration > 0 ? clip.Duration : clip.Frames / Math.Max(1.0, clip.SampleRate));
         }
         finally { _updatingControls = false; }
     }

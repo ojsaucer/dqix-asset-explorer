@@ -1120,6 +1120,11 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
+        if (!textInputFocused && _monsterWorkflowHost?.HandleAnimationShortcut(e.Key, e.KeyModifiers) == true)
+        {
+            e.Handled = true;
+            return;
+        }
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);

@@ -60,7 +60,15 @@
                                    },
                      "Note":  "ROM-free offscreen viewport contract: thumbnail-first handoff rejects stale/blank frames, part visibility stays independent, F11 toggles and Escape exits expanded mode, text input suppresses the shortcuts, and moving the same host grows its render area without replacing its camera or animation state. Live monster rendering and Jay's window remain separate checks."
                   }, {
-                      "Name":  "tests/agent3/Test-DqixPartInspection.ps1",
+                      "Name":  "tests/agent3/Test-DqixAnimationControls.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  { "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixAnimationControls.ps1", "Result":  "PASS", "Date":  "2027-01-01" },
+                      "Note":  "ROM-free proof of contextual Play/Pause, frame bounds, Loop and Monster Autoplay setting, timeline duration, every playback shortcut with text-input suppression, and decoded clip JSON export/refusal."
+                  }, {                      "Name":  "tests/agent3/Test-DqixPartInspection.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  true,
