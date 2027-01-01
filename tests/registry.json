@@ -2327,7 +2327,7 @@
                                        "Result":  "PASS",
                                        "Date":  "2027-01-01"
                                    },
-                      "Note":  "ROM-free package proof checks single and multi-monster exports, verified-only manifest links, UV and palette artifacts, a clean refused-asset index entry, background batch cancellation without published partial packages, and missing-part refusal."
+                      "Note":  "ROM-free package proof checks single and multi-monster exports, verified-only manifest links, UV and palette artifacts, a clean refused-asset index entry, deterministic ordinal paths and manifest ordinals for repeated same-id same-role resources, packaged glTF buffer and image URI rewriting with rewritten-file hashes, background batch cancellation without published partial packages, and missing-part refusal."
                   },
                   {
                       "Name":  "tests/agent3/Test-DqixTextureInspectorShell.ps1",
