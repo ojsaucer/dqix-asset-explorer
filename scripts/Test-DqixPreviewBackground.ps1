@@ -88,8 +88,16 @@ try{
     $occurrence=[pscustomobject]@{AssetId=$asset.AssetId;CanonicalPath='native.png';Source='fixture';SourcePath='source.bin';SourceSHA256=$sourceHash;Kind='tile';SourceTexture='transparent-fixture';Width='3';Height='1';PixelHash=$pixel.Hash}
     $asset|Export-Csv "$run\fixture\assets.csv" -NoTypeInformation -Encoding UTF8
     $occurrence|Export-Csv "$run\fixture\occurrences.csv" -NoTypeInformation -Encoding UTF8
+    $checkpointPath=Join-Path $preparedWorkspace 'checkpoint\viewer-checkpoint.json'
+    if(!(Test-Path -LiteralPath $checkpointPath -PathType Leaf)){throw "Prepared workspace checkpoint is missing: $checkpointPath"}
+    $checkpoint=Get-Content -LiteralPath $checkpointPath -Raw -Encoding UTF8|ConvertFrom-Json
+    $fontPackage=@($checkpoint.ResourcePackages.Packages|Where-Object Kind -eq 'fonts')
+    if($fontPackage.Count -ne 1){throw 'Prepared workspace checkpoint must contain exactly one verified font resource package.'}
+    $manifestPath=Join-Path $preparedWorkspace 'FONT_MASK_LIBRARY\manifest.json'
+    $actualManifestHash=(Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash
+    Assert 'Prepared schema-2 font pin matches the sealed manifest' ($actualManifestHash -ceq [string]$fontPackage[0].ManifestSHA256)
     $library=[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@($asset),[Management.Automation.PSObject[]]@($occurrence),"$run\fixture",[string[]]@())
-    $viewer=[DqixTextureViewer]::new($library,"$run\selections");$viewer.SuppressErrorDialogs=$true;$viewer.FontWorkspace=$preparedWorkspace
+    $viewer=[DqixTextureViewer]::new($library,"$run\selections");$viewer.SuppressErrorDialogs=$true;$viewer.FontWorkspace=$preparedWorkspace;$viewer.FontManifestSHA256=[string]$fontPackage[0].ManifestSHA256
     $viewer.AttachMaps([Management.Automation.PSObject[]]@())
     $viewer.GetType().GetMethod('RefreshMatches',[Reflection.BindingFlags]'Instance,NonPublic').Invoke($viewer,@())|Out-Null
     $dropdown=$viewer.Controls.Find('PreviewBackground',$true)[0]

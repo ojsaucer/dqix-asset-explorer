@@ -49,6 +49,10 @@ function Get-DqixGateSuitePlan {
         if ($null -eq $path) { throw ('Gate suite script is missing: ' + $name) }
         $gateArgs = @()
         if ($argOverrides.ContainsKey($name)) { $gateArgs = @($argOverrides[$name]) }
+        if ($name -ceq 'Test-DqixPreviewBackground.ps1' -and
+            -not [string]::IsNullOrWhiteSpace([string]$env:DQIX_PREPARED_WORKSPACE)) {
+            $gateArgs = @('-Workspace', [string]$env:DQIX_PREPARED_WORKSPACE)
+        }
         [void]$specs.Add([pscustomobject]@{
             File = $name
             Path = $path
