@@ -2150,6 +2150,25 @@
                                    }
                   },
                   {
+                      "Name":  "tests/agent1/Test-DqixModelIndexCacheIdentity.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixModelIndexCacheIdentity.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2027-01-01"
+                                   },
+                      "Note":  "ROM-free saved-index cache regression. Verifies repeat cache reads, exact catalog-change rejection, and row reattachment from relative source paths in a copied workspace."
+                  },
+                  {
                       "Name":  "Test-DqixModelGeometryPreview.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",

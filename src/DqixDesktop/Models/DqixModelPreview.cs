@@ -7209,7 +7209,7 @@ public static class DqixModelIndexCache
 
 {
 
-    const string Header = "dqix-model-index 2";
+    const string Header = "dqix-model-index 3";
 
     const string Footer = "sha256 ";
 
@@ -7282,9 +7282,11 @@ public static class DqixModelIndexCache
 
         string reason = "";
 
+        string catalogIdentity = CatalogIdentityFor(library, options.Workspace, token);
+
         DqixModelIndex cached = null;
 
-        try { cached = Read(note.CachePath, options, library, token, out reason); }
+        try { cached = Read(note.CachePath, options, library, catalogIdentity, token, out reason); }
 
         catch (OperationCanceledException) { throw; }
 
@@ -7312,7 +7314,7 @@ public static class DqixModelIndexCache
 
         string saved = " and saved";
 
-        try { Write(note.CachePath, options, index); }
+        try { Write(note.CachePath, options, index, catalogIdentity); }
 
         catch (Exception error) { saved = "; the list could not be saved (" + error.Message + ")"; }
 
@@ -7446,7 +7448,39 @@ public static class DqixModelIndexCache
 
     static string Flag(bool value) { return value ? "1" : "0"; }
 
-    static void Write(string path, DqixModelOptions options, DqixModelIndex index)
+    // Bind a saved model index to the exact occurrence catalog identity. The verified startup
+    // catalog supplies a content hash that is independent of the workspace's absolute location.
+    // In-memory test libraries derive the same identity from the fields BuildIndex consumes.
+    public static string CatalogIdentityFor(DqixViewerLibrary library, string workspace, CancellationToken token)
+    {
+        if (library == null) throw new ArgumentNullException("library");
+        if (library.Catalog != null && library.Catalog.Inputs != null)
+        {
+            DqixStartupInput[] inputs = library.Catalog.Inputs.Where(input =>
+                String.Equals(Path.GetFileName(input.Path), "occurrences.csv", StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (inputs.Length != 1 || String.IsNullOrEmpty(inputs[0].SHA256))
+                throw new InvalidDataException("The verified catalog does not identify one occurrences.csv input.");
+            return "occurrences-sha256:" + inputs[0].SHA256.ToLowerInvariant();
+        }
+
+        var groups = DqixModelResources.AdmittedGroups(library.OccurrenceRecords, token, workspace);
+        var canonical = new System.Text.StringBuilder();
+        foreach (var pair in groups.OrderBy(item => item.Key, StringComparer.Ordinal))
+        {
+            token.ThrowIfCancellationRequested();
+            DqixCatalogRow first = pair.Value[0];
+            string relativeSource = DqixAnimationIdentity.Relative(workspace, DqixModelResources.InventoryPath(workspace, first.Field("SourcePath")));
+            canonical.Append(first.Field("OriginalId")).Append('\0').Append(first.Field("Source")).Append('\0')
+                .Append(first.Field("SourceSHA256")).Append('\0').Append(relativeSource).Append('\n')
+                .Append(first.Field("ReplacementMetadata")).Append('\n');
+            foreach (string asset in pair.Value.Select(row => row.Field("AssetId")).OrderBy(value => value, StringComparer.Ordinal))
+                canonical.Append(asset).Append('\n');
+            canonical.Append("--group--\n");
+        }
+        return "occurrences-derived-sha256:" + Digest(Utf8.GetBytes(canonical.ToString()));
+    }
+
+    static void Write(string path, DqixModelOptions options, DqixModelIndex index, string catalogIdentity)
 
     {
 
@@ -7461,6 +7495,8 @@ public static class DqixModelIndexCache
             .Append('\t').Append(Number(index.InventoryRows)).Append('\n');
 
         text.Append("inventory\t").Append(Esc(index.InventorySHA256 ?? "")).Append('\n');
+
+        text.Append("catalog\t").Append(Esc(catalogIdentity)).Append('\n');
 
         // The files this list was built from: every model source and decoded member, plus the inventory
 
@@ -7624,7 +7660,7 @@ public static class DqixModelIndexCache
 
     // Returns the saved index only when every check passes; otherwise null and a short reason why.
 
-    static DqixModelIndex Read(string path, DqixModelOptions options, DqixViewerLibrary library, CancellationToken token, out string reason)
+    static DqixModelIndex Read(string path, DqixModelOptions options, DqixViewerLibrary library, string catalogIdentity, CancellationToken token, out string reason)
 
     {
 
@@ -7649,7 +7685,7 @@ public static class DqixModelIndexCache
 
         string[] lines = body.Split(new string[] { "\n" }, StringSplitOptions.RemoveEmptyEntries);
 
-        if (lines.Length < 4 || lines[0] != Header) { reason = "the saved index is not a model index"; return null; }
+        if (lines.Length < 5 || lines[0] != Header) { reason = "the saved index is not a current model index"; return null; }
 
         string[] head = lines[1].Split('\t');
 
@@ -7675,6 +7711,8 @@ public static class DqixModelIndexCache
 
         var hadRecords = new List<bool>();
 
+        string savedCatalogIdentity = null;
+
         index.Contexts.Clear();
 
         for (int i = 2; i < lines.Length; i++)
@@ -7698,6 +7736,8 @@ public static class DqixModelIndexCache
             }
 
             else if (cells[0] == "inventory" && cells.Length == 2) index.InventorySHA256 = Unesc(cells[1]);
+
+            else if (cells[0] == "catalog" && cells.Length == 2) savedCatalogIdentity = Unesc(cells[1]);
 
             else if (cells[0] == "file" && cells.Length == 4) files.Add(cells);
 
@@ -7783,6 +7823,9 @@ public static class DqixModelIndexCache
 
         index.AnimationLibraries.AddRange(libraries);
 
+        if (String.IsNullOrEmpty(savedCatalogIdentity) || !String.Equals(savedCatalogIdentity, catalogIdentity, StringComparison.Ordinal))
+        { reason = "the occurrence catalog changed since the saved index"; return null; }
+
         // Older indexes can contain catalog rows whose decode never produced a native file.
         // Drop those rows before catalog reattachment; keep the record flags aligned by object.
         var recordsByContext = new Dictionary<DqixModelContext, bool>();
@@ -7837,7 +7880,7 @@ public static class DqixModelIndexCache
 
             var context = index.Contexts[i];
 
-            string key = context.OriginalId + "\0" + context.Source + "\0" + context.SourceSHA256 + "\0" + FullPath(options.Workspace, context.SourcePath);
+            string key = context.OriginalId + "\0" + context.Source + "\0" + context.SourceSHA256 + "\0" + DqixModelResources.InventoryPath(options.Workspace, context.SourcePath);
 
             List<DqixCatalogRow> rows;
 
