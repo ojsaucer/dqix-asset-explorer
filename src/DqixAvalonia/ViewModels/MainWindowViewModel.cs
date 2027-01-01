@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Windows.Input;
 using Avalonia.Media.Imaging;
@@ -48,6 +50,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private readonly List<string> _favoriteOrder;
     private readonly List<string> _recent;
     private readonly Dictionary<ResourceRecord, AssetItemViewModel> _vmCache = new();
+    private readonly ConcurrentDictionary<string, Lazy<List<FileDependencyGroupViewModel>>> _dependencyGroupsCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<NavNode> _allNavNodes = new();
     private readonly List<NavState> _history = new();
     private CatalogSnapshot? _catalog;
@@ -100,6 +103,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private CancellationTokenSource? _filterDebounceCts;
     private CancellationTokenSource? _savePrefsCts;
     private int _searchTotal;
+    private long _tabBuildGeneration;
 
     public MainWindowViewModel(
         IAssetCatalogService catalogService,
@@ -718,6 +722,7 @@ public sealed class MainWindowViewModel : ObservableObject
         try
         {
             _catalog = await _catalogService.LoadAsync(CancellationToken.None);
+            _dependencyGroupsCache.Clear();
             _isLoaded = true;
             IsLoading = false;
             HasWorkspace = true;
@@ -1777,11 +1782,57 @@ public sealed class MainWindowViewModel : ObservableObject
 
         ActiveTab = tab;
         _activeTab = tab;
+        if (tab.Kind == TabKind.Files && SelectedAsset is { } selectedAsset)
+        {
+            var generation = Interlocked.Increment(ref _tabBuildGeneration);
+            TabSections = Array.Empty<TabSectionViewModel>();
+            _ = BuildFilesTabSectionsAsync(selectedAsset, tab, generation, tabClock, tabCold);
+            return;
+        }
+
+        Interlocked.Increment(ref _tabBuildGeneration);
         BuildTabSections();
         var rows = TabSections.Sum(section => section.Rows.Count);
         UiPerformance.Record(Title, "tab:" + tab.Kind.ToString().ToLowerInvariant(), "tab", SelectedAsset?.Record.Type.ToString().ToLowerInvariant(),
             SelectedAsset?.Record.Extension, "open", UiPerformance.ElapsedMs(tabClock), tabCold, rows,
             "opened", tab.Label);
+    }
+
+    private async Task BuildFilesTabSectionsAsync(AssetItemViewModel selectedAsset, TabViewModel tab, long generation,
+        Stopwatch? tabClock, bool tabCold)
+    {
+        try
+        {
+            var sections = await Task.Run(() => CreateTabSections(selectedAsset.Record, TabKind.Files));
+            if (generation != Volatile.Read(ref _tabBuildGeneration)
+                || !ReferenceEquals(SelectedAsset, selectedAsset)
+                || !ReferenceEquals(ActiveTab, tab))
+                return;
+
+            TabSections = sections;
+            var rows = sections.Sum(section => section.Rows.Count);
+            UiPerformance.Record(Title, "tab:files", "tab", selectedAsset.Record.Type.ToString().ToLowerInvariant(),
+                selectedAsset.Record.Extension, "open", UiPerformance.ElapsedMs(tabClock), tabCold, rows,
+                "opened", tab.Label);
+        }
+        catch (Exception error)
+        {
+            if (generation != Volatile.Read(ref _tabBuildGeneration)
+                || !ReferenceEquals(SelectedAsset, selectedAsset)
+                || !ReferenceEquals(ActiveTab, tab))
+                return;
+            TabSections = new[]
+            {
+                new TabSectionViewModel
+                {
+                    Title = "Files",
+                    EmptyMessage = "The file details could not be loaded: " + error.GetBaseException().Message
+                }
+            };
+            UiPerformance.Record(Title, "tab:files", "tab", selectedAsset.Record.Type.ToString().ToLowerInvariant(),
+                selectedAsset.Record.Extension, "open", UiPerformance.ElapsedMs(tabClock), tabCold, 0,
+                "failed", error.GetBaseException().Message);
+        }
     }
 
     private void BuildTabSections()
@@ -1792,9 +1843,13 @@ public sealed class MainWindowViewModel : ObservableObject
             return;
         }
 
-        var record = SelectedAsset.Record;
+        TabSections = CreateTabSections(SelectedAsset.Record, ActiveTab.Kind);
+    }
+
+    private List<TabSectionViewModel> CreateTabSections(ResourceRecord record, TabKind kind)
+    {
         var sections = new List<TabSectionViewModel>();
-        switch (ActiveTab.Kind)
+        switch (kind)
         {
             case TabKind.RigAndBones:
                 BuildAnimationsSection(record, sections);
@@ -1832,7 +1887,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 break;
         }
 
-        TabSections = sections;
+        return sections;
     }
 
     private void BuildAnimationsSection(ResourceRecord record, List<TabSectionViewModel> sections)
@@ -2106,6 +2161,14 @@ public sealed class MainWindowViewModel : ObservableObject
 
     private List<FileDependencyGroupViewModel> BuildDependencyGroups(ResourceRecord owner)
     {
+        var lazy = _dependencyGroupsCache.GetOrAdd(owner.Id,
+            _ => new Lazy<List<FileDependencyGroupViewModel>>(() => BuildDependencyGroupsCore(owner),
+                LazyThreadSafetyMode.ExecutionAndPublication));
+        return lazy.Value;
+    }
+
+    private List<FileDependencyGroupViewModel> BuildDependencyGroupsCore(ResourceRecord owner)
+    {
         var relations = owner.Relations
             .Where(relation => !string.IsNullOrWhiteSpace(relation.RelativePath)
                 && string.Equals(relation.Confidence, "verified", StringComparison.OrdinalIgnoreCase))
@@ -2117,6 +2180,7 @@ public sealed class MainWindowViewModel : ObservableObject
             .OrderBy(group => DependencyGroupOrder(group.Key))
             .ThenBy(group => group.Key, StringComparer.OrdinalIgnoreCase);
         var result = new List<FileDependencyGroupViewModel>();
+        var outerBytesByPath = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         foreach (var group in grouped)
         {
             var rows = group.Select(relation =>
@@ -2139,7 +2203,11 @@ public sealed class MainWindowViewModel : ObservableObject
                 {
                     try
                     {
-                        var outerBytes = File.ReadAllBytes(physicalPath);
+                        if (!outerBytesByPath.TryGetValue(physicalPath, out var outerBytes))
+                        {
+                            outerBytes = File.ReadAllBytes(physicalPath);
+                            outerBytesByPath.Add(physicalPath, outerBytes);
+                        }
                         var memberData = DqixArchiveMemberActions.ReadContainerRelation(outerBytes, 0, physicalPath, normalized);
                         if (!string.Equals(memberData.Layout, "unavailable", StringComparison.OrdinalIgnoreCase))
                         {
@@ -2159,14 +2227,11 @@ public sealed class MainWindowViewModel : ObservableObject
                     }
                     catch (Exception ex) { decodeStatus = "unavailable: " + ex.GetBaseException().Message; }
                 }
-                var usedBy = _catalog?.SearchPool
-                    .Where(asset => asset.Relations.Any(other =>
-                        string.Equals(other.Confidence, "verified", StringComparison.OrdinalIgnoreCase)
-                        && string.Equals(NormalizeMemberPath(other.RelativePath), normalized, StringComparison.OrdinalIgnoreCase)))
-                    .DistinctBy(asset => asset.Id, StringComparer.OrdinalIgnoreCase)
-                    .OrderBy(asset => asset.Name, StringComparer.OrdinalIgnoreCase)
+                var usedBy = _catalog?.VerifiedRelationOwnersByPath.TryGetValue(normalized, out var relationOwners) == true
+                    ? relationOwners
                     .Select(asset => new DependencyAssetViewModel { Id = asset.Id, Name = asset.Name, Record = asset })
-                    .ToList() ?? new List<DependencyAssetViewModel>();
+                    .ToList()
+                    : new List<DependencyAssetViewModel>();
                 return new FileDependencyRowViewModel
                 {
                     Name = memberName,
@@ -2194,8 +2259,7 @@ public sealed class MainWindowViewModel : ObservableObject
     private ResourceRecord? FindInventoryContainer(string normalizedMemberPath)
     {
         var outer = normalizedMemberPath.Split('!', 2)[0];
-        return _catalog?.SearchPool.FirstOrDefault(record => record.Type == ResourceType.InventoryFile
-            && string.Equals(InventoryRelativePath(record.SourcePath), outer, StringComparison.OrdinalIgnoreCase));
+        return _catalog?.InventoryRecordsByPath.TryGetValue(outer, out var record) == true ? record : null;
     }
 
     private string? GetPhysicalContainerPath(string normalizedMemberPath)
@@ -2207,14 +2271,6 @@ public sealed class MainWindowViewModel : ObservableObject
         var prefix = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             + Path.DirectorySeparatorChar;
         return full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && File.Exists(full) ? full : null;
-    }
-
-    private static string InventoryRelativePath(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path)) return "";
-        var normalized = path.Replace('\\', '/');
-        var marker = normalized.IndexOf("UNPACKED/", StringComparison.OrdinalIgnoreCase);
-        return marker >= 0 ? normalized[marker..].TrimStart('/') : normalized.TrimStart('/');
     }
 
     private static string NormalizeMemberPath(string path) => (path ?? "").Replace('\\', '/').TrimStart('/');

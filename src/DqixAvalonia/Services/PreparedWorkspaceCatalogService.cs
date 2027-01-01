@@ -48,12 +48,14 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
         var warnings = new List<string>();
         var timings = new Dictionary<string, double>();
 
+        var sourceLoadWall = Stopwatch.StartNew();
         var texturesTask = Task.Run(() => LoadTextures(_workspaceRoot, cancellationToken), cancellationToken);
         var semanticTask = Task.Run(() => LoadSemantic(_workspaceRoot, cancellationToken), cancellationToken);
         var inventoryTask = Task.Run(() => LoadInventory(_workspaceRoot, cancellationToken), cancellationToken);
         var fontsTask = Task.Run(() => LoadFonts(_workspaceRoot, cancellationToken), cancellationToken);
 
         await Task.WhenAll(texturesTask, semanticTask, inventoryTask, fontsTask).ConfigureAwait(false);
+        sourceLoadWall.Stop();
 
         var textures = await texturesTask.ConfigureAwait(false);
         var semantic = await semanticTask.ConfigureAwait(false);
@@ -64,6 +66,7 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
         timings["semantic"] = semantic.Milliseconds;
         timings["inventory"] = inventory.Milliseconds;
         timings["fonts"] = fonts.Milliseconds;
+        timings["sourceLoadWall"] = Math.Round(sourceLoadWall.Elapsed.TotalMilliseconds, 1);
         warnings.AddRange(textures.Warnings);
         warnings.AddRange(semantic.Warnings);
         warnings.AddRange(inventory.Warnings);
@@ -100,6 +103,43 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
             recordsById.TryAdd(record.Id, record);
         }
 
+        var dependencyIndexWatch = Stopwatch.StartNew();
+        var verifiedRelationOwnersByPath = new Dictionary<string, List<ResourceRecord>>(StringComparer.OrdinalIgnoreCase);
+        var verifiedRelationOwnerIdsByPath = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var asset in searchPool)
+        {
+            var pathsForAsset = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var relation in asset.Relations)
+            {
+                if (string.IsNullOrWhiteSpace(relation.RelativePath)
+                    || !string.Equals(relation.Confidence, "verified", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var path = NormalizeRelationPath(relation.RelativePath);
+                if (!pathsForAsset.Add(path)) continue;
+                if (!verifiedRelationOwnersByPath.TryGetValue(path, out var owners))
+                {
+                    owners = new List<ResourceRecord>();
+                    verifiedRelationOwnersByPath.Add(path, owners);
+                    verifiedRelationOwnerIdsByPath.Add(path, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+                }
+                if (verifiedRelationOwnerIdsByPath[path].Add(asset.Id)) owners.Add(asset);
+            }
+        }
+
+        var inventoryRecordsByPath = new Dictionary<string, ResourceRecord>(StringComparer.OrdinalIgnoreCase);
+        foreach (var inventoryRecord in inventory.Records)
+        {
+            var path = NormalizeInventoryPath(inventoryRecord.SourcePath);
+            if (path.Length > 0) inventoryRecordsByPath.TryAdd(path, inventoryRecord);
+        }
+        foreach (var path in verifiedRelationOwnersByPath.Keys.ToArray())
+            verifiedRelationOwnersByPath[path] = verifiedRelationOwnersByPath[path]
+                .OrderBy(owner => owner.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        dependencyIndexWatch.Stop();
+        timings["dependencyIndex"] = Math.Round(dependencyIndexWatch.Elapsed.TotalMilliseconds, 1);
+        timings["sourceLoad"] = Math.Round(textures.Milliseconds + semantic.Milliseconds + inventory.Milliseconds + fonts.Milliseconds, 1);
+        timings["catalogIndex"] = Math.Round((timings.TryGetValue("links", out var linksMs) ? linksMs : 0) + dependencyIndexWatch.Elapsed.TotalMilliseconds, 1);
+
         var recipes = semantic.Items.SelectMany(record => record.RecipesMade).DistinctBy(recipe => recipe.Number).ToList();
 
         total.Stop();
@@ -112,6 +152,8 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
             SearchPool = searchPool,
             RecordsById = recordsById,
             ReferencesByRecordId = references,
+            VerifiedRelationOwnersByPath = verifiedRelationOwnersByPath,
+            InventoryRecordsByPath = inventoryRecordsByPath,
             TimingsMs = timings,
             Warnings = warnings,
             TextureCount = textures.Records.Count,
@@ -124,6 +166,16 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
             RecipeBookLinkCount = recipes.Sum(recipe => recipe.Books.Count),
             ShopSlotCount = semantic.Items.Sum(record => record.ShopPlacements.Count)
         };
+    }
+
+    private static string NormalizeRelationPath(string path) => (path ?? "").Replace('\\', '/').TrimStart('/');
+
+    private static string NormalizeInventoryPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return "";
+        var normalized = path.Replace('\\', '/');
+        var marker = normalized.IndexOf("UNPACKED/", StringComparison.OrdinalIgnoreCase);
+        return marker >= 0 ? normalized[marker..].TrimStart('/') : normalized.TrimStart('/');
     }
 
     private static TextureLoadResult LoadTextures(string root, CancellationToken cancellationToken)
