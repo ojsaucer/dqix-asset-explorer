@@ -2321,6 +2321,21 @@
                       "Note":  "ROM-free UI contract checks for texture facts and export, UV overlays, verified Used By navigation, model-surface highlighting, Files dependency state restoration, and nested member decoding/export via the verified Agent 1 relation paths."
                   },
                   {
+                      "Name":  "tests/agent3/Test-DqixTextureSelectionZoom.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixTextureSelectionZoom.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31",
+                                       "DurationSeconds":  42.0
+                                   },
+                      "Note":  "ROM-free runtime regression for TextureInspectorPanel: select A, set the live inspector zoom to 300%, select B, and require zoom to remain 300%; fails on release 1a942f8d because selection reset it to 100%."
+                  },
+                  {
                       "Name":  "tests/agent3/Test-DqixMonsterGridDensity.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",

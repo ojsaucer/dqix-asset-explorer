@@ -245,7 +245,9 @@ public sealed class TextureInspectorPanel : UserControl
         _selectedPalette = PickPalette(_result!, texture);
         _selectedBinding = _result!.Bindings.FirstOrDefault(item => item.State == "Verified" && item.TextureIdentity == texture.Identity);
         _image.Source = _bitmaps.TryGetValue(texture.Identity, out var bitmap) ? bitmap : null;
-        _zoom = 1; _panX = 0; _panY = 0; ApplyImagePlacement();
+        // Zoom and pan are inspector-view state, so changing the selected texture keeps the
+        // user's current inspection scale and position instead of silently returning to fit.
+        ApplyImagePlacement();
         _facts.Text = Facts(texture, _selectedPalette, _selectedBinding);
         _usedByList.Children.Clear();
         if (texture.UsedByModelIds.Count == 0)
