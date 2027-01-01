@@ -1,7 +1,10 @@
 using System.ComponentModel;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Threading;
 using Dqix.Working;
+using Dqix.Export;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -983,6 +986,12 @@ public partial class MainWindow : Window
         {
             flyout.Items.Add(new MenuItem { Header = _modelBrowser?.GltfUnavailableReason ?? "Select a renderable model to export a textured GLB.", IsEnabled = false });
         }
+        if (_vm.IsMonstersPage && _vm.SelectedAsset?.Record.Type == ResourceType.Monster)
+        {
+            var package = new MenuItem { Header = "Export complete monster package...", IsEnabled = _modelBrowser?.CanExportGltf == true };
+            package.Click += (_, _) => _ = ExportSelectedMonsterPackage();
+            flyout.Items.Add(package);
+        }
         var files = new MenuItem { Header = "Open Files tab" };
         files.Click += (_, _) =>
         {
@@ -1051,6 +1060,149 @@ public partial class MainWindow : Window
                 "export", UiPerformance.ElapsedMs(exportClock), exportCold, 0, "failed", error.Message);
         }
     }
+
+    private async Task ExportSelectedMonsterPackage()
+    {
+        var selected = _vm.SelectedAsset;
+        if (selected?.Record.Type != ResourceType.Monster || _modelBrowser?.CanExportGltf != true)
+        {
+            _monsterWorkflowHost?.ShowStatusMessage("Select a loaded monster model before exporting its package.");
+            return;
+        }
+        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (storage is null) { _monsterWorkflowHost?.ShowStatusMessage("Folder selection is unavailable."); return; }
+        var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose the parent folder for the monster package.", AllowMultiple = false });
+        if (folders.Count == 0) return;
+        var parent = folders[0].TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(parent)) { _monsterWorkflowHost?.ShowStatusMessage("Choose a local folder for the package."); return; }
+
+        string? gltfStage = null;
+        try
+        {
+            var request = BuildMonsterPackageRequest(selected.Record.Id, selected.Record.Name, out gltfStage);
+            var destination = Path.Combine(parent, SafePackageName(selected.Record.Name) + "-package");
+            using var cancellation = new CancellationTokenSource();
+            var status = new TextBlock { Text = "Preparing package…", Margin = new Thickness(16), TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+            var cancel = new Button { Content = "Cancel", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Margin = new Thickness(16, 0, 16, 16) };
+            var panel = new StackPanel { Children = { status, cancel } };
+            var progressWindow = new Window { Title = "Export monster package", Width = 420, SizeToContent = Avalonia.Controls.SizeToContent.Height, CanResize = false, Content = panel };
+            cancel.Click += (_, _) => { cancellation.Cancel(); status.Text = "Cancelling…"; };
+            EventHandler<WindowClosingEventArgs> closeHandler = (_, e) =>
+            {
+                if (!cancellation.IsCancellationRequested) { e.Cancel = true; cancellation.Cancel(); status.Text = "Cancelling…"; }
+            };
+            progressWindow.Closing += closeHandler;
+            progressWindow.Show(this);
+            try
+            {
+                var progress = new Progress<string>(message => status.Text = message);
+                var result = await Task.Run(() => DqixMonsterExportPackage.Export(request, destination, cancellation.Token, progress));
+                _monsterWorkflowHost?.ShowStatusMessage($"Exported monster package with {result.ResourceFiles} original resources and {result.ArtifactFiles} generated files.");
+            }
+            catch (OperationCanceledException)
+            {
+                _monsterWorkflowHost?.ShowStatusMessage("Monster package export cancelled; no complete package was left behind.");
+            }
+            finally { progressWindow.Closing -= closeHandler; progressWindow.Close(); }
+        }
+        catch (Exception error)
+        {
+            _monsterWorkflowHost?.ShowStatusMessage("Monster package export refused: " + error.GetBaseException().Message);
+        }
+        finally
+        {
+            if (gltfStage is not null && Directory.Exists(gltfStage)) Directory.Delete(gltfStage, true);
+        }
+    }
+
+    private DqixMonsterExportPackage.Request BuildMonsterPackageRequest(string entityId, string displayName, out string gltfStage)
+    {
+        var workspace = _vm.WorkspaceRoot;
+        var semantic = DqixSemanticIndex.Load(workspace, "");
+        var entity = semantic.Entities.SingleOrDefault(item => string.Equals(item.EntityId, entityId, StringComparison.Ordinal));
+        if (!semantic.IsLoaded || entity is null) throw new InvalidDataException("No verified semantic monster record is available.");
+        var context = _modelBrowser?.CurrentContext;
+        var mesh = _modelBrowser?.CurrentResult?.Mesh;
+        if (context is null || mesh is null || !File.Exists(context.NativePath)) throw new InvalidDataException("The selected monster has no loaded native model.");
+        var modelResource = entity.FindResourceByRole("model");
+        if (modelResource is null || !string.Equals(modelResource.Confidence, "verified", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The monster has no verified model resource identity.");
+
+        var request = new DqixMonsterExportPackage.Request { EntityId = entity.EntityId, DisplayName = displayName,
+            AppVersion = typeof(MainWindow).Assembly.GetName().Version?.ToString() ?? "0.8.0" };
+        var located = CheckpointLocator.Find(workspace);
+        if (located is null || !File.Exists(located.Checkpoint)) throw new InvalidDataException("The source checkpoint is unavailable.");
+        request.CheckpointIdentity = Path.GetRelativePath(workspace, located.Checkpoint).Replace('\\', '/') + "#sha256=" + HashFile(located.Checkpoint);
+
+        foreach (var resource in entity.Resources.Where(item => string.Equals(item.Confidence, "verified", StringComparison.OrdinalIgnoreCase)))
+        {
+            var bytes = ReadVerifiedStoredResource(workspace, resource.RelativePath);
+            request.Resources.Add(new DqixMonsterExportPackage.StoredResource
+            {
+                ResourceId = resource.ResourceId, Role = resource.Role, RelativePath = resource.RelativePath,
+                Confidence = resource.Confidence, Bytes = bytes
+            });
+        }
+        if (request.Resources.Count == 0 || !request.Resources.Any(item => item.ResourceId == modelResource.ResourceId))
+            throw new InvalidDataException("The verified model's original stored bytes were not resolved.");
+        foreach (var relationship in entity.Relationships)
+            request.Relationships.Add(new DqixMonsterExportPackage.Relationship { Type = relationship.Type,
+                SourceResourceId = entity.EntityId, TargetResourceId = relationship.TargetResourceId,
+                Confidence = relationship.Confidence, Evidence = relationship.EvidenceRecord + " " + relationship.EvidenceSource });
+
+        gltfStage = Path.Combine(workspace, "Runtime", "monster-package-stage-" + Guid.NewGuid().ToString("N"));
+        var gltf = _modelBrowser!.ExportGltf(gltfStage);
+        request.Artifacts.Add(new DqixMonsterExportPackage.Artifact { Role = "model", Path = "model/monster.gltf", Bytes = File.ReadAllBytes(gltf.GltfPath), SourceResourceIds = { modelResource.ResourceId } });
+        request.Artifacts.Add(new DqixMonsterExportPackage.Artifact { Role = "model-buffer", Path = "model/monster.bin", Bytes = File.ReadAllBytes(gltf.BinPath), SourceResourceIds = { modelResource.ResourceId } });
+        foreach (var image in Directory.GetFiles(gltfStage, "*.png", SearchOption.AllDirectories).OrderBy(path => path, StringComparer.Ordinal))
+        {
+            var png = File.ReadAllBytes(image);
+            var textureName = Path.GetFileNameWithoutExtension(image) + "-" + HashBytes(png).Substring(0, 10) + ".png";
+            request.Artifacts.Add(new DqixMonsterExportPackage.Artifact { Role = "texture", Path = "textures/" + textureName, Bytes = png, SourceResourceIds = { modelResource.ResourceId } });
+        }
+        var skeleton = new { jointNames = mesh.JointNames, parents = mesh.JointParent ?? Array.Empty<int>(), hasSkin = mesh.JointNames.Count > 0 };
+        request.Artifacts.Add(new DqixMonsterExportPackage.Artifact { Role = "skeleton", Path = "model/skeleton.json", Bytes = JsonSerializer.SerializeToUtf8Bytes(skeleton, new JsonSerializerOptions { WriteIndented = true }), SourceResourceIds = { modelResource.ResourceId } });
+        var statisticTables = entity.MonsterDataFields.Values.Select(field => Path.GetFileName(field.SourceTable ?? ""))
+            .Where(name => !string.IsNullOrWhiteSpace(name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var statisticsSourceIds = entity.Resources.Where(resource => string.Equals(resource.Confidence, "verified", StringComparison.OrdinalIgnoreCase)
+            && (resource.Role.Contains("gameplay", StringComparison.OrdinalIgnoreCase)
+                || statisticTables.Contains(DqixSemanticEntity.FileNameOf(resource.RelativePath))))
+            .Select(resource => resource.ResourceId).Distinct(StringComparer.Ordinal).ToArray();
+        if (statisticsSourceIds.Length == 0) throw new InvalidDataException("No verified gameplay-record resource is linked to this monster's statistics.");
+        var statistics = new { entityId = entity.EntityId, displayName, fields = entity.MonsterDataFields.ToDictionary(pair => pair.Key,
+            pair => new { pair.Value.Value, pair.Value.DisplayValue, pair.Value.State, pair.Value.SourceTable, pair.Value.Offset, pair.Value.ProvenanceNote }) };
+        var statArtifact = new DqixMonsterExportPackage.Artifact { Role = "statistics", Path = "statistics/monster.json", Bytes = JsonSerializer.SerializeToUtf8Bytes(statistics, new JsonSerializerOptions { WriteIndented = true }) };
+        statArtifact.SourceResourceIds.AddRange(statisticsSourceIds);
+        request.Artifacts.Add(statArtifact);
+        return request;
+    }
+
+    private static byte[] ReadVerifiedStoredResource(string workspace, string relativePath)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath)) throw new InvalidDataException("A verified resource has no member path.");
+        var parts = relativePath.Replace('\\', '/').Split('!');
+        var parentRelative = parts[0];
+        var parent = ResolveWorkspaceResource(workspace, parentRelative);
+        if (parts.Length == 1) return File.ReadAllBytes(parent);
+        var relation = DqixNestedMemberDataReader.ReadContainerRelation(File.ReadAllBytes(parent), 0, parent, relativePath);
+        if (relation.StoredBytes is not { Length: > 0 }) throw new InvalidDataException("Verified nested resource could not be read: " + relativePath + ". " + relation.Reason);
+        return relation.StoredBytes;
+    }
+
+    private static string ResolveWorkspaceResource(string workspace, string relativePath)
+    {
+        var normalized = relativePath.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
+        foreach (var candidate in new[] { Path.Combine(workspace, normalized), Path.Combine(workspace, "UNPACKED", normalized) })
+        {
+            var full = Path.GetFullPath(candidate);
+            if (full.StartsWith(Path.GetFullPath(workspace) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && File.Exists(full)) return full;
+        }
+        throw new FileNotFoundException("Verified resource file is missing from the prepared workspace.", relativePath);
+    }
+
+    private static string SafePackageName(string value) => string.Concat((value ?? "monster").Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch)).Trim('.');
+    private static string HashFile(string path) { using var stream = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant(); }
+    private static string HashBytes(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
     private void OnGameSelectorClick(object? sender, RoutedEventArgs e)
     {

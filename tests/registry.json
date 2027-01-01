@@ -2316,6 +2316,20 @@
                       "Note":  "ROM-free MainWindow wiring guard: the inspector occupies the monster Textures tab while generic cached-texture details stay hidden."
                   },
                   {
+                      "Name":  "tests/agent3/Test-DqixMonsterExportPackage.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixMonsterExportPackage.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2027-01-01"
+                                   },
+                      "Note":  "ROM-free synthetic monster package test checks stored resource hashes and identities, generated model/skeleton/statistics files, GLB framing, verified-only links, and refusal without a completed package when a part is missing."
+                  },
+                  {
                       "Name":  "tests/agent3/Test-DqixTextureInspectorShell.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",

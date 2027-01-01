@@ -118,6 +118,7 @@
                            "Test-DqixNativeThumbnailGenerator.ps1",
                            "Test-DqixModelThumbnails.ps1",
                            "tests/agent3/Test-DqixThumbnailScheduler.ps1",
+                           "tests/agent3/Test-DqixMonsterExportPackage.ps1",
                            "Test-DqixModelValidation.ps1",
                            "Test-DqixModelViewerControls.ps1",
                            "Test-DqixModelViewportResize.ps1",
