@@ -129,8 +129,9 @@ if (Test-Path -LiteralPath $project -PathType Leaf) {
     $sdk = (& $dotnet --version 2>&1) -join ' '
     if ($LASTEXITCODE -ne 0) { throw ('gate build: dotnet --version failed: ' + $sdk) }
     "GATE-BUILD start sdk=$($sdk.Trim()) dotnet=$dotnet" | Out-File -LiteralPath $Log -Append -Encoding utf8
-    # One compile only: the plain Release output the gate suites read. CI's build:desktop job
-    # already builds Release win-x64 with the same SDK.
+    # Build both Release outputs: helper suites may prefer the RID-specific DLL,
+    # while the rest of the suite reads the plain Release output. Keep the test
+    # RID build apphost-free so it does not produce a second launcher.
     $buildArgs = @('build', $project, '-c', 'Release', '--nologo', '-v', 'minimal')
     $buildClock = [Diagnostics.Stopwatch]::StartNew()
     $buildText = @(& $dotnet @buildArgs 2>&1 | ForEach-Object { [string]$_ })
@@ -146,6 +147,19 @@ if (Test-Path -LiteralPath $project -PathType Leaf) {
         "GATE-BUILD file $relative sha256=$($hash.Substring(0, 12)) bytes=$((Get-Item -LiteralPath $built).Length)" |
             Out-File -LiteralPath $Log -Append -Encoding utf8
     }
+    $ridBuildArgs = @('build', $project, '-c', 'Release', '-r', 'win-x64', '--nologo', '-v', 'minimal', '-p:UseAppHost=false')
+    $ridBuildClock = [Diagnostics.Stopwatch]::StartNew()
+    $ridBuildText = @(& $dotnet @ridBuildArgs 2>&1 | ForEach-Object { [string]$_ })
+    $ridBuildCode = $LASTEXITCODE
+    foreach ($line in $ridBuildText) { "  rid-build $line" | Out-File -LiteralPath $Log -Append -Encoding utf8 }
+    if ($ridBuildCode -ne 0) { throw ("gate win-x64 test build failed (exit $ridBuildCode).") }
+    "GATE-BUILD done win-x64 ms=$([int][Math]::Round($ridBuildClock.Elapsed.TotalMilliseconds))" |
+        Out-File -LiteralPath $Log -Append -Encoding utf8
+    $ridAssembly = Join-Path $Root 'src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.dll'
+    if (!(Test-Path -LiteralPath $ridAssembly -PathType Leaf)) { throw 'gate win-x64 test build did not produce the RID-specific desktop DLL.' }
+    $ridHash = (Get-FileHash -LiteralPath $ridAssembly -Algorithm SHA256).Hash.ToLowerInvariant()
+    "GATE-BUILD file src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.dll sha256=$($ridHash.Substring(0, 12)) bytes=$((Get-Item -LiteralPath $ridAssembly).Length)" |
+        Out-File -LiteralPath $Log -Append -Encoding utf8
 } else {
     "GATE-BUILD skipped no desktop project under $Root" | Out-File -LiteralPath $Log -Append -Encoding utf8
 }

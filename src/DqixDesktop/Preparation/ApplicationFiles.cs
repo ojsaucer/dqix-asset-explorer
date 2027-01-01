@@ -44,6 +44,7 @@ namespace Dqix.Preparation
             "DqixThumbnailGenerator.cs",
             "DqixPlayerAnimationSampler.cs",
             "DqixPreviewExport.cs",
+            "DqixMonsterExportPackage.cs",
             "DqixAnimatedExport.cs",
             "DqixPaletteContexts.cs",
             "DqixAssetLinks.cs",

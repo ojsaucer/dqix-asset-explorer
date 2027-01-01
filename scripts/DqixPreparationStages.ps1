@@ -121,7 +121,7 @@ function Get-DqixPreparationApplicationFiles {
         'DqixPreviewTiming.cs', 'DqixSavedSelections.cs', 'DqixViewerStartup.cs',
         'DqixRuntimeResourceRoles.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs', 'DqixNestedMemberData.cs', 'DqixTextureInspectorModels.cs', 'DqixTextureInspector.cs', 'DqixThumbnailMasterStore.cs', 'DqixThumbnailCache.cs', 'DqixAreaModelManifest.cs',
         'DqixModelPreview.cs', 'DqixEmptyGeometryLabelCatalog.cs', 'DqixThumbnailIdentity.cs','DqixThumbnailGenerator.cs','DqixThumbnailScheduler.cs', 'DqixModelRaster.cs', 'DqixPlayerAnimationSampler.cs',
-        'DqixPreviewExport.cs', 'DqixAnimatedExport.cs', 'DqixPaletteContexts.cs', 'DqixAssetLinks.cs',
+        'DqixPreviewExport.cs', 'DqixMonsterExportPackage.cs', 'DqixAnimatedExport.cs', 'DqixPaletteContexts.cs', 'DqixAssetLinks.cs',
         'DqixAreaScenes.cs','DqixMapGeometryExport.cs', 'DqixExportRules.cs', 'DqixDiagnostics.cs', 'DqixAssetCapability.cs',
         'DqixAssetCapabilityAdapter.cs', 'DqixAudioInventory.cs', 'DqixMovieTools.cs', 'DqixMovieResource.cs', 'DqixMobiclip.cs', 'DqixNitroCell.cs', 'DqixNitroCellView.cs', 'DqixCollision.cs', 'DqixCollisionView.cs', 'DqixPlayerAssemblyEvidence.cs',
         'DqixPlayerPreview.cs', 'DqixAssetCoverage.cs', 'DqixEquipmentInventoryModel.cs',
