@@ -22,6 +22,7 @@
     <ProjectReference Include="..\DqixDesktop\DqixDesktop.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
     <ProjectReference Include="..\DqixModelSession\DqixModelSession.csproj" />
     <ProjectReference Include="..\DqixCore\DqixCore.csproj" />
+    <ProjectReference Include="..\DqixRendering.OpenGL\DqixRendering.OpenGL.csproj" />
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />

@@ -1,9 +1,7 @@
 // GL context seam and the Windows WGL implementation for offscreen OpenGL rendering.
 //
-// The backend talks only to IGlContext. On Linux the design target is an EGL implementation of
-// the same seam (surfaceless or pbuffer, no X11 display server); see
-// docs/workbench/rendering-egl-design-2026-12-29.md. That EGL path is designed but not executed:
-// there is no Linux machine or runner yet, so nothing here claims Linux rendering works.
+// The backend talks only to IGlContext. Windows uses this hidden-window WGL context; Linux uses
+// the EGL implementation in EglContext.cs (surfaceless or pbuffer, no X11 display server).
 //
 // The WGL window is created with WS_POPUP and never shown, so no visible window appears on the
 // desktop.
@@ -12,6 +10,18 @@ using System.Runtime.InteropServices;
 
 namespace Dqix.Rendering.OpenGL
 {
+    public enum OpenGlContextKind { Wgl, Egl }
+
+    public static class OpenGlContextSelector
+    {
+        public static OpenGlContextKind Select(bool isWindows, bool isLinux)
+        {
+            if (isWindows) return OpenGlContextKind.Wgl;
+            if (isLinux) return OpenGlContextKind.Egl;
+            throw new PlatformNotSupportedException("OpenGL offscreen rendering supports Windows WGL and Linux EGL.");
+        }
+    }
+
     internal interface IGlContext : IDisposable
     {
         void Create();
@@ -19,6 +29,53 @@ namespace Dqix.Rendering.OpenGL
         void ReleaseCurrent();
         IntPtr GetProc(string name);
         bool IsCurrent { get; }
+    }
+
+    internal static class GlContextFactory
+    {
+        internal static IGlContext Create(bool isWindows, bool isLinux)
+        {
+            return OpenGlContextSelector.Select(isWindows, isLinux) == OpenGlContextKind.Wgl
+                ? (IGlContext)new WglContext() : new EglContext();
+        }
+    }
+
+    internal static class GlProcLoader
+    {
+        internal static T Load<T>(IGlContext context, string name) where T : class
+        {
+            if (context == null) throw new ArgumentNullException("context");
+            if (String.IsNullOrWhiteSpace(name)) throw new ArgumentException("OpenGL symbol name is required.", "name");
+            IntPtr address;
+            try { address = context.GetProc(name); }
+            catch (EntryPointNotFoundException ex) { throw new EntryPointNotFoundException("Required OpenGL symbol missing: " + name, ex); }
+            if (address == IntPtr.Zero) throw new EntryPointNotFoundException("Required OpenGL symbol missing: " + name);
+            return (T)(object)Marshal.GetDelegateForFunctionPointer(address, typeof(T));
+        }
+    }
+
+    internal static class GlVertexArrayLifecycle
+    {
+        internal static int Create(Gl.GenVertexArrays generate, Gl.BindVertexArray bind)
+        {
+            int array;
+            generate(1, out array);
+            if (array == 0) throw new InvalidOperationException("OpenGL glGenVertexArrays returned VAO 0.");
+            bind((uint)array);
+            return array;
+        }
+
+        internal static void Bind(int array, Gl.BindVertexArray bind)
+        {
+            if (array <= 0) throw new InvalidOperationException("A nonzero VAO must be bound before vertex state is changed.");
+            bind((uint)array);
+        }
+
+        internal static void Delete(int array, Gl.DeleteVertexArrays delete)
+        {
+            if (array == 0) return;
+            delete(1, ref array);
+        }
     }
 
     internal sealed class WglContext : IGlContext
@@ -44,6 +101,7 @@ namespace Dqix.Rendering.OpenGL
         [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
         [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandleW(string name);
+        [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)] static extern IntPtr GetProcAddress(IntPtr module, string name);
         [DllImport("gdi32.dll")] static extern int ChoosePixelFormat(IntPtr hdc, ref PIXELFORMATDESCRIPTOR pfd);
         [DllImport("gdi32.dll")] static extern bool SetPixelFormat(IntPtr hdc, int format, ref PIXELFORMATDESCRIPTOR pfd);
         [DllImport("opengl32.dll")] static extern IntPtr wglCreateContext(IntPtr hdc);
@@ -93,6 +151,11 @@ namespace Dqix.Rendering.OpenGL
         public IntPtr GetProc(string name)
         {
             IntPtr pointer = wglGetProcAddress(name);
+            if (pointer == IntPtr.Zero || pointer == new IntPtr(1) || pointer == new IntPtr(2) || pointer == new IntPtr(3) || pointer == new IntPtr(-1))
+            {
+                IntPtr library = GetModuleHandleW("opengl32.dll");
+                if (library != IntPtr.Zero) pointer = GetProcAddress(library, name);
+            }
             if (pointer == IntPtr.Zero || pointer == new IntPtr(1) || pointer == new IntPtr(2) || pointer == new IntPtr(3) || pointer == new IntPtr(-1))
                 throw new EntryPointNotFoundException("OpenGL entry point not available: " + name);
             return pointer;
