@@ -90,6 +90,9 @@
 # Build output for the offscreen first-run acceptance harness is generated on demand.
 /tests/agent2/DqixFirstRunHandoffOffscreen/bin/
 /tests/agent2/DqixFirstRunHandoffOffscreen/obj/
+# Build output for the synthetic workspace offscreen probe is generated on demand.
+/tests/agent4/DqixSyntheticWorkspaceProbe/bin/
+/tests/agent4/DqixSyntheticWorkspaceProbe/obj/
 !/data/
 !/data/**
 
