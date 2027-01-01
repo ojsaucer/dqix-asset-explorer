@@ -26,6 +26,23 @@ public enum DqixModelSampling
     Bilinear
 }
 
+// Kept with the desktop raster camera so legacy source-only helpers can compile this file
+// without also compiling or referencing the shared Dqix.Rendering contract assembly.
+public enum DqixModelProjectionMode
+{
+    Perspective = 0,
+    Orthographic = 1
+}
+
+public static class DqixModelProjectionMath
+{
+    public static double FitDistance(double radius, double aspect)
+    {
+        double a = Math.Max(0.1, aspect);
+        return radius / Math.Sin(Math.Atan(Math.Tan(Math.PI / 8) * Math.Min(1, a))) * 1.1;
+    }
+}
+
 public sealed class DqixModelRasterOptions
 {
     public DqixModelSampling Sampling = DqixModelSampling.Nearest;
@@ -41,7 +58,7 @@ public sealed class DqixModelRasterOptions
     public double Ambient = 150.0 / 255.0;
     public Vector3D LightDirection = new Vector3D(-1, -2, -3);
     public int BackgroundR = 28, BackgroundG = 32, BackgroundB = 42;
-    public Dqix.Rendering.RenderProjectionMode ProjectionMode = Dqix.Rendering.RenderProjectionMode.Perspective;
+    public DqixModelProjectionMode ProjectionMode = DqixModelProjectionMode.Perspective;
     public float OrthographicSize = 4f;
     public bool DrawTextured = true;
     // Edge anti-aliasing by supersampling: the scene is rasterised at Supersample x in each axis and
@@ -93,7 +110,7 @@ public sealed class DqixModelCamera
     public Point3D Center;
     public double Radius = 1, Distance = 2, Yaw = 0.5, Pitch = 0.15;
     public double FieldOfView = 45;
-    public Dqix.Rendering.RenderProjectionMode ProjectionMode = Dqix.Rendering.RenderProjectionMode.Perspective;
+    public DqixModelProjectionMode ProjectionMode = DqixModelProjectionMode.Perspective;
     public float OrthographicSize = 4f;
     public double NearFactor = 0.01, FarFactor = 100;
     const double PitchLimit = 1.4;
@@ -173,7 +190,7 @@ public sealed class DqixModelCamera
     public void Fit(double aspect)
     {
         if (Radius <= 0) return;
-        Distance = Dqix.Rendering.PreviewCameraMath.FitDistance(Radius, aspect);
+        Distance = DqixModelProjectionMath.FitDistance(Radius, aspect);
     }
     public void Reset(double aspect)
     {

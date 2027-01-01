@@ -1945,7 +1945,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         raster.Sampling = DefaultSampling;
 
         previewSession.SetBackgroundColor(raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
-        previewSession.SetProjection(raster.ProjectionMode, raster.OrthographicSize);
+        previewSession.SetProjection((Dqix.Rendering.RenderProjectionMode)(int)raster.ProjectionMode, raster.OrthographicSize);
         previewSession.SetModelBounds(System.Numerics.Vector3.Zero, 1f);
         previewSession.SetCameraState((float)yaw, (float)pitch, 2f);
         previewSession.Changed += PreviewSessionChanged;
@@ -4041,7 +4041,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         raster.BackgroundR = sessionOptions.BackgroundR;
         raster.BackgroundG = sessionOptions.BackgroundG;
         raster.BackgroundB = sessionOptions.BackgroundB;
-        raster.ProjectionMode = session.ProjectionMode;
+        raster.ProjectionMode = (DqixModelProjectionMode)(int)session.ProjectionMode;
         raster.OrthographicSize = session.OrthographicSize;
         center = new Point3D(session.ModelCenter.X, session.ModelCenter.Y, session.ModelCenter.Z);
         radius = session.ModelRadius; yaw = session.Yaw; pitch = session.Pitch; distance = session.Distance;
@@ -8190,7 +8190,7 @@ public sealed class DqixGpuViewport : IDisposable
         camera.Near = (float)Math.Max(1e-5, view.Near);
         camera.Far = (float)Math.Max(view.Near + 1e-4, view.Far);
         camera.Aspect = aspect;
-        camera.ProjectionMode = view.ProjectionMode;
+        camera.ProjectionMode = (Dqix.Rendering.RenderProjectionMode)(int)view.ProjectionMode;
         camera.OrthographicSize = view.OrthographicSize;
 
         Dqix.Rendering.RenderPose framePose = null;
