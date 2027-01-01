@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -992,6 +993,15 @@ public partial class MainWindow : Window
             package.Click += (_, _) => _ = ExportSelectedMonsterPackage();
             flyout.Items.Add(package);
         }
+        if (_vm.IsMonstersPage)
+        {
+            var batch = new MenuItem { Header = $"Export selected monsters as packages... ({_vm.SelectedAssets.Count})", IsEnabled = _vm.SelectedAssets.Any(asset => asset.Record.Type == ResourceType.Monster) };
+            batch.Click += (_, _) => _ = ExportSelectedMonsterBatch();
+            flyout.Items.Add(batch);
+            var selectAll = new MenuItem { Header = "Select all shown monsters" };
+            selectAll.Click += async (_, _) => await SelectAllShownMonsters();
+            flyout.Items.Add(selectAll);
+        }
         var files = new MenuItem { Header = "Open Files tab" };
         files.Click += (_, _) =>
         {
@@ -1115,6 +1125,90 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task SelectAllShownMonsters()
+    {
+        var shown = _vm.BrowserItems.Where(asset => asset.Record.Type == ResourceType.Monster).ToArray();
+        if (shown.Length == 0) return;
+        await _vm.UpdateSelectionAsync(shown[0], shown);
+        _monsterWorkflowHost?.ShowStatusMessage($"Selected all {shown.Length:N0} shown monsters. Use List view for multi-select before exporting a subset.");
+    }
+
+    private async Task ExportSelectedMonsterBatch()
+    {
+        var selected = _vm.SelectedAssets.Where(asset => asset.Record.Type == ResourceType.Monster).ToArray();
+        if (selected.Length == 0) { _monsterWorkflowHost?.ShowStatusMessage("Select one or more monsters first."); return; }
+        if (_modelBrowser is null || _monsterWorkflowHost is null) { _monsterWorkflowHost?.ShowStatusMessage("The monster model workspace is not ready."); return; }
+        var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (storage is null) { _monsterWorkflowHost.ShowStatusMessage("Folder selection is unavailable."); return; }
+        var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose the parent folder for the monster batch.", AllowMultiple = false });
+        if (folders.Count == 0) return;
+        var parent = folders[0].TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(parent)) { _monsterWorkflowHost.ShowStatusMessage("Choose a local folder for the batch."); return; }
+
+        using var cancellation = new CancellationTokenSource();
+        var status = new TextBlock { Text = "Starting batch…", Margin = new Thickness(16), TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        var cancel = new Button { Content = "Cancel", HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Margin = new Thickness(16, 0, 16, 16) };
+        var progressWindow = new Window { Title = "Export monster batch", Width = 420, SizeToContent = Avalonia.Controls.SizeToContent.Height,
+            CanResize = false, Content = new StackPanel { Children = { status, cancel } } };
+        cancel.Click += (_, _) => { cancellation.Cancel(); status.Text = "Cancelling batch…"; };
+        EventHandler<WindowClosingEventArgs> closeHandler = (_, e) =>
+        {
+            if (!cancellation.IsCancellationRequested) { e.Cancel = true; cancellation.Cancel(); status.Text = "Cancelling batch…"; }
+        };
+        progressWindow.Closing += closeHandler;
+        progressWindow.Show(this);
+        try
+        {
+            var entries = selected.Select(asset => new DqixMonsterExportPackage.BatchEntry
+                { EntityId = asset.Record.Id, DisplayName = asset.Record.Name }).ToArray();
+            var progress = new Progress<string>(message => status.Text = message);
+            var result = await DqixMonsterExportPackage.ExportBatchAsync(entries,
+                Path.Combine(parent, "monster-batch-export"), async (entry, token) =>
+                {
+                    await SelectMonsterForPackageAsync(entry.EntityId, token);
+                    string? gltfStage = null;
+                    try
+                    {
+                        return await Task.Run(() => BuildMonsterPackageRequest(entry.EntityId, entry.DisplayName, out gltfStage), token);
+                    }
+                    finally { if (gltfStage is not null && Directory.Exists(gltfStage)) Directory.Delete(gltfStage, true); }
+                }, cancellation.Token, progress);
+            _monsterWorkflowHost.ShowStatusMessage($"Batch complete: {result.Exported} exported, {result.Skipped} skipped. Index: {result.IndexPath}");
+        }
+        catch (OperationCanceledException)
+        {
+            _monsterWorkflowHost.ShowStatusMessage("Batch cancelled; staging packages and index were removed.");
+        }
+        catch (Exception error)
+        {
+            _monsterWorkflowHost.ShowStatusMessage("Batch export stopped: " + error.GetBaseException().Message);
+        }
+        finally { progressWindow.Closing -= closeHandler; progressWindow.Close(); }
+    }
+
+    private async Task SelectMonsterForPackageAsync(string entityId, CancellationToken cancellationToken)
+    {
+        if (_modelBrowser is null || _monsterWorkflowHost is null) throw new InvalidOperationException("Monster model workspace is unavailable.");
+        var semantic = DqixSemanticIndex.Load(_vm.WorkspaceRoot, "");
+        var entity = semantic.Entities.SingleOrDefault(item => string.Equals(item.EntityId, entityId, StringComparison.Ordinal));
+        var resource = entity?.FindResourceByRole("model");
+        if (resource is null || !string.Equals(resource.Confidence, "verified", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("No verified model resource is recorded for this monster.");
+        var stored = ReadVerifiedStoredResource(_vm.WorkspaceRoot, resource.RelativePath, out var decoded);
+        if (decoded.Length == 0) throw new InvalidDataException("The verified model member has no decoded bytes.");
+        var wantedHash = HashBytes(decoded);
+        _monsterWorkflowHost.SelectMonsterEntity(entityId);
+        for (int attempt = 0; attempt < 600; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var context = _modelBrowser.CurrentContext;
+            if (_modelBrowser.CurrentResult?.Mesh is not null && context is not null
+                && string.Equals(context.NativeSHA256, wantedHash, StringComparison.OrdinalIgnoreCase)) return;
+            await Task.Delay(50, cancellationToken);
+        }
+        throw new InvalidDataException("The selected monster model did not finish loading within 30 seconds.");
+    }
+
     private DqixMonsterExportPackage.Request BuildMonsterPackageRequest(string entityId, string displayName, out string gltfStage)
     {
         var workspace = _vm.WorkspaceRoot;
@@ -1160,6 +1254,7 @@ public partial class MainWindow : Window
             var textureName = Path.GetFileNameWithoutExtension(image) + "-" + HashBytes(png).Substring(0, 10) + ".png";
             request.Artifacts.Add(new DqixMonsterExportPackage.Artifact { Role = "texture", Path = "textures/" + textureName, Bytes = png, SourceResourceIds = { modelResource.ResourceId } });
         }
+        AddTextureInspectorArtifacts(request, workspace, entity, modelResource, semantic);
         var skeleton = new { jointNames = mesh.JointNames, parents = mesh.JointParent ?? Array.Empty<int>(), hasSkin = mesh.JointNames.Count > 0 };
         request.Artifacts.Add(new DqixMonsterExportPackage.Artifact { Role = "skeleton", Path = "model/skeleton.json", Bytes = JsonSerializer.SerializeToUtf8Bytes(skeleton, new JsonSerializerOptions { WriteIndented = true }), SourceResourceIds = { modelResource.ResourceId } });
         var statisticTables = entity.MonsterDataFields.Values.Select(field => Path.GetFileName(field.SourceTable ?? ""))
@@ -1177,15 +1272,113 @@ public partial class MainWindow : Window
         return request;
     }
 
-    private static byte[] ReadVerifiedStoredResource(string workspace, string relativePath)
+    private static void AddTextureInspectorArtifacts(DqixMonsterExportPackage.Request request, string workspace,
+        DqixSemanticEntity entity, DqixSemanticResource modelResource, DqixSemanticIndex semantic)
     {
+        var selectedModel = DqixTextureInspectorModelRef.FromMemberPath(entity.EntityId, modelResource.RelativePath);
+        var verifiedModels = new List<DqixTextureInspectorModelRef>();
+        foreach (var candidate in semantic.Entities)
+        {
+            var model = candidate.FindResourceByRole("model");
+            if (model is null || !string.Equals(model.Confidence, "verified", StringComparison.OrdinalIgnoreCase)) continue;
+            try { verifiedModels.Add(DqixTextureInspectorModelRef.FromMemberPath(candidate.EntityId, model.RelativePath)); }
+            catch (ArgumentException) { }
+        }
+        var inspected = new DqixTextureInspector(workspace).Inspect(selectedModel, verifiedModels);
+        if (inspected.Textures.Count == 0)
+            throw new InvalidDataException("Texture Inspector found no verified texture or UV readout for this model; refusing an incomplete UV package.");
+
+        var uvCsv = new System.Text.StringBuilder("modelId,textureIdentity,partIndex,drawOrdinal,triangleIndex,minU,maxU,minV,maxV,coordinateSpace\r\n");
+        var paletteIdentities = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var texture in inspected.Textures)
+        {
+            var selectedPalette = inspected.Bindings.FirstOrDefault(binding => binding.State == "Verified"
+                && binding.TextureIdentity == texture.Identity && binding.PaletteIdentity.Length > 0) is { } binding
+                ? texture.Palettes.FirstOrDefault(palette => palette.Identity == binding.PaletteIdentity) : null;
+            var textureStage = Path.Combine(workspace, "Runtime", "monster-package-texture-" + Guid.NewGuid().ToString("N") + ".png");
+            try
+            {
+                DqixTextureInspector.ExportPng(texture, selectedPalette, textureStage);
+                using var bitmap = new System.Drawing.Bitmap(textureStage);
+                using (var graphics = System.Drawing.Graphics.FromImage(bitmap))
+                using (var pen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(255, 98, 230, 188), 1f))
+                {
+                    foreach (var triangle in inspected.UvTriangles.Where(item => string.Equals(item.TextureIdentity, texture.Identity, StringComparison.Ordinal)))
+                    {
+                        graphics.DrawRectangle(pen, (float)triangle.MinU, (float)triangle.MinV,
+                            (float)(triangle.MaxU - triangle.MinU), (float)(triangle.MaxV - triangle.MinV));
+                        uvCsv.Append(Csv(triangle.ModelId)).Append(',').Append(Csv(triangle.TextureIdentity)).Append(',')
+                            .Append(triangle.PartIndex.ToString(CultureInfo.InvariantCulture)).Append(',')
+                            .Append(triangle.DrawOrdinal.ToString(CultureInfo.InvariantCulture)).Append(',')
+                            .Append(triangle.TriangleIndex.ToString(CultureInfo.InvariantCulture)).Append(',')
+                            .Append(triangle.MinU.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                            .Append(triangle.MaxU.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                            .Append(triangle.MinV.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                            .Append(triangle.MaxV.ToString("R", CultureInfo.InvariantCulture)).Append(',')
+                            .Append(Csv(triangle.CoordinateSpace)).Append("\r\n");
+                    }
+                    using var stream = new MemoryStream();
+                    bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+                    var uvPng = stream.ToArray();
+                    var textureStem = SafePackageName(texture.Name) + "-" + HashBytes(System.Text.Encoding.UTF8.GetBytes(texture.Identity)).Substring(0, 10);
+                    var uvArtifact = new DqixMonsterExportPackage.Artifact { Role = "uv-layout", Path = "uv/" + textureStem + ".png", Bytes = uvPng };
+                    uvArtifact.SourceResourceIds.Add(modelResource.ResourceId);
+                    request.Artifacts.Add(uvArtifact);
+                }
+            }
+            finally { if (File.Exists(textureStage)) File.Delete(textureStage); }
+
+            foreach (var palette in texture.Palettes)
+            {
+                if (!paletteIdentities.Add(palette.Identity)) continue;
+                var paletteBytes = DqixTextureInspector.ReadSourceSegment(workspace, palette.Source, false);
+                if (paletteBytes.Length == 0 || paletteBytes.Length != palette.EntryCount * 2)
+                    throw new InvalidDataException("Texture Inspector palette byte count disagrees with its verified entry count: " + palette.Name);
+                var nativePalette = new DqixTextureEvidence.Palette { Name = palette.Name, Data = paletteBytes };
+                int swatchWidth = checked(palette.EntryCount * 16);
+                var indexes = new byte[checked(swatchWidth * 16)];
+                for (int y = 0; y < 16; y++)
+                    for (int x = 0; x < swatchWidth; x++) indexes[y * swatchWidth + x] = checked((byte)(x / 16));
+                var swatchTexture = new DqixTextureEvidence.Texture { Name = palette.Name, Width = swatchWidth, Height = 16, Format = 4, Data = indexes };
+                using var swatch = DqixTextureEvidence.Decode(swatchTexture, nativePalette);
+                using var swatchStream = new MemoryStream();
+                swatch.Save(swatchStream, System.Drawing.Imaging.ImageFormat.Png);
+                var paletteStem = SafePackageName(palette.Name) + "-" + HashBytes(System.Text.Encoding.UTF8.GetBytes(palette.Identity)).Substring(0, 10);
+                var palettePng = new DqixMonsterExportPackage.Artifact { Role = "palette-swatches", Path = "palettes/" + paletteStem + ".png", Bytes = swatchStream.ToArray() };
+                palettePng.SourceResourceIds.Add(modelResource.ResourceId);
+                request.Artifacts.Add(palettePng);
+                var text = new System.Text.StringBuilder("palette\t").Append(palette.Name).Append("\r\nidentity\t").Append(palette.Identity).Append("\r\nentry\trgb555\r\n");
+                for (int entry = 0; entry < palette.EntryCount; entry++)
+                {
+                    int offset = entry * 2;
+                    ushort value = (ushort)(paletteBytes[offset] | paletteBytes[offset + 1] << 8);
+                    text.Append(entry.ToString(CultureInfo.InvariantCulture)).Append("\t0x").Append(value.ToString("X4", CultureInfo.InvariantCulture)).Append("\r\n");
+                }
+                var paletteText = new DqixMonsterExportPackage.Artifact { Role = "palette-data", Path = "palettes/" + paletteStem + ".txt", Bytes = System.Text.Encoding.UTF8.GetBytes(text.ToString()) };
+                paletteText.SourceResourceIds.Add(modelResource.ResourceId);
+                request.Artifacts.Add(paletteText);
+            }
+        }
+        var csvArtifact = new DqixMonsterExportPackage.Artifact { Role = "uv-data", Path = "uv/triangles.csv", Bytes = System.Text.Encoding.UTF8.GetBytes(uvCsv.ToString()) };
+        csvArtifact.SourceResourceIds.Add(modelResource.ResourceId);
+        request.Artifacts.Add(csvArtifact);
+    }
+
+    private static string Csv(string value) => "\"" + (value ?? "").Replace("\"", "\"\"") + "\"";
+
+    private static byte[] ReadVerifiedStoredResource(string workspace, string relativePath) => ReadVerifiedStoredResource(workspace, relativePath, out _);
+
+    private static byte[] ReadVerifiedStoredResource(string workspace, string relativePath, out byte[] decodedBytes)
+    {
+        decodedBytes = Array.Empty<byte>();
         if (string.IsNullOrWhiteSpace(relativePath)) throw new InvalidDataException("A verified resource has no member path.");
         var parts = relativePath.Replace('\\', '/').Split('!');
         var parentRelative = parts[0];
         var parent = ResolveWorkspaceResource(workspace, parentRelative);
-        if (parts.Length == 1) return File.ReadAllBytes(parent);
+        if (parts.Length == 1) { decodedBytes = File.ReadAllBytes(parent); return decodedBytes; }
         var relation = DqixNestedMemberDataReader.ReadContainerRelation(File.ReadAllBytes(parent), 0, parent, relativePath);
         if (relation.StoredBytes is not { Length: > 0 }) throw new InvalidDataException("Verified nested resource could not be read: " + relativePath + ". " + relation.Reason);
+        decodedBytes = relation.DecodedBytes ?? relation.StoredBytes;
         return relation.StoredBytes;
     }
 

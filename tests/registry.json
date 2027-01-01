@@ -2318,7 +2318,7 @@
                                        "Result":  "PASS",
                                        "Date":  "2027-01-01"
                                    },
-                      "Note":  "ROM-free synthetic monster package test checks stored resource hashes and identities, generated model/skeleton/statistics files, GLB framing, verified-only links, and refusal without a completed package when a part is missing."
+                      "Note":  "ROM-free package proof checks single and multi-monster exports, verified-only manifest links, UV and palette artifacts, a clean refused-asset index entry, background batch cancellation without published partial packages, and missing-part refusal."
                   },
                   {
                       "Name":  "tests/agent3/Test-DqixTextureInspectorShell.ps1",

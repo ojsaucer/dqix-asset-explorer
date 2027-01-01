@@ -61,6 +61,10 @@ request.Artifacts.Add(Artifact("model", "model/monster.glb", glb));
 request.Artifacts.Add(Artifact("texture", "textures/shared-a.png", new byte[] { 0x89, 0x50, 0x4e, 0x47, 1 }));
 request.Artifacts.Add(Artifact("skeleton", "model/skeleton.json", System.Text.Encoding.UTF8.GetBytes("{\"joints\":[]}")));
 request.Artifacts.Add(Artifact("statistics", "statistics/monster.json", System.Text.Encoding.UTF8.GetBytes("{\"level\":15}")));
+request.Artifacts.Add(Artifact("uv-layout", "uv/texture-a.png", new byte[] { 0x89, 0x50, 0x4e, 0x47, 2 }));
+request.Artifacts.Add(Artifact("uv-data", "uv/triangles.csv", System.Text.Encoding.UTF8.GetBytes("modelId,textureIdentity,minU,maxU,minV,maxV\r\n")));
+request.Artifacts.Add(Artifact("palette-swatches", "palettes/shared.png", new byte[] { 0x89, 0x50, 0x4e, 0x47, 3 }));
+request.Artifacts.Add(Artifact("palette-data", "palettes/shared.txt", System.Text.Encoding.UTF8.GetBytes("palette\tshared\r\nentry\trgb555\r\n0\t0x001F\r\n")));
 var result = DqixMonsterExportPackage.Export(request, Path.Combine(output, "synthetic-monster"), CancellationToken.None);
 
 using var manifest = JsonDocument.Parse(File.ReadAllBytes(result.ManifestPath));
@@ -79,6 +83,8 @@ foreach (var resource in root.GetProperty("resources").EnumerateArray())
 }
 var storedPaths = root.GetProperty("resources").EnumerateArray().Select(row => row.GetProperty("storedFile").GetString()).ToArray();
 Assert(storedPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == storedPaths.Length, "same-stem originals have collision-safe names");
+foreach (var role in new[] { "uv-layout", "uv-data", "palette-swatches", "palette-data" })
+    Assert(root.GetProperty("artifacts").EnumerateArray().Any(item => item.GetProperty("role").GetString() == role), role + " is written and mapped in manifest");
 foreach (var artifact in root.GetProperty("artifacts").EnumerateArray())
 {
     var path = Path.Combine(result.Directory, artifact.GetProperty("file").GetString()!.Replace('/', Path.DirectorySeparatorChar));
@@ -105,11 +111,65 @@ try
     DqixMonsterExportPackage.Export(refused, refusalPath, CancellationToken.None);
     throw new Exception("missing skeleton part was not refused");
 }
-
 catch (InvalidDataException error)
 {
     Assert(error.Message.Contains("skeleton", StringComparison.OrdinalIgnoreCase), "missing part refused with reason");
     Assert(!Directory.Exists(refusalPath), "refusal leaves no complete-looking destination");
+}
+
+var batchPath = Path.Combine(output, "batch-three");
+var batch = await DqixMonsterExportPackage.ExportBatchAsync(new[]
+{
+    new DqixMonsterExportPackage.BatchEntry { EntityId = "monster:good-a", DisplayName = "Good A" },
+    new DqixMonsterExportPackage.BatchEntry { EntityId = "monster:bad", DisplayName = "Bad" },
+    new DqixMonsterExportPackage.BatchEntry { EntityId = "monster:good-b", DisplayName = "Good B" }
+}, batchPath, (entry, _) => entry.EntityId == "monster:bad"
+    ? Task.FromException<DqixMonsterExportPackage.Request>(new InvalidDataException("No verified model resource."))
+    : Task.FromResult(CloneRequest(request, entry.EntityId, entry.DisplayName)), CancellationToken.None);
+using (var batchIndex = JsonDocument.Parse(File.ReadAllBytes(batch.IndexPath)))
+{
+    var indexRoot = batchIndex.RootElement;
+    Assert(indexRoot.GetProperty("status").GetString() == "complete", "batch index published only after completion");
+    Assert(indexRoot.GetProperty("packageCount").GetInt32() == 2 && indexRoot.GetProperty("skippedCount").GetInt32() == 1, "three-asset batch counts two packages and one skip");
+    Assert(indexRoot.GetProperty("skipped")[0].GetProperty("reason").GetString() == "No verified model resource.", "batch skip keeps refusal reason");
+    foreach (var package in indexRoot.GetProperty("packages").EnumerateArray())
+    {
+        var packageEntity = package.GetProperty("entityId").GetString()!;
+        var packageFolder = Path.Combine(batchPath, package.GetProperty("directory").GetString()!);
+        var relativeManifest = package.GetProperty("manifest").GetString()!;
+        Assert(File.Exists(Path.Combine(batchPath, relativeManifest.Replace('/', Path.DirectorySeparatorChar))), "batch index manifest path resolves");
+        Assert(File.Exists(Path.Combine(packageFolder, "manifest.json")), "successful package has its own manifest");
+        using var packageManifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(packageFolder, "manifest.json")));
+        Assert(packageManifest.RootElement.GetProperty("entityId").GetString() == packageEntity, "batch index identity matches its package manifest");
+    }
+}
+
+var asyncBatchPath = Path.Combine(output, "batch-async-three");
+var asyncBatch = await DqixMonsterExportPackage.ExportBatchAsync(new[]
+{
+    new DqixMonsterExportPackage.BatchEntry { EntityId = "monster:async-a", DisplayName = "Async A" },
+    new DqixMonsterExportPackage.BatchEntry { EntityId = "monster:async-b", DisplayName = "Async B" }
+}, asyncBatchPath, (entry, _) => Task.FromResult(CloneRequest(request, entry.EntityId, entry.DisplayName)), CancellationToken.None);
+using (var asyncIndex = JsonDocument.Parse(File.ReadAllBytes(asyncBatch.IndexPath)))
+    Assert(asyncIndex.RootElement.GetProperty("packageCount").GetInt32() == 2, "background batch path writes both successful packages");
+
+var cancelledBatchPath = Path.Combine(output, "cancelled-batch");
+using (var batchCancellation = new CancellationTokenSource())
+{
+    try
+    {
+        await DqixMonsterExportPackage.ExportBatchAsync(new[]
+        {
+            new DqixMonsterExportPackage.BatchEntry { EntityId = "monster:cancel-a", DisplayName = "Cancel A" },
+            new DqixMonsterExportPackage.BatchEntry { EntityId = "monster:cancel-b", DisplayName = "Cancel B" }
+        }, cancelledBatchPath, (entry, _) => Task.FromResult(CloneRequest(request, entry.EntityId, entry.DisplayName)),
+            batchCancellation.Token, new CancelOnCopyProgress(batchCancellation));
+        throw new Exception("mid-batch cancellation did not stop");
+    }
+    catch (OperationCanceledException)
+    {
+        Assert(!Directory.Exists(cancelledBatchPath), "cancelled batch publishes no partial packages or false index");
+    }
 }
 
 var cancelledPath = Path.Combine(output, "cancelled-package");
@@ -158,10 +218,40 @@ static DqixMonsterExportPackage.Artifact Artifact(string role, string path, byte
     artifact.SourceResourceIds.Add("resource:model:synthetic");
     return artifact;
 }
+
+static DqixMonsterExportPackage.Request CloneRequest(DqixMonsterExportPackage.Request source, string entityId, string displayName)
+{
+    var clone = new DqixMonsterExportPackage.Request
+    {
+        EntityId = entityId,
+        DisplayName = displayName,
+        AppVersion = source.AppVersion,
+        CheckpointIdentity = source.CheckpointIdentity
+    };
+    foreach (var resource in source.Resources)
+        clone.Resources.Add(new DqixMonsterExportPackage.StoredResource { ResourceId = resource.ResourceId, Role = resource.Role,
+            RelativePath = resource.RelativePath, Confidence = resource.Confidence, Bytes = resource.Bytes.ToArray() });
+    foreach (var artifact in source.Artifacts)
+    {
+        var copied = Artifact(artifact.Role, artifact.Path, artifact.Bytes.ToArray());
+        copied.SourceResourceIds.AddRange(artifact.SourceResourceIds);
+        clone.Artifacts.Add(copied);
+    }
+    foreach (var relationship in source.Relationships)
+        clone.Relationships.Add(new DqixMonsterExportPackage.Relationship { Type = relationship.Type,
+            SourceResourceId = relationship.SourceResourceId, TargetResourceId = relationship.TargetResourceId,
+            Confidence = relationship.Confidence, Evidence = relationship.Evidence });
+    return clone;
+}
 static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 static void Assert(bool passed, string name) { if (!passed) throw new Exception("FAIL " + name); Console.WriteLine("PASS " + name); }
 sealed class CancelAfterProgress(CancellationTokenSource source) : IProgress<string>
 {
     private bool _cancelled;
     public void Report(string value) { if (!_cancelled) { _cancelled = true; source.Cancel(); } }
+}
+sealed class CancelOnCopyProgress(CancellationTokenSource source) : IProgress<string>
+{
+    private bool _cancelled;
+    public void Report(string value) { if (!_cancelled && value.StartsWith("Copied original", StringComparison.Ordinal)) { _cancelled = true; source.Cancel(); } }
 }
