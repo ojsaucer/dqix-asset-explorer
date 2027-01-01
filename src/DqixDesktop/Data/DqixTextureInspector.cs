@@ -401,6 +401,23 @@ public sealed class DqixTextureInspector
         if ((bytes & 1) != 0) throw new InvalidDataException("Nitro palette byte range is not a whole number of 16-bit entries.");
         return bytes / 2;
     }
+    static uint[] PaletteRgbaEntries(DqixTextureEvidence.Palette palette, int count)
+    {
+        var entries = new uint[count];
+        for (int i = 0; i < count; i++)
+        {
+            int offset = checked(palette.Offset + i * 2);
+            if (palette.Data == null || offset < 0 || offset > palette.Data.Length - 2)
+                throw new InvalidDataException("Verified palette entry is outside its stored byte range.");
+            int rgb = palette.Data[offset] | palette.Data[offset + 1] << 8;
+            int r5 = rgb & 31, g5 = (rgb >> 5) & 31, b5 = (rgb >> 10) & 31;
+            uint r = (uint)((r5 << 3) | (r5 >> 2));
+            uint g = (uint)((g5 << 3) | (g5 >> 2));
+            uint b = (uint)((b5 << 3) | (b5 >> 2));
+            entries[i] = (r << 24) | (g << 16) | (b << 8) | 255u;
+        }
+        return entries;
+    }
     static string ChainDescribe(ModelSnapshot snapshot)
     {
         return String.Join(" -> ", snapshot.Hops.Select(hop => hop.Member + "[index=" + hop.Index.ToString(CultureInfo.InvariantCulture) +
@@ -441,6 +458,7 @@ public sealed class DqixTextureInspector
                     palette = new DqixTextureInspectorPalette {
                         Identity = bound.Public.PaletteIdentity, Name = DqixTextureEvidence.DisplayName(bound.Palette.NameBytes),
                         EntryCount = PaletteEntryCount(bound.Palette, bound.Resource ?? snapshot.OwnTextures),
+                        RgbaEntries = PaletteRgbaEntries(bound.Palette, PaletteEntryCount(bound.Palette, bound.Resource ?? snapshot.OwnTextures)),
                         Source = bound.PaletteSource, NativePalette = bound.Palette
                     };
                     palettes.Add(palette.Identity, palette);
@@ -510,6 +528,54 @@ public sealed class DqixTextureInspector
             throw new InvalidDataException("Palette is not an exact material-proved palette relationship for this texture member.");
         using (var bitmap = DqixTextureEvidence.Decode(texture.NativeTexture, palette == null ? null : palette.NativePalette))
             return DqixTextureExport.NativeRgbaHash(bitmap);
+    }
+
+    /// <summary>Returns exact decoded pixels packed as 0xRRGGBBAA for a verified texture and palette binding.</summary>
+    public static uint[] DecodedRgbaPixels(DqixTextureInspectorTexture texture, DqixTextureInspectorPalette palette)
+    {
+        if (texture == null || texture.NativeTexture == null) throw new ArgumentException("A verified texture is required.");
+        if (palette != null && !texture.Palettes.Any(candidate => String.Equals(candidate.Identity, palette.Identity, StringComparison.Ordinal)))
+            throw new InvalidDataException("Palette is not an exact material-proved palette relationship for this texture member.");
+        using (var bitmap = DqixTextureEvidence.Decode(texture.NativeTexture, palette == null ? null : palette.NativePalette))
+        {
+            var pixels = new uint[checked(bitmap.Width * bitmap.Height)];
+            for (int y = 0; y < bitmap.Height; y++)
+            for (int x = 0; x < bitmap.Width; x++)
+            {
+                var color = bitmap.GetPixel(x, y);
+                pixels[y * bitmap.Width + x] = ((uint)color.R << 24) | ((uint)color.G << 16) | ((uint)color.B << 8) | color.A;
+            }
+            return pixels;
+        }
+    }
+
+    /// <summary>Returns the source palette slot for an indexed texel, or null for direct-colour formats.</summary>
+    public static int? PaletteIndexAt(DqixTextureInspectorTexture texture, int x, int y)
+    {
+        if (texture == null || texture.NativeTexture == null) return null;
+        var native = texture.NativeTexture;
+        if (x < 0 || y < 0 || x >= native.Width || y >= native.Height || native.Data == null) return null;
+        int pixel = checked(y * native.Width + x);
+        switch (native.Format)
+        {
+            case 1: return (uint)pixel < (uint)native.Data.Length ? native.Data[pixel] & 31 : (int?)null;
+            case 2: return (uint)(pixel / 4) < (uint)native.Data.Length ? (native.Data[pixel / 4] >> ((pixel & 3) * 2)) & 3 : (int?)null;
+            case 3: return (uint)(pixel / 2) < (uint)native.Data.Length ? (native.Data[pixel / 2] >> ((pixel & 1) * 4)) & 15 : (int?)null;
+            case 4: return (uint)pixel < (uint)native.Data.Length ? native.Data[pixel] : (int?)null;
+            case 5:
+                if (native.Extra == null || native.Width % 4 != 0 || native.Height % 4 != 0) return null;
+                int block = (y / 4) * (native.Width / 4) + x / 4;
+                int blockOffset = checked(block * 2);
+                int texelOffset = checked(block * 4);
+                if (blockOffset > native.Extra.Length - 2 || texelOffset > native.Data.Length - 4) return null;
+                int bits = 2 * (4 * (y & 3) + (x & 3));
+                int texel = (int)((((uint)native.Data[texelOffset] | (uint)native.Data[texelOffset + 1] << 8
+                    | (uint)native.Data[texelOffset + 2] << 16 | (uint)native.Data[texelOffset + 3] << 24) >> bits) & 3);
+                int extra = native.Extra[blockOffset] | native.Extra[blockOffset + 1] << 8;
+                return (extra & 16383) * 2 + texel;
+            case 6: return (uint)pixel < (uint)native.Data.Length ? native.Data[pixel] & 7 : (int?)null;
+            default: return null;
+        }
     }
 
     /// <summary>Reads the original encoded segment at the reported member-relative offset, for byte proofs.</summary>

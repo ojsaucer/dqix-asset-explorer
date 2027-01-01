@@ -125,7 +125,7 @@ var zoomInButton = sculptureUvPanel.GetVisualDescendants().OfType<Button>().Firs
     ?? throw new InvalidDataException("Texture inspector zoom-in button was not found.");
 var zoomScalePassed = true;
 sculptureUvPanel.SetUvOverlayForProof(true, 1);
-foreach (var zoom in new[] { 1, 3, 5, 8 })
+foreach (var zoom in new[] { 1, 3, 5, 8, 9, 12 })
 {
     while (sculptureUvPanel.ZoomLevel < zoom)
         zoomInButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
