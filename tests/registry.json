@@ -6543,6 +6543,21 @@
                       "Note":  "Checks that the Avalonia model-selection path clears only the presented frame and lets the verified replacement load clear the prior GPU scene, avoiding an eager outgoing-model WGL redraw."
                   },
                   {
+                      "Name":  "tests/agent2/Test-DqixModelViewportSwitching.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixModelViewportSwitching.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2027-01-01",
+                                       "DurationSeconds":  17.0
+                                   },
+                      "Note":  "Checks thumbnail-first model viewport handoff and current-generation/context/visible-geometry gating; renders synthetic 150% before, pending-thumbnail, and live-frame captures. The test harness runs serialized because it creates an offscreen Avalonia window."
+                  },
+                  {
                       "Name":  "tests/agent2/Test-DqixGpuGridModelSwap.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",

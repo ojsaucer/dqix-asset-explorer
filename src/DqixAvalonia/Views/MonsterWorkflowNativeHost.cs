@@ -23,6 +23,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly DqixSemanticIndex _semanticIndex;
     private readonly DqixModelBrowser _modelBrowser;
     private readonly ModelViewport _viewport;
+    private readonly PreviewFrameHandoff _frameHandoff = new();
+    private long _selectionGeneration;
     private readonly ModelSurfaceHighlightOverlay _surfaceHighlightOverlay;
     private readonly TextBlock _heading;
     private readonly TextBlock _identityLine;
@@ -427,8 +429,12 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         if (width > 0 && height > 0) _modelBrowser.SetExternalRenderSize(width, height);
     }
 
-    public void SelectMonsterEntity(string? entityId)
+    public void UpdateSelectionThumbnail(Avalonia.Media.Imaging.Bitmap? thumbnail) => _viewport.ShowSelectionThumbnail(thumbnail);
+
+    public void SelectMonsterEntity(string? entityId, Avalonia.Media.Imaging.Bitmap? selectionThumbnail = null)
     {
+        Interlocked.Exchange(ref _selectionGeneration, _frameHandoff.BeginSelection());
+        _viewport.ShowSelectionThumbnail(selectionThumbnail);
         CancelPlaybackForSelectionChange();
         ClearDisplayedModelFrame();
         _pendingModelCode = "";
@@ -464,8 +470,10 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         if (_modelBrowser.IndexReady) SelectVerifiedBodyModel();
     }
 
-    public void SelectModelCode(string? modelCode)
+    public void SelectModelCode(string? modelCode, Avalonia.Media.Imaging.Bitmap? selectionThumbnail = null)
     {
+        Interlocked.Exchange(ref _selectionGeneration, _frameHandoff.BeginSelection());
+        _viewport.ShowSelectionThumbnail(selectionThumbnail);
         CancelPlaybackForSelectionChange();
         ClearDisplayedModelFrame();
         _pendingEntityId = "";
@@ -490,12 +498,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
     private void ClearDisplayedModelFrame()
     {
-        // A context switch immediately below cancels and clears the browser's current scene.
-        // Calling ClearClip here first synchronously re-renders the old mesh on its WGL context
-        // from inside the Avalonia selection event, which is the path seen in Jay's crash dump.
-        // Clear only the Avalonia-owned image while the verified replacement context is loading.
-        _viewport.PresentFrame(1, 1, new byte[] { 41, 32, 27, 255 }, "pending",
-            "Waiting for the selected verified model frame.");
+        // Keep the previous complete frame visible beneath the new selection thumbnail until a
+        // visible frame for the newly resolved context can replace it.
     }
 
     public void ShowRigAndBones(bool visible)
@@ -641,10 +645,12 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         }
         if (StringComparer.Ordinal.Equals(_selectedContextId, matches[0].Id))
         {
+            _frameHandoff.SetResolvedContext(_selectionGeneration, _selectedContextId);
             RefreshModelState();
             return;
         }
         _selectedContextId = matches[0].Id;
+        _frameHandoff.SetResolvedContext(_selectionGeneration, _selectedContextId);
         BeginModelFrameSample(matches[0].Id, _pendingEntityId.Length == 0 ? "Models" : "Monsters",
             _pendingEntityId.Length == 0 ? "models" : "monsters");
         _modelBrowser.SelectContext(matches[0].Id);
@@ -688,10 +694,12 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _selectedEntity = entity;
         if (StringComparer.Ordinal.Equals(_selectedContextId, matches[0].Id))
         {
+            _frameHandoff.SetResolvedContext(_selectionGeneration, _selectedContextId);
             RefreshModelState();
             return;
         }
         _selectedContextId = matches[0].Id;
+        _frameHandoff.SetResolvedContext(_selectionGeneration, _selectedContextId);
         BeginModelFrameSample(matches[0].Id, "Monsters", "monsters");
         FlowDiagnostic("monster-frame-request", $"select-context={matches[0].Id}; source={matches[0].Source}; native={matches[0].NativePath}");
         _modelBrowser.SelectContext(matches[0].Id);
@@ -1336,6 +1344,13 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private void OnFrameRendered(DqixModelFrame frame, string backend, string reason)
     {
         if (frame is null) return;
+        var frameContextId = _modelBrowser.CurrentContext?.Id;
+        var frameGeneration = Volatile.Read(ref _selectionGeneration);
+        if (!_frameHandoff.AcceptVisibleFrame(frameGeneration, frameContextId, frame.HasVisibleGeometry))
+        {
+            FlowDiagnostic("monster-frame-result-ignored", $"selected={_selectedContextId}; frameContext={frameContextId}; visible={frame.HasVisibleGeometry}; generation={frameGeneration}");
+            return;
+        }
         var firstFrameClock = StringComparer.Ordinal.Equals(_pendingFrameContextId, _selectedContextId)
             ? _pendingFrameClock : null;
         var firstFramePage = _pendingFramePage;
@@ -1365,6 +1380,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         {
             if (_disposed) return;
             _viewport.PresentFrame(frame.Width, frame.Height, pixels, backend, reason);
+            _viewport.ShowLiveFrame();
             UpdateModelSurfaceHighlight();
             if (firstFrameClock is not null)
                 UiPerformance.Record(firstFramePage, firstFramePageId, "viewport", "model", ".nsbmd",

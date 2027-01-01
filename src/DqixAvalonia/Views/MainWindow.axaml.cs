@@ -296,7 +296,7 @@ public partial class MainWindow : Window
                 _monsterWorkflowHost.ShowRigAndBones(_vm.ActiveTab?.Kind == TabKind.RigAndBones);
                 _monsterWorkflowHost.ShowTexturesTab(_vm.IsMonstersPage && _vm.ActiveTab?.Kind == TabKind.Textures);
                 if (e.PropertyName == nameof(MainWindowViewModel.IsMonstersPage) && _vm.IsMonstersPage)
-                    _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
+                    _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id, _vm.SelectedAssetThumbnail);
                 else if (e.PropertyName == nameof(MainWindowViewModel.IsModelsPage) && _vm.IsModelsPage)
                     _monsterWorkflowHost.SelectModelCode(SelectedModelCode());
             }
@@ -309,16 +309,18 @@ public partial class MainWindow : Window
         }
         if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset) && _vm.IsMonstersPage)
         {
-            _monsterWorkflowHost?.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
+            _monsterWorkflowHost?.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id, _vm.SelectedAssetThumbnail);
         }
         if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset) && _vm.IsModelsPage)
         {
-            _monsterWorkflowHost?.SelectModelCode(SelectedModelCode());
+            _monsterWorkflowHost?.SelectModelCode(SelectedModelCode(), _vm.SelectedAssetThumbnail);
         }
         if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset) && _vm.IsMapsPage)
         {
             SelectCurrentMap();
         }
+        if (e.PropertyName == nameof(MainWindowViewModel.SelectedAssetThumbnail))
+            _monsterWorkflowHost?.UpdateSelectionThumbnail(_vm.SelectedAssetThumbnail);
 
         if (e.PropertyName is nameof(MainWindowViewModel.SelectedAsset)
             or nameof(MainWindowViewModel.BrowserItems)
@@ -598,8 +600,8 @@ public partial class MainWindow : Window
             };
             _monsterWorkflowHost.ShowRigAndBones(_vm.ActiveTab?.Kind == TabKind.RigAndBones);
             _monsterWorkflowHost.ShowTexturesTab(_vm.IsMonstersPage && _vm.ActiveTab?.Kind == TabKind.Textures);
-            if (_vm.IsMonstersPage) _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
-            else if (_vm.IsModelsPage) _monsterWorkflowHost.SelectModelCode(SelectedModelCode());
+            if (_vm.IsMonstersPage) _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id, _vm.SelectedAssetThumbnail);
+            else if (_vm.IsModelsPage) _monsterWorkflowHost.SelectModelCode(SelectedModelCode(), _vm.SelectedAssetThumbnail);
             ModelWorkflowContainer.IsVisible = _vm.ShowModelWorkspace;
             ModelWorkflowContainer.Children.Add(_monsterWorkflowHost);
             _modelBrowser.Activate(null);

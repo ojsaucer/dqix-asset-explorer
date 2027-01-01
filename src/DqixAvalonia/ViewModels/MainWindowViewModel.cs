@@ -540,6 +540,7 @@ public sealed class MainWindowViewModel : ObservableObject
 
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(HasSelectedAsset));
+                OnPropertyChanged(nameof(SelectedAssetThumbnail));
                 OnPropertyChanged(nameof(IsWorkspaceDetailVisible));
                 OnPropertyChanged(nameof(FavoriteGlyph));
                 OnPropertyChanged(nameof(ShowViewportAnimationBar));
@@ -549,6 +550,7 @@ public sealed class MainWindowViewModel : ObservableObject
     }
 
     public bool HasSelectedAsset => SelectedAsset is not null;
+    public Bitmap? SelectedAssetThumbnail => SelectedAsset?.Thumbnail;
     public string FavoriteGlyph => SelectedAsset?.IsFavorite == true ? "★" : "☆";
 
     public bool IsSettingsView
@@ -1567,6 +1569,10 @@ public sealed class MainWindowViewModel : ObservableObject
         if (e.PropertyName == nameof(AssetItemViewModel.IsFavorite))
         {
             OnPropertyChanged(nameof(FavoriteGlyph));
+        }
+        else if (e.PropertyName == nameof(AssetItemViewModel.Thumbnail))
+        {
+            OnPropertyChanged(nameof(SelectedAssetThumbnail));
         }
     }
 
