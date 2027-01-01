@@ -91,10 +91,10 @@ static class Test
     if ($previewSource -notmatch 'PreviewSessionChanged[\s\S]{0,800}raster\.BackgroundR\s*=\s*sessionOptions\.BackgroundR') { throw 'Preview session no longer copies background into raster options.' }
     if ($previewSource -notmatch 'options\.BackgroundR\s*=\s*\(byte\)raster\.BackgroundR') { throw 'Raster background no longer reaches the GPU render options.' }
     Write-Output 'PASS: desktop session adapter propagates background into raster options and redraws'
-    if ($previewSource -notmatch 'camera\.ProjectionMode\s*=\s*view\.ProjectionMode' -or $backendSource -notmatch 'RenderProjectionBuilder\.Build\(camera, width, height\)') { throw 'Projection mode no longer reaches the OpenGL projection builder.' }
+    if ($previewSource -notmatch 'camera\.ProjectionMode\s*=\s*\(Dqix\.Rendering\.RenderProjectionMode\)\s*\(int\)view\.ProjectionMode' -or $backendSource -notmatch 'RenderProjectionBuilder\.Build\(camera, width, height\)') { throw 'Projection mode no longer reaches the OpenGL projection builder through the explicit Desktop-to-render contract conversion.' }
     Write-Output 'PASS: projection mode reaches the OpenGL render call'
-    if ($rasterSource -notmatch 'Distance\s*=\s*Dqix\.Rendering\.PreviewCameraMath\.FitDistance\(Radius, aspect\)' -or $previewSource -notmatch 'previewSession\.Fit\(\(float\)aspect\)') { throw 'Fit no longer uses the shared camera math/session path.' }
-    Write-Output 'PASS: desktop fit uses the shared session and camera math'
+    if ($rasterSource -notmatch 'Distance\s*=\s*DqixModelProjectionMath\.FitDistance\(Radius, aspect\)' -or $rasterSource -notmatch 'return radius / Math\.Sin\(Math\.Atan\(Math\.Tan\(Math\.PI / 8\) \* Math\.Min\(1, a\)\)\) \* 1\.1;' -or $previewSource -notmatch 'previewSession\.Fit\(\(float\)aspect\)') { throw 'Fit no longer uses the value-equivalent source-only camera math and preview-session path.' }
+    Write-Output 'PASS: desktop fit preserves the shared camera formula and session path'
     if ($rasterSource -notmatch 'public void Reset\(double aspect\)[\s\S]{0,180}Fit\(aspect\)') { throw 'DqixModelCamera.Reset no longer reuses DqixModelCamera.Fit.' }
     Write-Output 'PASS: reset reuses the existing DqixModelCamera.Fit method'
 } finally {
