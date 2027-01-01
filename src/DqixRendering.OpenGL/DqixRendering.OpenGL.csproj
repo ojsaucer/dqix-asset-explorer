@@ -13,6 +13,7 @@
     <ProjectReference Include="..\DqixRendering\DqixRendering.csproj" />
     <Compile Include="Gl.cs" />
     <Compile Include="WglContext.cs" />
+    <Compile Include="EglContext.cs" />
     <Compile Include="OpenGLRenderBackend.cs" />
   </ItemGroup>
 </Project>
