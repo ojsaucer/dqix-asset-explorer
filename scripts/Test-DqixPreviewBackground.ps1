@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([string]$Workspace)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run with Windows PowerShell -STA.'}
@@ -7,6 +7,12 @@ if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run with W
 $run=New-DqixTestRun 'pb'
 foreach($name in @('compiler-work','fixture','exports')){[void][IO.Directory]::CreateDirectory("$run\$name")}
 $env:TEMP="$run\compiler-work";$env:TMP=$env:TEMP
+$preparedWorkspace=$Workspace
+if([string]::IsNullOrWhiteSpace($preparedWorkspace)){$preparedWorkspace=$env:DQIX_PREPARED_WORKSPACE}
+if([string]::IsNullOrWhiteSpace($preparedWorkspace) -or !(Test-Path -LiteralPath (Join-Path $preparedWorkspace 'UNPACKED\data\data\pack_lv5\fi_s7.bin') -PathType Leaf)){
+    Write-Output ('SKIP Preview background font export: pass -Workspace or set DQIX_PREPARED_WORKSPACE to a prepared workspace containing UNPACKED\data\data\pack_lv5\fi_s7.bin. The four font-mask export cases did not run.')
+    return
+}
 $checks=[Collections.Generic.List[object]]::new()
 function Assert([string]$Name,[bool]$Value){$checks.Add([pscustomobject]@{Test=$Name;Passed=$Value});if(!$Value){throw "FAIL: $Name"}}
 function Field($Object,[string]$Name){return $Object.GetType().GetField($Name,[Reflection.BindingFlags]'Instance,NonPublic').GetValue($Object)}
@@ -83,7 +89,7 @@ try{
     $asset|Export-Csv "$run\fixture\assets.csv" -NoTypeInformation -Encoding UTF8
     $occurrence|Export-Csv "$run\fixture\occurrences.csv" -NoTypeInformation -Encoding UTF8
     $library=[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@($asset),[Management.Automation.PSObject[]]@($occurrence),"$run\fixture",[string[]]@())
-    $viewer=[DqixTextureViewer]::new($library,"$run\selections");$viewer.SuppressErrorDialogs=$true;$viewer.FontWorkspace=(Split-Path -Parent $PSScriptRoot)
+    $viewer=[DqixTextureViewer]::new($library,"$run\selections");$viewer.SuppressErrorDialogs=$true;$viewer.FontWorkspace=$preparedWorkspace
     $viewer.AttachMaps([Management.Automation.PSObject[]]@())
     $viewer.GetType().GetMethod('RefreshMatches',[Reflection.BindingFlags]'Instance,NonPublic').Invoke($viewer,@())|Out-Null
     $dropdown=$viewer.Controls.Find('PreviewBackground',$true)[0]
@@ -158,19 +164,12 @@ try{
         $viewer.NavigateTo($section)
         Assert "$section navigation retains the global background choice" ($dropdown.SelectedItem -eq 'Gray' -and $viewer.PreviewAppearance.Background -eq 'Gray')
     }
-    # A font mask reads the ROM banks under UNPACKED. A clean checkout has none, so this case is named
-    # as skipped instead of failing on a file that never ships.
-    if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'UNPACKED\data\data\pack_lv5\fi_s7.bin'))) {
-        Write-Output ('SKIP Preview background font export: font mask bank in ' + (Join-Path $PSScriptRoot 'UNPACKED\data\data\pack_lv5') + ' is not in this checkout. The four font-mask export cases did not run.')
-        # The block below leaves Checkerboard selected; the next case expects that state.
-        $dropdown.SelectedItem='Checkerboard'
-    } else {
+    # The font export reads the prepared bank and verified font package at runtime from this workspace.
     $fonts.SelectEntry('f8:0:8140');$fontId='f8:0:8140';$fontHash=$fonts.Library.ById[$fontId].SHA256
     foreach($name in @('White','Black','Gray','Checkerboard')){
         $dropdown.SelectedItem=$name
         $fonts.SetSelected($fontId,$true);$out=$fonts.ExportSelected("$run\exports")
         Assert "$name font native mask export retains exact alpha and bytes" ((Get-FileHash "$out\f8-000.png").Hash -eq $fontHash)
-    }
     }
     Assert 'Default can be restored without changing native source, thumbnail bytes or pixel hash' ($dropdown.SelectedItem -eq 'Checkerboard' -and (Get-FileHash "$run\fixture\native.png").Hash -eq $pngHash -and (Get-FileHash "$run\fixture\thumbnail.png").Hash -eq $thumbHash -and [DqixTextureCatalog]::Read("$run\fixture\native.png").Hash -eq $pixel.Hash)
     foreach($gridName in @('Textures','SpriteResults')){
