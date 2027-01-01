@@ -7,10 +7,12 @@ checks the workspace field, its Browse action, the ROM field, the Prepare and St
 destination/protected-path refusals, and the startup source in Program.Open. No window is shown.
 #>
 [CmdletBinding()]
-param()
+param([string]$CodeRoot = '')
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Run this test with Windows PowerShell -STA.' }
+if ([string]::IsNullOrWhiteSpace($CodeRoot)) { $CodeRoot = Split-Path -Parent $PSScriptRoot }
+$CodeRoot = [IO.Path]::GetFullPath($CodeRoot)
 
 $checks = 0
 function Assert([bool]$Ok, [string]$Message) {
@@ -89,7 +91,7 @@ namespace Dqix.Working
 }
 '@
     [IO.File]::WriteAllText($stub, $stubText, (New-Object Text.UTF8Encoding($false)))
-    $romPicker = Join-Path $PSScriptRoot '..\src\DqixDesktop\Preparation\RomPicker.cs'
+    $romPicker = Join-Path $CodeRoot 'src\DqixDesktop\Preparation\RomPicker.cs'
     Add-Type -Path @($romPicker, $stub) -ReferencedAssemblies @('System.Windows.Forms', 'System.Drawing', 'System.Core')
     [Dqix.Preparation.DqixRomImport]::ValidPath = $rom
 
@@ -122,11 +124,20 @@ namespace Dqix.Working
         $prepare = Find-Control $picker 'Prepare'
         $intro = Find-Control $picker 'Introduction'
         $start = Find-Control $picker 'StartWorkspace'
+        $picker.CreateControl()
+        $picker.PerformLayout()
         Assert ($wsBox.Text -eq $workspace -and $picker.WorkspacePath -eq $workspace) 'workspace field displays the chosen workspace path'
         Assert (-not $start.Enabled) 'Start stays disabled when the workspace has no prepared checkpoint'
         $romBox.Text = $rom
         Assert ($prepare.Enabled) 'Prepare turns on when a supported ROM and a valid workspace are chosen'
-        Assert ($null -ne $intro -and $intro.AutoSize -and $intro.Dock -eq [Windows.Forms.DockStyle]::Top) 'the first-run introduction sizes to its wrapped text instead of clipping at larger display scaling'
+        Assert ($null -ne $intro -and !$intro.AutoSize -and $intro.Dock -eq [Windows.Forms.DockStyle]::Top -and $intro.Width -le $picker.ClientSize.Width) 'the first-run introduction wraps inside the dialog width'
+        $scaledFont = New-Object Drawing.Font($intro.Font.FontFamily, [single]($intro.Font.SizeInPoints * 1.5), $intro.Font.Style, [Drawing.GraphicsUnit]::Point)
+        try {
+            $measureWidth = [Math]::Max(1, $intro.ClientSize.Width - $intro.Padding.Horizontal)
+            $measured = [Windows.Forms.TextRenderer]::MeasureText($intro.Text, $scaledFont, [Drawing.Size]::new($measureWidth, 1000), ([Windows.Forms.TextFormatFlags]::WordBreak -bor [Windows.Forms.TextFormatFlags]::NoPadding))
+            $availableHeight = $intro.ClientSize.Height - $intro.Padding.Vertical
+            Assert ($measured.Width -le $measureWidth -and $measured.Height -le $availableHeight) ("the entire introduction fits at simulated 150% text scale (measured {0}x{1}, available {2}x{3})" -f $measured.Width,$measured.Height,$measureWidth,$availableHeight)
+        } finally { $scaledFont.Dispose() }
         $romBox.Text = (Join-Path $run 'unsupported.nds')
         $status = Find-Control $picker 'Status'
         Assert (-not $prepare.Enabled -and $status.Text.Contains('not a supported ROM')) 'an unsupported ROM is refused with the plain validator reason before preparation starts'
@@ -138,7 +149,20 @@ namespace Dqix.Working
         Assert (-not $prepare.Enabled) 'a ROM inside the workspace is refused'
     } finally { $picker.Dispose() }
 
-    # 3. Prepared workspace reuse: Start enabled and returns the chosen workspace.
+    # 3. The preparation stage list receives live progress and updates the running row.
+    $progressPicker = New-Object Dqix.Preparation.RomPicker($sourceRoot, $workspace)
+    try {
+        $stageList = Find-Control $progressPicker 'StageResults'
+        $update = [Dqix.Preparation.RomPicker].GetMethod('UpdateStageProgress', [Reflection.BindingFlags]'NonPublic,Instance')
+        $null = $update.Invoke($progressPicker, @('Preparing: extraction'))
+        Assert ($stageList.Items.Count -eq 1 -and $stageList.Items[0] -eq 'extraction: running') 'the stage list adds a row when preparation starts a stage'
+        $null = $update.Invoke($progressPicker, @('Completed stage: extraction (1.0s)'))
+        Assert ($stageList.Items.Count -eq 1 -and $stageList.Items[0] -eq 'extraction: completed') 'the live stage row changes when preparation completes a stage'
+        $null = $update.Invoke($progressPicker, @('Preparing: fonts'))
+        Assert ($stageList.Items.Count -eq 2 -and $stageList.Items[1] -eq 'fonts: running') 'later stage progress appends to the visible stage list'
+    } finally { $progressPicker.Dispose() }
+
+    # 4. Prepared workspace reuse: Start enabled and returns the chosen workspace.
     [Dqix.Working.CheckpointLocator]::PreparedWorkspace = $workspace
     $prepared = New-Object Dqix.Preparation.RomPicker($sourceRoot, $workspace)
     try {
@@ -151,7 +175,7 @@ namespace Dqix.Working
 
     # 4. Startup source: prepared workspaces stay on the direct path; unavailable workspaces use the
     # same ROM picker and preparation service, then resolve the selected workspace again.
-    $programText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\DqixDesktop\Program.cs'))
+    $programText = [IO.File]::ReadAllText((Join-Path $CodeRoot 'src\DqixDesktop\Program.cs'))
     $openStart = $programText.IndexOf('static WorkspaceResolution Open(')
     $openEnd = $programText.IndexOf('static WorkspaceResolution ConfigureWorkspace(', $openStart)
     Assert ($openStart -ge 0 -and $openEnd -gt $openStart) 'Program.Open and ConfigureWorkspace are present'
@@ -161,14 +185,14 @@ namespace Dqix.Working
     $pickerText = [IO.File]::ReadAllText($romPicker)
     Assert ($pickerText.Contains('workspaceBox.AccessibleName = "Workspace path"') -and $pickerText.Contains('void BrowseWorkspace()')) 'workspace field and its Browse action are in RomPicker'
 
-    $avaloniaApp = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\DqixAvalonia\App.axaml.cs'))
+    $avaloniaApp = [IO.File]::ReadAllText((Join-Path $CodeRoot 'src\DqixAvalonia\App.axaml.cs'))
     Assert ($avaloniaApp.Contains('if (!location.IsAvailable)') -and $avaloniaApp.Contains('new RomPicker(AppContext.BaseDirectory, suggestedWorkspace)')) 'Avalonia first run reuses the existing ROM and workspace picker only when no prepared workspace is available'
-    Assert ($avaloniaApp.Contains('picker.ShowDialog() == System.Windows.Forms.DialogResult.OK') -and $avaloniaApp.Contains('WorkspaceDiscovery.Locate(picker.WorkspacePath, null)')) 'successful preparation or prepared-workspace reuse resolves the selected workspace before opening the app'
+    Assert ($avaloniaApp.Contains('picker.ShowDialog() == System.Windows.Forms.DialogResult.OK') -and $avaloniaApp.Contains('WorkspaceDiscovery.LocateAfterPreparation(picker.WorkspacePath, picker.PreparedBuildDirectory)')) 'successful preparation opens the picker-produced build, while existing-workspace reuse keeps the selected root'
     Assert ($avaloniaApp.Contains('DqixSemanticIndexService.Ensure(picker.PreparedBuildDirectory, false)')) 'a new successful preparation completes the semantic index before the monster catalog opens'
     Assert ($avaloniaApp.IndexOf('if (!location.IsAvailable)') -lt $avaloniaApp.IndexOf('new WorkspaceThumbnailService(location.Root)')) 'the first-run path completes before the catalog and thumbnail services are constructed'
     Assert ($pickerText.Contains('USA, YDQE') -and $pickerText.Contains('at least 5 GB free') -and $pickerText.Contains('The ROM is only read')) 'first-run screen names the supported ROM, workspace space guidance and read-only ROM handling'
     Assert ($pickerText.Contains('status.Text = "Preparation stopped: " + failure.Message')) 'a failed preparation stage is shown as a plain error in the existing first-run screen'
-    $launcherText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\DqixLauncher\Program.cs'))
+    $launcherText = [IO.File]::ReadAllText((Join-Path $CodeRoot 'src\DqixLauncher\Program.cs'))
     Assert ($launcherText.Contains('RememberedWorkspace()') -and $launcherText.Contains('DQIXAssetExplorerAvalonia') -and $launcherText.Contains('preferences.json')) 'the portable launcher reuses Avalonia''s saved workspace before showing the folder chooser'
 
     Write-Host "PASS: $checks start-screen checks"

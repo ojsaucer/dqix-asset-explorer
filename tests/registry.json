@@ -4647,6 +4647,44 @@
                       "Note":  "Measured 2026-12-08: exits 0 in 87.7 s at a 250 s bound and prints its result table, which carries a Passed column; there is no single PASS summary line. Kept out of the routine gate on cost."
                   },
                   {
+                      "Name":  "tests/agent2/Test-DqixFirstRunHandoff.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                  },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixFirstRunHandoff.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31"
+                                   },
+                      "Note":  "Offscreen synthetic prepared build exercises the same WorkspaceDiscovery handoff used after RomPicker, loads the build's Monster and texture catalogs into the main-window view model, verifies LastWorkspace points to the build, and checks returning-workspace resolution."
+                  },
+                  {
+                      "Name":  "tests/agent2/Test-DqixPrepareDialogLayout.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                  },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixPrepareDialogLayout.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31"
+                                   },
+                      "Note":  "Constructs the real hidden RomPicker and measures the introduction with 150% text scaling against its actual dialog and label client sizes; no window is shown."
+                  },
+                  {
                       "Name":  "Test-DqixStartScreen.ps1",
                       "Area":  "shell",
                       "Classification":  "rom-free",

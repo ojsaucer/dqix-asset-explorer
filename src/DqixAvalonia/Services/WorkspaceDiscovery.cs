@@ -46,6 +46,17 @@ public static class WorkspaceDiscovery
         };
     }
 
+    /// <summary>
+    /// Resolves the folder returned by first-run preparation. A newly prepared build is the
+    /// catalog root; when the picker returns an existing workspace, PreparedBuildDirectory is
+    /// empty and the selected workspace path retains its existing discovery behavior.
+    /// </summary>
+    public static WorkspaceLocation LocateAfterPreparation(string? selectedWorkspace, string? preparedBuildDirectory)
+    {
+        var path = string.IsNullOrWhiteSpace(preparedBuildDirectory) ? selectedWorkspace : preparedBuildDirectory;
+        return Locate(path, null);
+    }
+
     private static WorkspaceLocation Validate(string path, string source)
     {
         try

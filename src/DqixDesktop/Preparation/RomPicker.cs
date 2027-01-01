@@ -55,7 +55,8 @@ namespace Dqix.Preparation
 
             Label intro = new Label
             {
-                Name = "Introduction", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(10, 8, 10, 8),
+                Name = "Introduction", Dock = DockStyle.Top, AutoSize = false, Height = 92,
+                Padding = new Padding(10, 8, 10, 8), TextAlign = ContentAlignment.TopLeft,
                 Text = "Choose your Dragon Quest IX (USA, YDQE) ROM and a workspace folder with at least 5 GB free. The ROM is only read. Data is written to the workspace, never beside the program."
             };
             TableLayoutPanel pick = new TableLayoutPanel { Dock = DockStyle.Top, Height = 68, ColumnCount = 3, RowCount = 2, Padding = new Padding(10, 0, 10, 0) };
@@ -112,6 +113,8 @@ namespace Dqix.Preparation
             Controls.Add(close);
             Controls.Add(pick);
             Controls.Add(intro);
+
+            PerformLayout();
 
             Inspect(pathBox.Text);
         }
@@ -286,7 +289,11 @@ namespace Dqix.Preparation
             Action<string> progress = delegate(string message)
             {
                 if (IsDisposed) return;
-                BeginInvoke((Action)delegate { status.Text = message; });
+                BeginInvoke((Action)delegate
+                {
+                    status.Text = message;
+                    UpdateStageProgress(message);
+                });
             };
             Task.Run(delegate
             {
@@ -334,6 +341,42 @@ namespace Dqix.Preparation
                 return;
             }
             status.Text = "Stopped cleanly after the stages this build can run. The remaining stages are script-only, so this folder still holds INCOMPLETE.txt and will not open as a workspace.";
+        }
+
+        void UpdateStageProgress(string message)
+        {
+            if (String.IsNullOrWhiteSpace(message)) return;
+            string stage = null;
+            string state = null;
+            const string preparing = "Preparing: ";
+            const string completed = "Completed stage: ";
+            const string reused = "Reused completed stage: ";
+            if (message.StartsWith(preparing, StringComparison.Ordinal))
+            {
+                stage = message.Substring(preparing.Length).Trim();
+                state = "running";
+            }
+            else if (message.StartsWith(completed, StringComparison.Ordinal))
+            {
+                stage = message.Substring(completed.Length).Split(' ')[0];
+                state = "completed";
+            }
+            else if (message.StartsWith(reused, StringComparison.Ordinal))
+            {
+                stage = message.Substring(reused.Length).Split(' ')[0];
+                state = "reused";
+            }
+            if (String.IsNullOrWhiteSpace(stage)) return;
+
+            string line = stage + ": " + state;
+            for (int index = 0; index < stages.Items.Count; index++)
+            {
+                string existing = Convert.ToString(stages.Items[index], CultureInfo.InvariantCulture) ?? "";
+                if (!existing.StartsWith(stage + ": ", StringComparison.Ordinal)) continue;
+                stages.Items[index] = line;
+                return;
+            }
+            stages.Items.Add(line);
         }
     }
 }

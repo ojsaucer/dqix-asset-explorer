@@ -40,7 +40,7 @@ public partial class App : Application
                 using var picker = new RomPicker(AppContext.BaseDirectory, suggestedWorkspace);
                 if (picker.ShowDialog() == System.Windows.Forms.DialogResult.OK)
                 {
-                    location = WorkspaceDiscovery.Locate(picker.WorkspacePath, null);
+                    location = WorkspaceDiscovery.LocateAfterPreparation(picker.WorkspacePath, picker.PreparedBuildDirectory);
                     if (!string.IsNullOrWhiteSpace(picker.PreparedBuildDirectory))
                     {
                         try
