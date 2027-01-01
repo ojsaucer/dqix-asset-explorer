@@ -272,6 +272,8 @@ public partial class MainWindow : Window
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset)) RestoreDetailScrollForSelection();
+        if (e.PropertyName == nameof(MainWindowViewModel.ShowModelWorkspace) && !_vm.ShowModelWorkspace)
+            CloseModelPreview();
         if ((e.PropertyName is nameof(MainWindowViewModel.ShowModelWorkspace) or nameof(MainWindowViewModel.IsModelWorkspacePage))
             && _vm.IsModelWorkspacePage)
         {
@@ -568,7 +570,7 @@ public partial class MainWindow : Window
 
     private async Task InitializeModelBrowserAsync()
     {
-        if (_modelBrowserInitializationStarted || _modelBrowser is not null)
+        if (!_vm.ShowModelWorkspace || _modelBrowserInitializationStarted || _modelBrowser is not null)
         {
             return;
         }
@@ -577,6 +579,11 @@ public partial class MainWindow : Window
         try
         {
             var startup = await GetWorkspaceStartupAsync();
+            if (!_vm.ShowModelWorkspace || _modelBrowser is not null)
+            {
+                if (_modelBrowser is null) _modelBrowserInitializationStarted = false;
+                return;
+            }
             _modelStartup = startup;
             _modelBrowser = new DqixModelBrowser(startup.Library, startup.Library.ModelOptions)
             {
@@ -617,6 +624,27 @@ public partial class MainWindow : Window
                 Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#A7B4C2"))
             });
         }
+    }
+
+    private void CloseModelPreview()
+    {
+        var browser = _modelBrowser;
+        var host = _monsterWorkflowHost;
+        _modelBrowser = null;
+        _monsterWorkflowHost = null;
+        _modelBrowserInitializationStarted = false;
+        ModelWorkflowContainer.IsVisible = false;
+        if (browser is not null)
+        {
+            browser.CancelPending();
+            browser.BeginCloseDrain();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (!browser.IsQuiescent && clock.ElapsedMilliseconds < 5000)
+                Thread.Sleep(5);
+        }
+        host?.DisposeWorkflow();
+        ModelWorkflowContainer.Children.Clear();
+        browser?.Dispose();
     }
 
     private static void WriteFlowDiagnostic(string stage, string detail)

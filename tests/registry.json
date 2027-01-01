@@ -2160,6 +2160,22 @@
                       "Note":  "ROM-free saved-index cache regression. Verifies repeat cache reads, exact catalog-change rejection, and row reattachment from relative source paths in a copied workspace."
                   },
                   {
+                      "Name":  "tests/agent1/Test-DqixPreviewCloseTeardown.ps1",
+                      "Area":  "model",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Prepared-workspace regression for closing the Avalonia preview: opens a loaded monster preview, closes it with the Files tab, and requires the old browser renderer to be cancelled, drained and disposed, the old host unsubscribed and detached, and a fresh host and browser to work after reopening."
+                  },
+                  {
                       "Name":  "Test-DqixModelGeometryPreview.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",
