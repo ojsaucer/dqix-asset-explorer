@@ -4209,9 +4209,9 @@ public sealed class DqixModelResources
                                                             if (part.SourceUV.Count == 0) { foreach (var u in part.UV) part.SourceUV.Add(u); }
                                                             if (part.SourceUV.Count == part.UV.Count)
                                                             {
-                                                                patKey.UV = part.SourceUV.Select(p => new System.Windows.Point(
-                                                                    p.X * patternAddress.UMultiplier + patternAddress.UOffset,
-                                                                    p.Y * patternAddress.VMultiplier + patternAddress.VOffset)).ToList();
+                                                                patKey.UV = part.SourceUV.Select(p => new System.Numerics.Vector2(
+                                                                    (float)(p.X * patternAddress.UMultiplier + patternAddress.UOffset),
+                                                                    (float)(p.Y * patternAddress.VMultiplier + patternAddress.VOffset))).ToList();
                                                             }
                                                         }
                                                     }
@@ -12993,7 +12993,7 @@ public static class DqixModelPatternAttach
         var key = new DqixModelPatternKey { Frame = frame, Texture = texture, Palette = palette };
         if (path != null) key.Path = path;
         if (sha256 != null) key.TextureSHA256 = sha256;
-        if (uv != null && uv.Count > 0) { key.UV.Clear(); foreach (var p in uv) key.UV.Add(p); }
+        if (uv != null && uv.Count > 0) { key.UV.Clear(); foreach (var p in uv) key.UV.Add(new System.Numerics.Vector2((float)p.X, (float)p.Y)); }
         return key;
     }
 

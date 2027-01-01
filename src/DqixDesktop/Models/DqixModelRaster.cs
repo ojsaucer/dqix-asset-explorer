@@ -1480,7 +1480,7 @@ public static class DqixModelSkin
                         {
                             part.TexturePath = resolvedPath;
                             part.TextureSHA256 = CachedMaterialTextureHash(resolvedPath);
-                            if (key.UV != null && key.UV.Count == part.UV.Count) { part.UV.Clear(); for (int i = 0; i < key.UV.Count; i++) part.UV.Add(key.UV[i]); }
+                            if (key.UV != null && key.UV.Count == part.UV.Count) { part.UV.Clear(); for (int i = 0; i < key.UV.Count; i++) part.UV.Add(new WpfPoint(key.UV[i].X, key.UV[i].Y)); }
                         }
                     }
                 }

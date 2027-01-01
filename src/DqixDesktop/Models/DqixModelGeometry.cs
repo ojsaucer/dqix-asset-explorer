@@ -148,50 +148,6 @@ public sealed class DqixModelClip
     public List<DqixModelJointTrack> Tracks = new List<DqixModelJointTrack>();
 }
 
-// Phase 3: material/UV SRT animation (NSBTA/BTA0). Channels are the same 5-channel
-// fixed-point layout as DqixAreaScenes.MaterialTrack (scaleX, scaleY, rotation, translateX,
-// translateY); UV == true means a texture SRT track, false a colour track.
-public sealed class DqixModelMaterialTrack
-{
-    public string ClipName;
-    public string Material;
-    public int Frames;
-    public int[][] Channels;
-    public bool UV;
-}
-
-// Phase 3: pattern (texture flipbook) animation (NSBTP/BTP0).
-public sealed class DqixModelPatternKey
-{
-    public int Frame;
-    public string Texture;   // native texture name for this frame
-    public string Palette;   // native palette name for this frame
-    // Phase 3: resolved converted-PNG path + hash + UV for this frame's texture (null until resolved).
-    public string Path;
-    public string TextureSHA256;
-    public List<Point> UV;
-}
-
-public sealed class DqixModelPatternTrack
-{
-    public string Material;
-    public readonly List<DqixModelPatternKey> Keys = new List<DqixModelPatternKey>();
-    public DqixModelPatternKey Sample(int frame)
-    {
-        if (Keys.Count == 0) return null;
-        var key = Keys[0];
-        foreach (var next in Keys) { if (next.Frame > frame) break; key = next; }
-        return key;
-    }
-}
-
-public sealed class DqixModelPatternClip
-{
-    public string Name;
-    public int Frames;
-    public readonly List<DqixModelPatternTrack> Tracks = new List<DqixModelPatternTrack>();
-}
-
 // Restricted to the proven Apicula static dialect. This is not a general COLLADA importer.
 public static class DqixModelGeometry
 {
