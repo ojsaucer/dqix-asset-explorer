@@ -6544,6 +6544,21 @@
                       "Note":  "ROM-free selected-joint contract: stored ids, parent ids, bidirectional selection, read-only sampled transform, rest-pose lock, and selection clear on model replacement."
                   },
                   {
+                      "Name":  "tests/agent3/Test-DqixRigPointerBounds.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixRigPointerBounds.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31",
+                                       "DurationSeconds":  2.4
+                                   },
+                      "Note":  "ROM-free rig-picking regression: visits a 24-joint rig before a 2-joint rig, drives DqixModelBrowser.SelectJointAt through hit and miss clicks, and proves stale thread-static pose-buffer capacity cannot surface as extra joints or an out-of-range parent lookup."
+                  },
+                  {
                       "Name":  "tests/Test-DqixMonsterIdentityContract.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",

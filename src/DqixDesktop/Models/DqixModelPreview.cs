@@ -1408,11 +1408,19 @@ public sealed class DqixModelBrowser : Forms.UserControl
     public bool SelectJointAt(double normalizedX, double normalizedY, double viewportWidth, double viewportHeight, double radiusPixels)
     {
         if (CurrentResult == null || CurrentResult.Mesh == null || !DqixModelSkin.Supported(CurrentResult.Mesh)
-            || viewportWidth <= 0 || viewportHeight <= 0 || normalizedX < 0 || normalizedX > 1 || normalizedY < 0 || normalizedY > 1) return false;
+            || viewportWidth <= 0 || viewportHeight <= 0 || normalizedX < 0 || normalizedX > 1 || normalizedY < 0 || normalizedY > 1)
+        {
+            SelectJoint(-1);
+            return false;
+        }
         DqixModelMesh mesh = CurrentResult.Mesh;
         int poseClip = clipIndex;
         double poseTime = clipTime;
         Point3D[] joints = DqixModelSkin.JointWorldPositions(mesh, poseClip, poseTime, smoothMotion);
+        // Keep the picker bounded by the current mesh even if a future pose provider returns
+        // extra cached positions. A click with no valid marker clears the previous selection.
+        int jointCount = Math.Min(joints.Length, mesh.JointParent.Length);
+        if (jointCount <= 0) { SelectJoint(-1); return false; }
         DqixModelCamera view = BuildCamera();
         Point3D eye = view.Position;
         Vector3D forward = view.Center - eye;
@@ -1425,11 +1433,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
         double tanHalf = Math.Tan(view.FieldOfView * Math.PI / 360.0);
         double clickX = normalizedX * viewportWidth, clickY = normalizedY * viewportHeight;
         double best = Math.Max(1.0, radiusPixels) * Math.Max(1.0, radiusPixels);
-        var screenX = new double[joints.Length];
-        var screenY = new double[joints.Length];
-        var visible = new bool[joints.Length];
+        var screenX = new double[jointCount];
+        var screenY = new double[jointCount];
+        var visible = new bool[jointCount];
         int selected = -1;
-        for (int joint = 0; joint < joints.Length; joint++)
+        for (int joint = 0; joint < jointCount; joint++)
         {
             Vector3D delta = joints[joint] - eye;
             double depth = Vector3D.DotProduct(delta, forward);
@@ -1444,10 +1452,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
         }
         // Bone segments are selectable as well as the small joint crosses. The nearest endpoint
         // owns a segment hit; overlapping projected markers retain deterministic ordinal order.
-        for (int child = 0; child < joints.Length; child++)
+        for (int child = 0; child < jointCount; child++)
         {
             int parent = mesh.JointParent[child];
-            if (parent < 0 || parent >= joints.Length || parent == child || !visible[parent] || !visible[child]) continue;
+            if (parent < 0 || parent >= jointCount || parent == child || !visible[parent] || !visible[child]) continue;
             double ax = screenX[parent], ay = screenY[parent];
             double vx = screenX[child] - ax, vy = screenY[child] - ay;
             double lengthSquared = vx * vx + vy * vy;
@@ -1458,7 +1466,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
             double distanceSquared = dx * dx + dy * dy;
             if (distanceSquared < best) { best = distanceSquared; selected = t < 0.5 ? parent : child; }
         }
-        if (selected < 0) return false;
+        if (selected < 0) { SelectJoint(-1); return false; }
         SelectJoint(selected);
         return true;
     }
