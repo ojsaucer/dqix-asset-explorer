@@ -487,7 +487,7 @@ public static class DqixPlayerStage0Composer
             {
                 token.ThrowIfCancellationRequested();
                 DqixModelPart copy = ClonePart(source, Matrix3D.Identity, false);
-                foreach (Point3D p in copy.Positions) bounds.Union(p);
+                foreach (System.Numerics.Vector3 p in copy.Positions) bounds.Union(DqixModelWindowsGeometry.ToPoint3D(p));
                 merged.Parts.Add(copy);
                 result.BasePartCount++;
             }
@@ -498,17 +498,17 @@ public static class DqixPlayerStage0Composer
             token.ThrowIfCancellationRequested();
             DqixModelPart copy = ClonePart(source, weaponWorld, true);
             if (copy.Positions.Count == 0) throw new InvalidDataException("Weapon part has no positions.");
-            foreach (Point3D p in copy.Positions)
+            foreach (System.Numerics.Vector3 p in copy.Positions)
             {
                 if (Double.IsNaN(p.X) || Double.IsNaN(p.Y) || Double.IsNaN(p.Z) || Double.IsInfinity(p.X) || Double.IsInfinity(p.Y) || Double.IsInfinity(p.Z))
                     throw new InvalidDataException("Weapon transform produced a non-finite position.");
-                bounds.Union(p);
+                bounds.Union(DqixModelWindowsGeometry.ToPoint3D(p));
             }
             merged.Parts.Add(copy);
             result.WeaponPartCount++;
         }
         if (merged.Parts.Count == 0 || bounds.IsEmpty) throw new InvalidDataException("Stage 0 composition contains no geometry.");
-        merged.Bounds = bounds;
+        merged.Bounds = bounds.IsEmpty ? DqixModelBounds3.Empty : new DqixModelBounds3(bounds.X, bounds.Y, bounds.Z, bounds.SizeX, bounds.SizeY, bounds.SizeZ);
         merged.Vertices = 0; merged.Polygons = 0;
         foreach (DqixModelPart part in merged.Parts) { merged.Vertices += part.Positions.Count; merged.Polygons += part.Indices.Count / 3; }
         result.Mesh = merged;
@@ -543,12 +543,12 @@ public static class DqixPlayerStage0Composer
             BaseTexturePath = source.BaseTexturePath,
             BaseTextureSHA256 = source.BaseTextureSHA256
         };
-        foreach (Point3D p in source.Positions) copy.Positions.Add(applyTransform ? transform.Transform(p) : p);
+        foreach (System.Numerics.Vector3 p in source.Positions) copy.Positions.Add(applyTransform ? DqixModelWindowsGeometry.ToVector3(transform.Transform(DqixModelWindowsGeometry.ToPoint3D(p))) : p);
         copy.UV.AddRange(source.UV);
         copy.Indices.AddRange(source.Indices);
         if (applyTransform)
         {
-            foreach (Vector3D n in source.Normals) copy.Normals.Add(transform.Transform(n));
+            foreach (System.Numerics.Vector3 n in source.Normals) copy.Normals.Add(DqixModelWindowsGeometry.ToVector3(transform.Transform(DqixModelWindowsGeometry.ToVector3D(n))));
         }
         else copy.Normals.AddRange(source.Normals);
         copy.SourceUV.AddRange(source.SourceUV);
