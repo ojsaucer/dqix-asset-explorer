@@ -31,7 +31,6 @@ $suites = @($gatePlan.Suites)
 # A skipped suite is never counted as passed: the passed expectation is the registry total
 # minus the explicit allowlisted skips below. Every allowlisted skip names its reason.
 $script:AllowedSkips = [ordered]@{
-    'Test-DqixOptionalFonts.ps1' = 'private FONT_MASK_LIBRARY is absent; 2 optional-font assertions skipped'
     'Test-DqixFontSealedExport.ps1' = 'no ROM-prepared font data in this checkout'
     'Test-DqixMapGeometryContract.ps1' = 'no prepared map assets in a ROM-free checkout; map geometry and scene export cases skipped'
     'Test-DqixObg.ps1' = 'research proof CSV is outside this checkout; synthetic OBG checks ran'

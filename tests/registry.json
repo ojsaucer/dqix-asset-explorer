@@ -2643,14 +2643,14 @@
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
-                                     "Workspace":  false,
+                                     "Workspace":  true,
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixOptionalFonts.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixOptionalFonts.ps1 -Workspace $env:DQIX_PREPARED_WORKSPACE",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-08",
-                                       "DurationSeconds":  8.2
+                                       "Date":  "2027-01-01",
+                                       "DurationSeconds":  14.2
                                    }
                   },
                   {

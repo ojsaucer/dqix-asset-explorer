@@ -1,8 +1,9 @@
 [CmdletBinding()]
-param()
+param([string]$Workspace='')
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run with Windows PowerShell -STA.'}
+if([string]::IsNullOrWhiteSpace($Workspace)){$Workspace=[string]$env:DQIX_PREPARED_WORKSPACE}
 # Short task-local paths keep the old compiler and test fixtures below the Framework MAX_PATH limit.
 $run=Join-Path $env:LOCALAPPDATA ('Temp\opencode\fs-'+[guid]::NewGuid().ToString('N').Substring(0,6))
 [void][IO.Directory]::CreateDirectory("$run\compiler-work")
@@ -65,12 +66,27 @@ try {
     # The private package may live in the repo or in a prepared build; it is resolved by its manifest
     # so this suite runs on the prepared data instead of skipping on a folder id.
     $libraryRoot=(Split-Path -Parent $PSScriptRoot)
-    if(!(Test-Path -LiteralPath (Join-Path $libraryRoot 'FONT_MASK_LIBRARY\manifest.json') -PathType Leaf)){
+    if(![string]::IsNullOrWhiteSpace($Workspace)){
+        $libraryRoot=[IO.Path]::GetFullPath($Workspace)
+        if(!(Test-Path -LiteralPath $libraryRoot -PathType Container)){throw "Prepared workspace is missing: $libraryRoot"}
+    }
+    if([string]::IsNullOrWhiteSpace($Workspace) -and !(Test-Path -LiteralPath (Join-Path $libraryRoot 'FONT_MASK_LIBRARY\manifest.json') -PathType Leaf)){
         $prepared=@(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'DQIX_DATA') -Directory -ErrorAction SilentlyContinue|ForEach-Object{Get-ChildItem -LiteralPath $_.FullName -Directory -ErrorAction SilentlyContinue}|Where-Object{Test-Path -LiteralPath (Join-Path $_.FullName 'FONT_MASK_LIBRARY\manifest.json') -PathType Leaf}|Select-Object -First 1)
         if($prepared.Count){$libraryRoot=$prepared[0].FullName}
     }
     $sourceManifest=Join-Path $libraryRoot 'FONT_MASK_LIBRARY\manifest.json'
     $sealedPackage=Test-Path -LiteralPath $sourceManifest -PathType Leaf
+    $packagePin=''
+    $checkpointPath=Join-Path $libraryRoot 'checkpoint\viewer-checkpoint.json'
+    if($sealedPackage -and (Test-Path -LiteralPath $checkpointPath -PathType Leaf)){
+        $checkpoint=Get-Content -LiteralPath $checkpointPath -Raw -Encoding UTF8|ConvertFrom-Json
+        $fontPackage=@($checkpoint.ResourcePackages.Packages|Where-Object Kind -eq 'fonts')
+        if($fontPackage.Count -ne 1){throw 'Prepared checkpoint must contain exactly one font resource package.'}
+        $packagePin=[string]$fontPackage[0].ManifestSHA256
+        $manifestHash=(Get-FileHash -LiteralPath $sourceManifest -Algorithm SHA256).Hash
+        if($manifestHash -ine $packagePin){throw 'Prepared checkpoint font package pin does not match the font manifest.'}
+    }
+    if(![string]::IsNullOrWhiteSpace($Workspace) -and !$packagePin){throw 'Prepared workspace font package has no schema-2 checkpoint pin.'}
     $tampered=Join-Path $run 'tampered-workspace';[void][IO.Directory]::CreateDirectory("$tampered\FONT_MASK_LIBRARY")
     if($sealedPackage){Copy-Item -LiteralPath $sourceManifest -Destination "$tampered\FONT_MASK_LIBRARY\manifest.json";Add-Content -LiteralPath "$tampered\FONT_MASK_LIBRARY\manifest.json" ' '}
     else{Set-Content -LiteralPath "$tampered\FONT_MASK_LIBRARY\manifest.json" -Value '{"SchemaVersion":1}' -Encoding UTF8}
@@ -94,12 +110,15 @@ try {
     #    export behavior is unchanged. This is synthetic/local package evidence, not a human result.
     $privateUsable=$false
     if($sealedPackage){
-        try{$library=[DqixFontLibrary]::new($libraryRoot,$null);$privateUsable=$true}
+        try{
+            if($packagePin){$library=[DqixFontLibrary]::new($libraryRoot,$null,$packagePin)}else{$library=[DqixFontLibrary]::new($libraryRoot,$null)}
+            $privateUsable=$true
+        }
         catch{$privateUsable=$false;Skip 'Private verified package remains available' $_.Exception.Message}
     }else{Skip 'Private verified package remains available' 'private FONT_MASK_LIBRARY is absent from this bundle'}
     if($privateUsable){
         $before=(Get-FileHash -LiteralPath $sourceManifest -Algorithm SHA256).Hash
-        $browser=[DqixFontBrowser]::new($libraryRoot,$null)
+        if($packagePin){$browser=[DqixFontBrowser]::new($libraryRoot,$null,$packagePin)}else{$browser=[DqixFontBrowser]::new($libraryRoot,$null)}
         Assert 'Complete private package remains fully available' ($browser.FontsAvailable -and $null -ne $browser.Library -and $browser.CanExport -and $null -eq $browser.UnavailableReason)
         Assert 'Complete private package still exposes all 539 identities' ($browser.VisibleEntryCount -eq 539 -and $browser.PreviewReady)
         Assert 'Complete private package keeps font tools enabled' ((Control 'FontBank').Enabled -and (Control 'FontZoom').Enabled -and (Control 'ExportFonts').Enabled -and (Control 'ExportFontPreview').Enabled)
