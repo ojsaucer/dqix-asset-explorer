@@ -76,11 +76,12 @@ public partial class App : Application
             desktop.Exit += (_, _) => _thumbnails?.Dispose();
         }
 #else
-        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime)
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            throw new PlatformNotSupportedException(
-                "The net10.0 target cannot start ROM preparation or the current model, map, and texture services yet. " +
-                "Use the Windows target until those Desktop dependencies move into DqixCore; no Windows Forms ROM picker is available here.");
+            var startup = PortableAppStartup.Create(desktop.Args ?? Array.Empty<string>());
+            _thumbnails = startup.Thumbnails;
+            desktop.MainWindow = startup.Window;
+            desktop.Exit += (_, _) => _thumbnails?.Dispose();
         }
 #endif
 
