@@ -549,16 +549,16 @@
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
-                                     "Workspace":  false,
+                                     "Workspace":  true,
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixFontSealedExport.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixFontSealedExport.ps1 -Workspace $env:DQIX_PREPARED_WORKSPACE",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-10",
-                                       "DurationSeconds":  3.4
+                                       "Date":  "2027-01-01",
+                                       "DurationSeconds":  6.2
                                    },
-                      "Note":  "Binds the sealed FONT_MASK_LIBRARY with the reviewed manifest pin, which is the constructor the launcher calls for that package, then exports the widest drawable glyph in each of the three banks through the same Export the font browser uses. Checks 539 entries, 537 masks, a real PNG per bank at the bank height, the export record and verification file, and that a pin which is not the manifest hash is refused. 25 assertions, PASS 2026-12-10.",
+                      "Note":  "Binds the prepared schema-2 FONT_MASK_LIBRARY with the font manifest pin from checkpoint ResourcePackages, then exports the widest drawable glyph in each bank through the same Export the font browser uses. Checks 539 entries, 537 masks, real PNGs at each bank height, export records, verification and wrong-pin refusal. 26 assertions, PASS 2027-01-01.",
                       "Blocker":  ""
                   },
                   {
