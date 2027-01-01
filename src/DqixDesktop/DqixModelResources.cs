@@ -10431,7 +10431,7 @@ public static class DqixModelPoseActions
         Need(parts.Count > 0, "The posed mesh has no triangles to render.");
         double radius = Math.Max(0.5, Math.Max(maxX - minX, Math.Max(maxY - minY, maxZ - minZ)) * 0.5);
         DqixModelCamera camera = new DqixModelCamera();
-        camera.Center = new Point3D((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2);
+        camera.Center = new System.Numerics.Vector3((float)((minX + maxX) / 2), (float)((minY + maxY) / 2), (float)((minZ + maxZ) / 2));
         camera.Radius = radius;
         camera.Distance = radius * 2.8;
         camera.Yaw = 0.6; camera.Pitch = 0.2;

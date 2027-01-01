@@ -1596,7 +1596,7 @@ public sealed class DqixAreaCamera
     {
         Focus = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
         Radius = Math.Max(.01, new Vector3D(bounds.SizeX, bounds.SizeY, bounds.SizeZ).Length / 2); Yaw = .5; Pitch = .15;
-        var c = new DqixModelCamera { Center = Focus, Radius = Radius, Yaw = Yaw, Pitch = Pitch }; c.Fit(aspect); Eye = c.Position;
+        var c = new DqixModelCamera { Center = DqixModelWindowsGeometry.ToVector3(Focus), Radius = Radius, Yaw = Yaw, Pitch = Pitch }; c.Fit(aspect); Eye = DqixModelWindowsGeometry.ToPoint3D(c.Position);
     }
     public void Look(double dx, double dy) { Yaw -= dx; Pitch = Math.Max(-1.4, Math.Min(1.4, Pitch + dy)); }
     public void Orbit(double dx, double dy)
@@ -1612,7 +1612,7 @@ public sealed class DqixAreaCamera
     }
     public DqixModelCamera Snapshot()
     {
-        return new DqixModelCamera { Center = Eye + Forward, Distance = 1, Radius = Radius, Yaw = Yaw, Pitch = Pitch, NearFactor = .0001 };
+        return new DqixModelCamera { Center = DqixModelWindowsGeometry.ToVector3(Eye + Forward), Distance = 1, Radius = Radius, Yaw = Yaw, Pitch = Pitch, NearFactor = .0001 };
     }
 }
 
@@ -3386,7 +3386,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     public double ViewYaw { get { return camera.Yaw; } }
     public double ViewPitch { get { return camera.Pitch; } }
     public double ViewDistance { get { return camera.Distance; } }
-    public Point3D ViewCenter { get { return camera.Center; } }
+    public Point3D ViewCenter { get { return DqixModelWindowsGeometry.ToPoint3D(camera.Center); } }
     public int SelectedTimeOfDay { get { return Math.Max(0, time.SelectedIndex); } }
     /// <summary>True while the labelled collision switch in the toolbar is on.</summary>
     public bool IncludeCollision { get { return collisionLayer.Checked; } }
@@ -4093,7 +4093,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     void SetCameraBounds(Rect3D bounds)
     {
         if (bounds.IsEmpty) return;
-        camera.Center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
+        camera.Center = new System.Numerics.Vector3((float)(bounds.X + bounds.SizeX / 2), (float)(bounds.Y + bounds.SizeY / 2), (float)(bounds.Z + bounds.SizeZ / 2));
         double radius = Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ) / 2;
         camera.Radius = radius > 0.0001 ? radius : 1;
     }
@@ -4112,15 +4112,15 @@ public sealed class DqixMapViewPanel : Forms.UserControl
 
     public void PanView(double dxPixels, double dyPixels)
     {
-        Vector3D forward = camera.Center - camera.Position;
-        if (forward.LengthSquared < 1e-12) forward = new Vector3D(0, 0, -1);
-        forward.Normalize();
-        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
-        if (right.LengthSquared < 1e-12) right = new Vector3D(1, 0, 0);
-        right.Normalize();
-        Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
+        System.Numerics.Vector3 forward = camera.Center - camera.Position;
+        if (forward.LengthSquared() < 1e-12f) forward = new System.Numerics.Vector3(0, 0, -1);
+        forward = System.Numerics.Vector3.Normalize(forward);
+        System.Numerics.Vector3 right = System.Numerics.Vector3.Cross(forward, new System.Numerics.Vector3(0, 1, 0));
+        if (right.LengthSquared() < 1e-12f) right = new System.Numerics.Vector3(1, 0, 0);
+        right = System.Numerics.Vector3.Normalize(right);
+        System.Numerics.Vector3 up = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Cross(right, forward));
         double scale = camera.Distance * 2 * Math.Tan(camera.FieldOfView * Math.PI / 360.0) / Math.Max(1, PixelHeight());
-        camera.Center = camera.Center - right * (dxPixels * scale) + up * (dyPixels * scale);
+        camera.Center = camera.Center - right * (float)(dxPixels * scale) + up * (float)(dyPixels * scale);
         Interact();
     }
 
@@ -4133,13 +4133,13 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         Rect3D bounds = placement != null ? scene.BoundsOfPlacement(placement) : Rect3D.Empty;
         if (!bounds.IsEmpty)
         {
-            camera.Center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
+            camera.Center = new System.Numerics.Vector3((float)(bounds.X + bounds.SizeX / 2), (float)(bounds.Y + bounds.SizeY / 2), (float)(bounds.Z + bounds.SizeZ / 2));
             double radius = Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ) / 2;
             camera.Radius = radius > 0.05 ? radius : 0.5;
         }
         else
         {
-            camera.Center = placement != null ? placement.World.Transform(new Point3D(0, 0, 0)) : missing.WorldPosition;
+            camera.Center = DqixModelWindowsGeometry.ToVector3(placement != null ? placement.World.Transform(new Point3D(0, 0, 0)) : missing.WorldPosition);
             camera.Radius = Math.Max(0.25, camera.Radius * 0.25);
         }
         camera.Fit(Aspect());
