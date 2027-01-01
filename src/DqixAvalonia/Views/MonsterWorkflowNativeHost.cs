@@ -1733,10 +1733,12 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 #else
 using System;
 using System.IO;
+using System.Linq;
 using Dqix.Working;
 using DqixAvalonia.Controls;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Threading;
 
 namespace DqixAvalonia.Views;
 
@@ -1747,11 +1749,16 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly string _workspace;
     private readonly DqixSemanticIndex _index;
     private readonly ModelViewport _viewport;
+    private readonly DispatcherTimer _playbackTimer;
+    private DqixPortableModelPlayback? _playback;
+    private int _playbackFrame;
 
     public MonsterWorkflowNativeHost(string workspace)
     {
         _workspace = workspace ?? "";
         _index = DqixSemanticIndex.Load(_workspace, "");
+        _playbackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000.0 / 30.0) };
+        _playbackTimer.Tick += (_, _) => AdvancePlayback();
         _viewport = new ModelViewport { ClipToBounds = true, MinHeight = 220, Focusable = true };
         _status = new TextBlock
         {
@@ -1776,6 +1783,9 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
     private void Select(DqixSemanticEntity? entity)
     {
+        _playbackTimer.Stop();
+        _playback = null;
+        _playbackFrame = 0;
         if (entity is null)
         {
             _status.Text = "The selected record has no verified model resource.";
@@ -1787,12 +1797,57 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             _status.Text = "No verified model path is recorded for " + entity.TechnicalName + ".";
             return;
         }
+        var animation = entity.Resources.FirstOrDefault(candidate =>
+            string.Equals(candidate.Role, "skeletal-animation", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(candidate.Confidence, "verified", StringComparison.OrdinalIgnoreCase));
+        if (animation is not null)
+        {
+            try
+            {
+                _playback = DqixPortableModelPlayback.Load(_workspace, resource.RelativePath, animation.RelativePath);
+                if (!_viewport.TryRenderNativeScene(_playback.BuildScene(0)))
+                {
+                    _status.Text = entity.TechnicalName + " · " + _viewport.Backend + ": " + _viewport.Reason;
+                    _playback = null;
+                    return;
+                }
+                _playbackTimer.Start();
+                UpdatePlaybackStatus(entity.TechnicalName);
+                return;
+            }
+            catch (Exception error)
+            {
+                _playback = null;
+                _status.Text = entity.TechnicalName + " · Stand playback unavailable: " + error.GetBaseException().Message;
+            }
+        }
         if (!_viewport.TryLoadAndRenderNativeResource(_workspace, resource.RelativePath))
         {
             _status.Text = entity.TechnicalName + " · OpenGL/native model unavailable: " + _viewport.Reason;
             return;
         }
-        UpdateRendererStatus(entity.TechnicalName);
+        if (animation is null) UpdateRendererStatus(entity.TechnicalName + " · static pose (no verified skeletal-animation relation)");
+        else UpdateRendererStatus(entity.TechnicalName + " · static pose; Stand clip unavailable");
+    }
+
+    private void AdvancePlayback()
+    {
+        if (_playback is null || _playback.Frames < 1) { _playbackTimer.Stop(); return; }
+        _playbackFrame = (_playbackFrame + 1) % _playback.Frames;
+        if (!_viewport.TryRenderNativeScene(_playback.BuildScene(_playbackFrame)))
+        {
+            _playbackTimer.Stop();
+            _status.Text = "Stand playback stopped · " + _viewport.Reason;
+            return;
+        }
+        UpdatePlaybackStatus("Native model");
+    }
+
+    private void UpdatePlaybackStatus(string label)
+    {
+        if (_playback is null) return;
+        _status.Text = label + " · " + _playback.Clip.Name + " " + (_playbackFrame + 1) + "/" + _playback.Frames
+            + " · " + _viewport.Backend + " · " + _viewport.Reason;
     }
 
     private void UpdateRendererStatus(string? label = null)
@@ -1813,6 +1868,6 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         Select(_index.Entities.Find(entity => string.Equals(entity.ModelCode, modelCode, StringComparison.OrdinalIgnoreCase)));
     }
     public void ShowStatusMessage(string message) => _status.Text = message ?? "";
-    public void DisposeWorkflow() { }
+    public void DisposeWorkflow() { _playbackTimer.Stop(); _playback = null; }
 }
 #endif

@@ -18,6 +18,8 @@ public static class DqixNsbmdSceneBuilder
     }
     private static readonly object BankCacheGate = new object();
     private static readonly Dictionary<string, Tuple<long, long, List<BankCandidate>>> BankCache = new Dictionary<string, Tuple<long, long, List<BankCandidate>>>(StringComparer.OrdinalIgnoreCase);
+    private static readonly object AreaBankCacheGate = new object();
+    private static readonly Dictionary<string, DqixAreaBankChainCore> AreaBankCache = new Dictionary<string, DqixAreaBankChainCore>(StringComparer.OrdinalIgnoreCase);
 
     public static RenderScene Load(string path)
     {
@@ -28,10 +30,53 @@ public static class DqixNsbmdSceneBuilder
 
     public static RenderScene LoadWorkspaceResource(string workspace, string semanticRelativePath)
     {
+        return Build(ReadWorkspaceModel(workspace, semanticRelativePath));
+    }
+
+    public static DqixNsbmdModel ReadWorkspaceModel(string workspace, string semanticRelativePath)
+    {
         byte[] bytes = ReadWorkspaceResourceBytes(workspace, semanticRelativePath);
         DqixNsbmdModel model = DqixNsbmdReader.Read(bytes, semanticRelativePath);
         AttachSameGp2Banks(workspace, semanticRelativePath, model);
-        return Build(model);
+        AttachAreaBanks(workspace, semanticRelativePath, model, CancellationToken.None);
+        return model;
+    }
+
+    private static void AttachAreaBanks(string workspace, string semanticRelativePath, DqixNsbmdModel model, CancellationToken token)
+    {
+        bool missing = model.Materials.Any(material => !String.IsNullOrEmpty(material.TextureName) && model.FindTexture(material.TextureName) == null);
+        if (!missing) return;
+        string mapRoot = DqixAreaBankChainCore.MapRootOf(workspace);
+        if (String.IsNullOrEmpty(mapRoot)) return;
+        DqixAreaBankChainCore index;
+        lock (AreaBankCacheGate)
+        {
+            if (!AreaBankCache.TryGetValue(mapRoot, out index))
+            {
+                index = DqixAreaBankChainCore.Read(mapRoot, token);
+                AreaBankCache.Add(mapRoot, index);
+            }
+        }
+        string[] segments = semanticRelativePath.Replace('\\', '/').Split('!');
+        string name = Path.GetFileNameWithoutExtension(segments[segments.Length - 1]);
+        var order = index.LoadOrderFor(name);
+        for (int i = order.Count - 1; i >= 0; i--)
+        {
+            token.ThrowIfCancellationRequested();
+            var wanted = new List<string>();
+            foreach (DqixNsbmdMaterial material in model.Materials)
+                if (!String.IsNullOrEmpty(material.TextureName) && model.FindTexture(material.TextureName) == null && !wanted.Contains(material.TextureName))
+                    wanted.Add(material.TextureName);
+            if (wanted.Count == 0) break;
+            byte[] bytes = index.ReadBankBytes(order[i], token);
+            if (bytes == null) continue;
+            try
+            {
+                DqixNsbtx.AttachNames(bytes, model, order[i].MemberName, wanted,
+                    "area chain " + order[i].Name, 0);
+            }
+            catch (InvalidDataException) { }
+        }
     }
 
     private static void AttachSameGp2Banks(string workspace, string semanticRelativePath, DqixNsbmdModel model)
@@ -150,8 +195,16 @@ public static class DqixNsbmdSceneBuilder
 
     public static byte[] ReadWorkspaceResourceBytes(string workspace, string semanticRelativePath)
     {
+        byte[] current = ReadWorkspaceMemberBytes(workspace, semanticRelativePath);
+        if (current == null || current.Length < 4 || !String.Equals(DqixAssetContainers.Signature(current), "BMD0", StringComparison.Ordinal))
+            throw new InvalidDataException("The verified model relation did not resolve to a BMD0 NSBMD member.");
+        return current;
+    }
+
+    public static byte[] ReadWorkspaceMemberBytes(string workspace, string semanticRelativePath)
+    {
         if (String.IsNullOrWhiteSpace(workspace)) throw new ArgumentException("A prepared workspace is required.", nameof(workspace));
-        if (String.IsNullOrWhiteSpace(semanticRelativePath)) throw new ArgumentException("A verified model resource path is required.", nameof(semanticRelativePath));
+        if (String.IsNullOrWhiteSpace(semanticRelativePath)) throw new ArgumentException("A verified workspace resource path is required.", nameof(semanticRelativePath));
         string[] chain = semanticRelativePath.Replace('\\', '/').Split('!');
         if (chain.Length < 2) return File.ReadAllBytes(Path.IsPathRooted(chain[0]) ? chain[0] : Path.Combine(workspace, chain[0]));
         for (int i = 0; i < chain.Length; i++)
@@ -170,8 +223,6 @@ public static class DqixNsbmdSceneBuilder
                 current = ExtractNamedMember(current, chain[i]);
             }
         }
-        if (current == null || current.Length < 4 || !String.Equals(DqixAssetContainers.Signature(current), "BMD0", StringComparison.Ordinal))
-            throw new InvalidDataException("The verified model relation did not resolve to a BMD0 NSBMD member.");
         return current;
     }
 
@@ -197,6 +248,17 @@ public static class DqixNsbmdSceneBuilder
     }
 
     public static RenderScene Build(DqixNsbmdModel model)
+    {
+        return Build(model, null);
+    }
+
+    public static RenderScene Build(DqixNsbmdModel model, DqixPortableNsbcaAnimation animation, int frame)
+    {
+        if (animation == null) throw new ArgumentNullException(nameof(animation));
+        return Build(model, BuildAnimatedWorld(model, animation, frame));
+    }
+
+    private static RenderScene Build(DqixNsbmdModel model, double[][] world)
     {
         if (model == null) throw new ArgumentNullException(nameof(model));
         if (model.RenderDraws.Count == 0) throw new InvalidDataException("The NSBMD has no verified render-script draws.");
@@ -250,7 +312,7 @@ public static class DqixNsbmdSceneBuilder
 
         Dictionary<int, DqixNsbmdShape> shapes = model.Shapes.ToDictionary(shape => shape.Index);
         Dictionary<int, DqixNsbmdMaterial> materials = model.Materials.ToDictionary(material => material.Index);
-        double[][] world = BuildRestWorld(model);
+        if (world == null) world = BuildRestWorld(model);
         var positionsForBounds = new List<Vector3>();
         foreach (DqixNsbmdDraw draw in model.RenderDraws)
         {
@@ -324,6 +386,86 @@ public static class DqixNsbmdSceneBuilder
         scene.PaletteConflict = model.PaletteConflict;
         scene.Provenance = "Native NSBMD data decoded from " + (model.Source ?? "the supplied bytes") + ".";
         return scene;
+    }
+
+    private static double[][] BuildAnimatedWorld(DqixNsbmdModel model, DqixPortableNsbcaAnimation animation, int frame)
+    {
+        if (model == null) throw new ArgumentNullException(nameof(model));
+        if (model.Nodes.Count == 0) throw new InvalidDataException("The NSBMD has no joints to animate.");
+        int at = Math.Max(0, Math.Min(animation.Frames - 1, frame));
+        int count = model.Nodes.Count;
+        var tracks = new DqixPortableNsbcaTrack[count];
+        foreach (DqixPortableNsbcaTrack track in animation.Tracks)
+            if (track.Target >= 0 && track.Target < count && tracks[track.Target] == null) tracks[track.Target] = track;
+
+        var worldRotation = new double[count][];
+        var worldScale = new double[count][];
+        var worldPosition = new double[count][];
+        for (int i = 0; i < count; i++)
+        {
+            DqixNsbmdNode node = model.Nodes[i];
+            if (node.Index != i) throw new InvalidDataException("Node " + i + " reports index " + node.Index + "; the clip uses stored node order.");
+            double[] rotation = new double[9];
+            for (int k = 0; k < 9 && node.Rotation != null && k < node.Rotation.Length; k++) rotation[k] = node.Rotation[k];
+            double[] scale = { node.Scale[0], node.Scale[1], node.Scale[2] };
+            double[] position = { node.Translation[0], node.Translation[1], node.Translation[2] };
+            DqixPortableNsbcaTrack track = tracks[i];
+            if (track != null)
+            {
+                if (track.HasTranslation && track.TranslationX != null && at < track.TranslationX.Length)
+                    position = new[] { track.TranslationX[at], track.TranslationY[at], track.TranslationZ[at] };
+                if (track.HasRotation)
+                {
+                    float[] sampled = animation.RotationAt(at, track.Index);
+                    if (sampled != null) for (int k = 0; k < 9; k++) rotation[k] = sampled[k];
+                }
+                if (track.HasScale && track.ScaleX != null && at < track.ScaleX.Length)
+                    scale = new[] { track.ScaleX[at], track.ScaleY[at], track.ScaleZ[at] };
+            }
+
+            int parent = node.Parent;
+            if (parent >= 0 && parent < count && parent < i)
+            {
+                worldRotation[i] = Multiply3(worldRotation[parent], rotation);
+                worldScale[i] = new[] { worldScale[parent][0] * scale[0], worldScale[parent][1] * scale[1], worldScale[parent][2] * scale[2] };
+                double[] offset = Apply3(worldRotation[parent], worldScale[parent], position);
+                worldPosition[i] = new[] { offset[0] + worldPosition[parent][0], offset[1] + worldPosition[parent][1], offset[2] + worldPosition[parent][2] };
+            }
+            else
+            {
+                worldRotation[i] = rotation;
+                worldScale[i] = scale;
+                worldPosition[i] = position;
+            }
+        }
+
+        var world = new double[count][];
+        for (int i = 0; i < count; i++)
+        {
+            double[] matrix = new double[12];
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 3; c++) matrix[r * 3 + c] = worldRotation[i][r * 3 + c] * worldScale[i][c];
+            matrix[9] = worldPosition[i][0]; matrix[10] = worldPosition[i][1]; matrix[11] = worldPosition[i][2];
+            world[i] = matrix;
+        }
+        return world;
+    }
+
+    private static double[] Multiply3(double[] left, double[] right)
+    {
+        double[] result = new double[9];
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++)
+                for (int k = 0; k < 3; k++) result[r * 3 + c] += left[r * 3 + k] * right[k * 3 + c];
+        return result;
+    }
+
+    private static double[] Apply3(double[] rotation, double[] scale, double[] value)
+    {
+        double[] result = new double[3];
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++) result[r] += rotation[r * 3 + c] * scale[c] * value[c];
+        return result;
     }
 
     private static double[][] BuildRestWorld(DqixNsbmdModel model)

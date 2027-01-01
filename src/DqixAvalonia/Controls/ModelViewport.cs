@@ -60,6 +60,13 @@ public sealed class ModelViewport : Control
         }
     }
 
+    public bool TryRenderNativeScene(RenderScene scene)
+    {
+        if (scene is null) throw new ArgumentNullException(nameof(scene));
+        _nativeModelScene = scene;
+        return RenderNativeModelScene();
+    }
+
     public bool TryLoadAndRenderNativeResource(string workspace, string semanticRelativePath)
     {
         try

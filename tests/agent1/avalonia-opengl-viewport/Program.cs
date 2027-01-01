@@ -36,6 +36,28 @@ static class Program
         Check(frame is null && renderer.Status.Contains("GPU unavailable: GL context unavailable", StringComparison.Ordinal),
             "missing GL context exposes a clear unavailable status");
 
+        var model = new DqixNsbmdModel { ModelName = "synthetic", Source = "stored fixture" };
+        model.Nodes.Add(new DqixNsbmdNode { Index = 0, Parent = -1, Name = "joint-0" });
+        var shape = new DqixNsbmdShape { Index = 0, Name = "triangle", MaterialIndex = 0 };
+        shape.Positions.Add(new[] { 0f, 0f, 0f });
+        shape.Positions.Add(new[] { 1f, 0f, 0f });
+        shape.Positions.Add(new[] { 0f, 1f, 0f });
+        shape.Triangles.AddRange(new[] { 0, 1, 2 });
+        model.Shapes.Add(shape);
+        model.Materials.Add(new DqixNsbmdMaterial { Index = 0, Name = "material-0" });
+        model.RenderDraws.Add(new DqixNsbmdDraw { Ordinal = 0, ShapeIndex = 0, MaterialIndex = 0, NodeIndex = 0, Visible = true });
+        model.Skins.Add(new DqixNsbmdSkin { MeshIndex = 0, Expression = new DqixSkinBone { Bone = 0 } });
+        var stand = new DqixPortableNsbcaAnimation { Name = "Stand", Frames = 2 };
+        var track = new DqixPortableNsbcaTrack { Index = 0, Target = 0, HasTranslation = true,
+            TranslationX = new[] { 0.0, 2.0 }, TranslationY = new[] { 0.0, 0.0 }, TranslationZ = new[] { 0.0, 0.0 } };
+        stand.Tracks.Add(track);
+        var stand0 = DqixNsbmdSceneBuilder.Build(model, stand, 0);
+        var stand1 = DqixNsbmdSceneBuilder.Build(model, stand, 1);
+        Check(stand0.Parts[0].Vertices[0].Position.X == 0f && stand1.Parts[0].Vertices[0].Position.X == 2f,
+            "portable Stand clip applies the stored joint translation at the selected frame");
+        Check(stand1.Parts[0].Vertices[1].Position.X == 3f && stand1.BoundsCenter.X > stand0.BoundsCenter.X,
+            "portable animated scene rebuild moves all skinned vertices and bounds together");
+
         var previousWorkspace = Environment.GetEnvironmentVariable(WorkspaceDiscovery.EnvironmentVariable);
         var root = Path.Combine(Path.GetTempPath(), "dqix-linux-startup-" + Guid.NewGuid().ToString("N"));
         var oldPrefs = Path.Combine(root, "prefs.json");
