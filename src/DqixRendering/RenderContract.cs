@@ -26,6 +26,12 @@ namespace Dqix.Rendering
         Software = 2
     }
 
+    public enum RenderProjectionMode
+    {
+        Perspective = 0,
+        Orthographic = 1
+    }
+
     // One triangle-list vertex. Position, normal and colour are model space; Uv is native texture
     // space (0..1, V down like the DS and the existing software rasterizer).
     public struct RenderVertex
@@ -168,6 +174,9 @@ namespace Dqix.Rendering
         public float Near = 0.01f;
         public float Far = 100f;
         public float Aspect = 4f / 3f;
+        public RenderProjectionMode ProjectionMode = RenderProjectionMode.Perspective;
+        // Vertical world-space span for orthographic projection. Ignored in perspective mode.
+        public float OrthographicSize = 4f;
 
         // Same orbit parameterisation as the existing DqixModelCamera.
         public static RenderCamera FromOrbit(Vector3 center, float radius, float distance, float yaw, float pitch,
@@ -188,6 +197,183 @@ namespace Dqix.Rendering
                 Far = far,
                 Aspect = height > 0 ? width / (float)height : 4f / 3f
             };
+        }
+    }
+
+    // Shared by the desktop orbit camera and the platform-neutral preview session. Keeping this
+    // expression here preserves the established DqixModelCamera framing calculation exactly.
+    public static class PreviewCameraMath
+    {
+        public static double FitDistance(double radius, double aspect)
+        {
+            double a = Math.Max(0.1, aspect);
+            return radius / Math.Sin(Math.Atan(Math.Tan(Math.PI / 8) * Math.Min(1, a))) * 1.1;
+        }
+    }
+
+    public interface IModelPreviewSession
+    {
+        event EventHandler Changed;
+        bool SetBackgroundColor(int red, int green, int blue);
+        bool SetProjection(RenderProjectionMode mode, float orthographicSize);
+        bool SetModelBounds(Vector3 center, float radius);
+        bool SetCameraState(float yaw, float pitch, float distance);
+        bool Fit(float viewportAspect);
+        bool Reset(float viewportAspect);
+        bool FrameVisiblePart(Vector3 center, float radius, float viewportAspect);
+        RenderCamera GetCamera(float viewportAspect);
+        RenderFrameOptions RenderOptions { get; }
+        Vector3 ModelCenter { get; }
+        float ModelRadius { get; }
+        float Yaw { get; }
+        float Pitch { get; }
+        float Distance { get; }
+        RenderProjectionMode ProjectionMode { get; }
+        float OrthographicSize { get; }
+    }
+
+    // Reusable, UI-neutral settings and camera session. Views call this interface, then pass its
+    // camera/options snapshot to their existing renderer adapter; Changed is the redraw signal.
+    public sealed class DqixPreviewSession : IModelPreviewSession
+    {
+        byte backgroundR = 28, backgroundG = 32, backgroundB = 42;
+        Vector3 center, homeCenter;
+        float radius = 1f, homeRadius = 1f, distance = 2f, yaw = 0.5f, pitch = 0.15f;
+        RenderProjectionMode projectionMode = RenderProjectionMode.Perspective;
+        float orthographicSize = 4f;
+
+        public event EventHandler Changed;
+        public RenderFrameOptions RenderOptions
+        {
+            get { return new RenderFrameOptions { BackgroundR = backgroundR, BackgroundG = backgroundG, BackgroundB = backgroundB }; }
+        }
+        public Vector3 ModelCenter { get { return center; } }
+        public float ModelRadius { get { return radius; } }
+        public float Yaw { get { return yaw; } }
+        public float Pitch { get { return pitch; } }
+        public float Distance { get { return distance; } }
+        public RenderProjectionMode ProjectionMode { get { return projectionMode; } }
+        public float OrthographicSize { get { return orthographicSize; } }
+
+        void RaiseChanged()
+        {
+            EventHandler changed = Changed;
+            if (changed != null) changed(this, EventArgs.Empty);
+        }
+
+        public bool SetBackgroundColor(int red, int green, int blue)
+        {
+            if (red < 0 || red > 255 || green < 0 || green > 255 || blue < 0 || blue > 255) return false;
+            if (backgroundR == red && backgroundG == green && backgroundB == blue) return true;
+            backgroundR = (byte)red; backgroundG = (byte)green; backgroundB = (byte)blue;
+            RaiseChanged(); return true;
+        }
+
+        public bool SetProjection(RenderProjectionMode mode, float orthographicSize)
+        {
+            if (mode != RenderProjectionMode.Perspective && mode != RenderProjectionMode.Orthographic) return false;
+            if (float.IsNaN(orthographicSize) || float.IsInfinity(orthographicSize) || orthographicSize <= 0f) return false;
+            // Validate size even when perspective is selected so an invalid dormant value cannot
+            // become an invalid orthographic camera later.
+            projectionMode = mode; this.orthographicSize = orthographicSize;
+            RaiseChanged(); return true;
+        }
+
+        public bool SetModelBounds(Vector3 modelCenter, float modelRadius)
+        {
+            if (!Finite(modelCenter) || float.IsNaN(modelRadius) || float.IsInfinity(modelRadius) || modelRadius <= 0f)
+                return false;
+            center = homeCenter = modelCenter; radius = homeRadius = modelRadius;
+            return true;
+        }
+
+        public bool SetCameraState(float cameraYaw, float cameraPitch, float cameraDistance)
+        {
+            if (float.IsNaN(cameraYaw) || float.IsInfinity(cameraYaw) || float.IsNaN(cameraPitch) || float.IsInfinity(cameraPitch)
+                || float.IsNaN(cameraDistance) || float.IsInfinity(cameraDistance) || cameraDistance <= 0f)
+                return false;
+            SetCameraStateCore(cameraYaw, cameraPitch, cameraDistance);
+            RaiseChanged();
+            return true;
+        }
+
+        internal bool SynchronizeCameraState(float cameraYaw, float cameraPitch, float cameraDistance)
+        {
+            if (float.IsNaN(cameraYaw) || float.IsInfinity(cameraYaw) || float.IsNaN(cameraPitch) || float.IsInfinity(cameraPitch)
+                || float.IsNaN(cameraDistance) || float.IsInfinity(cameraDistance) || cameraDistance <= 0f)
+                return false;
+            SetCameraStateCore(cameraYaw, cameraPitch, cameraDistance);
+            return true;
+        }
+
+        void SetCameraStateCore(float cameraYaw, float cameraPitch, float cameraDistance)
+        {
+            yaw = cameraYaw; pitch = Math.Max(-1.4f, Math.Min(1.4f, cameraPitch)); distance = cameraDistance;
+        }
+
+        public bool Fit(float viewportAspect)
+        {
+            if (!ValidAspect(viewportAspect) || !(radius > 0f)) return false;
+            distance = (float)PreviewCameraMath.FitDistance(radius, viewportAspect);
+            RaiseChanged(); return true;
+        }
+
+        public bool Reset(float viewportAspect)
+        {
+            if (!ValidAspect(viewportAspect) || !(homeRadius > 0f)) return false;
+            center = homeCenter; radius = homeRadius;
+            yaw = 0.5f; pitch = 0.15f;
+            return Fit(viewportAspect);
+        }
+
+        public bool FrameVisiblePart(Vector3 partCenter, float partRadius, float viewportAspect)
+        {
+            if (!ValidAspect(viewportAspect) || !Finite(partCenter) || float.IsNaN(partRadius) || float.IsInfinity(partRadius) || partRadius <= 0f)
+                return false;
+            center = partCenter; radius = partRadius;
+            return Fit(viewportAspect);
+        }
+
+        public RenderCamera GetCamera(float viewportAspect)
+        {
+            if (!ValidAspect(viewportAspect)) throw new ArgumentOutOfRangeException("viewportAspect");
+            Vector3 offset = new Vector3((float)(Math.Sin(yaw) * Math.Cos(pitch)), (float)Math.Sin(pitch),
+                (float)(Math.Cos(yaw) * Math.Cos(pitch))) * distance;
+            float near = Math.Max(radius * 0.01f, 1e-9f);
+            if (distance < radius) near = Math.Max(Math.Max(radius * 1e-9f, 1e-12f), Math.Min(near, distance * 0.01f));
+            return new RenderCamera
+            {
+                Position = center + offset, Target = center, Up = Vector3.UnitY,
+                FieldOfViewYDegrees = 45f, Near = near, Far = Math.Max(near * 2f, radius * 100f), Aspect = viewportAspect,
+                ProjectionMode = projectionMode, OrthographicSize = orthographicSize
+            };
+        }
+
+        static bool ValidAspect(float value) { return value > 0f && !float.IsNaN(value) && !float.IsInfinity(value); }
+        static bool Finite(Vector3 value) { return !float.IsNaN(value.X) && !float.IsInfinity(value.X) && !float.IsNaN(value.Y) && !float.IsInfinity(value.Y) && !float.IsNaN(value.Z) && !float.IsInfinity(value.Z); }
+    }
+
+    public static class RenderProjectionBuilder
+    {
+        public static Matrix4x4 Build(RenderCamera camera, int width, int height)
+        {
+            if (camera == null) throw new ArgumentNullException("camera");
+            if (camera.ProjectionMode != RenderProjectionMode.Perspective && camera.ProjectionMode != RenderProjectionMode.Orthographic)
+                throw new ArgumentOutOfRangeException("camera.ProjectionMode");
+            float aspect = height > 0 ? width / (float)height : camera.Aspect;
+            float near = Math.Max(1e-5f, camera.Near);
+            float far = Math.Max(camera.Near + 1e-4f, camera.Far);
+            if (camera.ProjectionMode == RenderProjectionMode.Orthographic)
+            {
+                float vertical = camera.OrthographicSize;
+                if (!(vertical > 0f) || float.IsNaN(vertical) || float.IsInfinity(vertical))
+                    throw new ArgumentOutOfRangeException("camera.OrthographicSize");
+                return Matrix4x4.CreateOrthographic(vertical * aspect, vertical, near, far);
+            }
+            // Keep this expression byte-for-byte equivalent to the previous perspective path.
+            return Matrix4x4.CreatePerspectiveFieldOfView(
+                Math.Max(1f, Math.Min(170f, camera.FieldOfViewYDegrees)) * (float)Math.PI / 180f, aspect,
+                Math.Max(1e-5f, camera.Near), Math.Max(camera.Near + 1e-4f, camera.Far));
         }
     }
 

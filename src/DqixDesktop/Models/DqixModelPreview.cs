@@ -987,6 +987,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     string gpuLastError;
     string lastRenderBackend = "", lastRenderBackendReason = "";
     readonly DqixModelRasterOptions raster = new DqixModelRasterOptions { TwoSided = false, HonorDoubleSided = true, FallbackTwoSidedWhenBlank = true, FallbackIgnoreAlphaWhenBlank = true };
+    readonly Dqix.Rendering.DqixPreviewSession previewSession = new Dqix.Rendering.DqixPreviewSession();
+    public Dqix.Rendering.IModelPreviewSession PreviewSession { get { return previewSession; } }
     bool gridFloorEnabled;
     System.Numerics.Vector3 gridFloorPoint;
     System.Numerics.Vector3 gridFloorUp = System.Numerics.Vector3.UnitY;
@@ -1953,6 +1955,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
         legacyWpf = UseLegacyWpfRenderer;
 
         raster.Sampling = DefaultSampling;
+
+        previewSession.SetBackgroundColor(raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
+        previewSession.SetProjection(raster.ProjectionMode, raster.OrthographicSize);
+        previewSession.SetModelBounds(System.Numerics.Vector3.Zero, 1f);
+        previewSession.SetCameraState((float)yaw, (float)pitch, 2f);
+        previewSession.Changed += PreviewSessionChanged;
 
         raster.Supersample = DefaultSupersample;
 
@@ -4038,11 +4046,37 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
+    void PreviewSessionChanged(object sender, EventArgs e)
+    {
+        Dqix.Rendering.DqixPreviewSession session = previewSession;
+        Dqix.Rendering.RenderFrameOptions sessionOptions = session.RenderOptions;
+        raster.BackgroundR = sessionOptions.BackgroundR;
+        raster.BackgroundG = sessionOptions.BackgroundG;
+        raster.BackgroundB = sessionOptions.BackgroundB;
+        raster.ProjectionMode = session.ProjectionMode;
+        raster.OrthographicSize = session.OrthographicSize;
+        center = new Point3D(session.ModelCenter.X, session.ModelCenter.Y, session.ModelCenter.Z);
+        radius = session.ModelRadius; yaw = session.Yaw; pitch = session.Pitch; distance = session.Distance;
+        if (surface != null)
+        {
+            surface.BackColor = System.Drawing.Color.FromArgb(raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
+            surfaceBackgroundKey = -1; surfaceNeedsBackground = true;
+        }
+        if (CurrentResult != null) UpdateCamera();
+    }
+
+    static System.Numerics.Vector3 ToRenderVector(Point3D p)
+    {
+        return new System.Numerics.Vector3((float)p.X, (float)p.Y, (float)p.Z);
+    }
+
     DqixModelCamera BuildCamera()
 
     {
 
-        return new DqixModelCamera { Center = center, Radius = radius, Distance = distance, Yaw = yaw, Pitch = pitch };
+        previewSession.SynchronizeCameraState((float)yaw, (float)pitch, (float)Math.Max(0.000001, distance));
+        return new DqixModelCamera { Center = center, Radius = radius, Distance = distance, Yaw = yaw, Pitch = pitch,
+            ProjectionMode = raster.ProjectionMode, OrthographicSize = raster.OrthographicSize };
 
     }
 
@@ -4829,7 +4863,14 @@ public sealed class DqixModelBrowser : Forms.UserControl
     public void Fit()
     {
         if (homeRadius > 0) { center = homeCenter; radius = homeRadius; }
-        RefitDistance();
+        if (radius > 0 && !Double.IsNaN(radius) && !Double.IsInfinity(radius))
+        {
+            previewSession.SetModelBounds(ToRenderVector(center), (float)radius);
+            previewSession.SetCameraState((float)yaw, (float)pitch, (float)Math.Max(0.000001, distance));
+            double aspect = Aspect();
+            if (previewSession.Fit((float)aspect)) lastFitAspect = aspect;
+            else RefitDistance();
+        }
         if (!legacyWpf && CurrentResult != null) FitVisibleRasterContent(CurrentResult);
     }
 
@@ -4913,7 +4954,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (aspect <= 0 || Double.IsNaN(aspect) || Double.IsInfinity(aspect)) aspect = 1;
 
-        return radius / Math.Sin(Math.Atan(Math.Tan(Math.PI / 8) * Math.Min(1, aspect))) * 1.1;
+        return Dqix.Rendering.PreviewCameraMath.FitDistance(radius, aspect);
 
     }
 
@@ -8161,6 +8202,8 @@ public sealed class DqixGpuViewport : IDisposable
         camera.Near = (float)Math.Max(1e-5, view.Near);
         camera.Far = (float)Math.Max(view.Near + 1e-4, view.Far);
         camera.Aspect = aspect;
+        camera.ProjectionMode = view.ProjectionMode;
+        camera.OrthographicSize = view.OrthographicSize;
 
         Dqix.Rendering.RenderPose framePose = null;
         if (sceneSkinned && jointCount > 0)

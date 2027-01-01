@@ -41,6 +41,8 @@ public sealed class DqixModelRasterOptions
     public double Ambient = 150.0 / 255.0;
     public Vector3D LightDirection = new Vector3D(-1, -2, -3);
     public int BackgroundR = 28, BackgroundG = 32, BackgroundB = 42;
+    public Dqix.Rendering.RenderProjectionMode ProjectionMode = Dqix.Rendering.RenderProjectionMode.Perspective;
+    public float OrthographicSize = 4f;
     public bool DrawTextured = true;
     // Edge anti-aliasing by supersampling: the scene is rasterised at Supersample x in each axis and
     // box-downsampled. 1 disables it. The DS anti-aliases opaque polygon edges only (never texture
@@ -91,6 +93,8 @@ public sealed class DqixModelCamera
     public Point3D Center;
     public double Radius = 1, Distance = 2, Yaw = 0.5, Pitch = 0.15;
     public double FieldOfView = 45;
+    public Dqix.Rendering.RenderProjectionMode ProjectionMode = Dqix.Rendering.RenderProjectionMode.Perspective;
+    public float OrthographicSize = 4f;
     public double NearFactor = 0.01, FarFactor = 100;
     const double PitchLimit = 1.4;
 
@@ -144,8 +148,7 @@ public sealed class DqixModelCamera
     public void Fit(double aspect)
     {
         if (Radius <= 0) return;
-        double a = Math.Max(0.1, aspect);
-        Distance = Radius / Math.Sin(Math.Atan(Math.Tan(Math.PI / 8) * Math.Min(1, a))) * 1.1;
+        Distance = Dqix.Rendering.PreviewCameraMath.FitDistance(Radius, aspect);
     }
     public void Reset(double aspect)
     {
