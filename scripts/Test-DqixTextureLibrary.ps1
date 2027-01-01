@@ -102,6 +102,19 @@ $first = Join-Path $run 'library'
 $second = Join-Path $run 'library_reversed'
 $builder = Join-Path $PSScriptRoot '..\Build-DqixTextureLibrary.ps1'
 & $builder -CandidatePath $manifest -ReviewPath $reviewPath -OutputDirectory $first | Out-Null
+$workspaceRelativeRoot = Join-Path $run 'workspace-relative-path'
+$workspaceRelativeCandidates = Join-Path $workspaceRelativeRoot 'TEXTURE_METADATA\candidates.csv'
+$workspaceRelativeImage = Join-Path $workspaceRelativeRoot 'TEXTURE_CANDIDATES\images\source.png'
+[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($workspaceRelativeCandidates)) | Out-Null
+[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($workspaceRelativeImage)) | Out-Null
+Copy-Item -LiteralPath (Join-Path $fixtures 'rgba.png') -Destination $workspaceRelativeImage
+$workspaceRelativeRow = $rows[1].PSObject.Copy()
+$workspaceRelativeRow.ImagePath = 'TEXTURE_CANDIDATES\images\source.png'
+$workspaceRelativeRow | Export-Csv -LiteralPath $workspaceRelativeCandidates -NoTypeInformation -Encoding UTF8
+$workspaceRelativeOutput = Join-Path $run 'workspace-relative-library'
+& $builder -CandidatePath $workspaceRelativeCandidates -OutputDirectory $workspaceRelativeOutput | Out-Null
+$workspaceRelativeSummary = Get-Content -LiteralPath (Join-Path $workspaceRelativeOutput 'summary.json') -Raw | ConvertFrom-Json
+Assert 'workspace-relative candidate image paths resolve from the workspace root when absent beside the manifest' ($workspaceRelativeSummary.InvalidImages -eq 0 -and $workspaceRelativeSummary.CanonicalAssets -eq 1 -and $workspaceRelativeSummary.VerifiedCopies -eq 1)
 $assets = @(Import-Csv -LiteralPath (Join-Path $first 'assets.csv'))
 $occurrences = @(Import-Csv -LiteralPath (Join-Path $first 'occurrences.csv'))
 $review = @(Import-Csv -LiteralPath (Join-Path $first 'review.csv'))

@@ -35,6 +35,8 @@ $output = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $output) { throw "Output must be a fresh directory: $output" }
 $manifest = (Resolve-Path -LiteralPath $CandidatePath).Path
 $basePath = Split-Path -Parent $manifest
+$workspacePath = Split-Path -Parent $basePath
+$workspacePath = [IO.Path]::GetFullPath($workspacePath)
 $rows = @(Import-Csv -LiteralPath $manifest)
 $required = @('ImagePath','Source','SourcePath','SourceTexture','Palette','Evidence','Kind','Category','Language','OriginalId')
 $optional = @('Layout','PaletteSource','PalettePath','Bindings','ClassificationEvidence','ClassificationConfidence','StableSourceKey','SourceRelativePath','SourceSHA256','ArchiveChain','ReplacementMetadata','Subcategory','LanguageEvidence','ReplacementReadiness','SourceContextCategory','SourceContextSubcategory','SourceContextEvidence','SourceContextConfidence','ContextRefinementRule','ContextRefinementReason')
@@ -90,7 +92,14 @@ foreach ($index in [DqixTextureCatalog]::OrderPrepared($prepared)) {
     }
     if (!$readableLanguage) { $counts.NonEnglishSpriteParts++ }
     $image = $row.ImagePath
-    if (-not [IO.Path]::IsPathRooted($image)) { $image = Join-Path $basePath $image }
+    if (-not [IO.Path]::IsPathRooted($image)) {
+        $candidateRelative = [IO.Path]::GetFullPath((Join-Path $basePath $image))
+        if (Test-Path -LiteralPath $candidateRelative -PathType Leaf) { $image = $candidateRelative }
+        else {
+            $workspaceRelative = [IO.Path]::GetFullPath((Join-Path $workspacePath $image))
+            $image = if (Test-Path -LiteralPath $workspaceRelative -PathType Leaf) { $workspaceRelative } else { $candidateRelative }
+        }
+    } else { $image = [IO.Path]::GetFullPath($image) }
     try { $pixels = [DqixTextureCatalog]::Read($image) }
     catch { $counts.InvalidImages++; Review $row 'image-read-failed' $_.Exception.Message; continue }
     $hash = $pixels.Hash
