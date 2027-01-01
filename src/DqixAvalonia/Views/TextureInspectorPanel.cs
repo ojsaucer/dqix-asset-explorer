@@ -20,19 +20,29 @@ public sealed class TextureInspectorPanel : UserControl
     private readonly StackPanel _thumbnails;
     private readonly Border _viewerFrame;
     private readonly Canvas _imageCanvas;
+    private readonly Canvas _pixelGridCanvas;
     private readonly Canvas _uvCanvas;
     private readonly Image _image;
     private readonly TextBlock _facts;
+    private readonly TextBlock _technicalFacts;
+    private readonly TextBlock _pixelReadout;
+    private readonly StackPanel _paletteSwatches;
     private readonly StackPanel _usedByList;
     private readonly Button _zoomLabel;
     private readonly ToggleButton _uvToggle;
+    private readonly ToggleButton _pixelGridToggle;
     private readonly ToggleButton _surfaceToggle;
+    private readonly Slider _uvOpacity;
+    private readonly ComboBox _backgroundPicker;
+    private readonly TextBox _customBackground;
     private DqixTextureInspectorResult? _result;
     private DqixTextureInspectorTexture? _selected;
     private DqixTextureInspectorPalette? _selectedPalette;
     private DqixTextureInspectorBinding? _selectedBinding;
     private readonly Dictionary<string, Bitmap> _bitmaps = new(StringComparer.Ordinal);
-    private int _zoom = 1;
+    private uint[] _rgbaPixels = Array.Empty<uint>();
+    private double _zoomFactor = 1;
+    private bool _fitPending;
     private bool _panning;
     private Point _pointerOrigin;
     private double _panX;
@@ -44,7 +54,7 @@ public sealed class TextureInspectorPanel : UserControl
     public DqixTextureInspectorTexture? SelectedTexture => _selected;
     public bool SurfaceHighlightEnabled => _surfaceToggle.IsChecked == true;
     public int UvOutlineCount => _uvCanvas.Children.Count;
-    public int ZoomLevel => _zoom;
+    public int ZoomLevel => (int)Math.Round(_zoomFactor, MidpointRounding.AwayFromZero);
     public bool TextureFillsDisplayBounds => _image.Stretch == Stretch.Fill;
     public double TextureDisplayWidth => _image.Width;
     public double MaximumUvOutlineWidth => _uvCanvas.Children.OfType<Avalonia.Controls.Shapes.Rectangle>()
@@ -69,6 +79,8 @@ public sealed class TextureInspectorPanel : UserControl
         RenderOptions.SetBitmapInterpolationMode(_image, BitmapInterpolationMode.None);
         _imageCanvas = new Canvas { ClipToBounds = true, MinWidth = 0, MinHeight = 0 };
         _imageCanvas.Children.Add(_image);
+        _pixelGridCanvas = new Canvas { ClipToBounds = true, IsHitTestVisible = false };
+        _imageCanvas.Children.Add(_pixelGridCanvas);
         _uvCanvas = new Canvas { ClipToBounds = true, IsHitTestVisible = false };
         _imageCanvas.Children.Add(_uvCanvas);
         _viewerFrame = new Border
@@ -84,33 +96,61 @@ public sealed class TextureInspectorPanel : UserControl
         _viewerFrame.PointerPressed += OnPointerPressed;
         _viewerFrame.PointerMoved += OnPointerMoved;
         _viewerFrame.PointerReleased += OnPointerReleased;
+        _viewerFrame.PointerWheelChanged += OnPointerWheelChanged;
         _viewerFrame.PointerCaptureLost += (_, _) => _panning = false;
         _viewerFrame.SizeChanged += (_, _) =>
         {
             _imageCanvas.Width = Math.Max(0, _viewerFrame.Bounds.Width);
             _imageCanvas.Height = Math.Max(0, _viewerFrame.Bounds.Height);
+            _pixelGridCanvas.Width = _imageCanvas.Width;
+            _pixelGridCanvas.Height = _imageCanvas.Height;
             _uvCanvas.Width = _imageCanvas.Width;
             _uvCanvas.Height = _imageCanvas.Height;
             ApplyImagePlacement();
         };
 
-        var zoomOut = SmallButton("−", () => SetZoom(Math.Max(1, _zoom - 1)));
-        var zoomIn = SmallButton("+", () => SetZoom(Math.Min(8, _zoom + 1)));
-        _zoomLabel = SmallButton("100%", () => SetZoom(1));
+        var zoomOut = SmallButton("−", () => ZoomAt(Math.Max(0.01, _zoomFactor - 1), new Point(_viewerFrame.Bounds.Width / 2, _viewerFrame.Bounds.Height / 2)));
+        var zoomIn = SmallButton("+", () => ZoomAt(_zoomFactor + 1, new Point(_viewerFrame.Bounds.Width / 2, _viewerFrame.Bounds.Height / 2)));
+        _zoomLabel = SmallButton("100%", SetOneToOne);
+        var fit = SmallButton("Fit", FitToView);
+        var oneToOne = SmallButton("1:1", SetOneToOne);
+        var reset = SmallButton("Reset", ResetView);
         _uvToggle = new ToggleButton { Content = "UV overlay", Padding = new Thickness(8, 4), FontSize = 10 };
         _uvToggle.IsCheckedChanged += (_, _) => ApplyUvOverlay();
-        _surfaceToggle = new ToggleButton { Content = "Highlight in model", Padding = new Thickness(8, 4), FontSize = 10, IsChecked = false };
+        _uvOpacity = new Slider { Minimum = 0.1, Maximum = 1.0, Value = 0.72, Width = 84, VerticalAlignment = VerticalAlignment.Center };
+        _uvOpacity.PropertyChanged += (_, args) => { if (args.Property == RangeBase.ValueProperty) ApplyUvOverlay(); };
+        _pixelGridToggle = new ToggleButton { Content = "Pixel grid", Padding = new Thickness(8, 4), FontSize = 10 };
+        _pixelGridToggle.IsCheckedChanged += (_, _) => ApplyPixelGrid();
+        _surfaceToggle = new ToggleButton { Content = "Show on Model", Padding = new Thickness(8, 4), FontSize = 10, IsChecked = false };
         _surfaceToggle.IsCheckedChanged += (_, _) => SurfaceHighlightChanged?.Invoke(_surfaceToggle.IsChecked == true);
-        var zoomRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
-        zoomRow.Children.Add(zoomOut); zoomRow.Children.Add(_zoomLabel); zoomRow.Children.Add(zoomIn);
-        zoomRow.Children.Add(_uvToggle); zoomRow.Children.Add(_surfaceToggle);
-        var exportPng = SmallButton("Save PNG", () => _ = ExportPngAsync());
-        var exportStored = SmallButton("Save stored bytes", () => _ = ExportStoredAsync());
-        zoomRow.Children.Add(exportPng); zoomRow.Children.Add(exportStored);
+        _backgroundPicker = new ComboBox { Width = 92, ItemsSource = new[] { "Checkerboard", "Black", "White", "Custom" }, SelectedIndex = 0, VerticalAlignment = VerticalAlignment.Center };
+        _backgroundPicker.SelectionChanged += (_, _) => ApplyBackground();
+        _customBackground = new TextBox { Width = 74, Text = "#202832", Watermark = "#RRGGBB", IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
+        var applyBackground = SmallButton("Set", ApplyBackground);
+        applyBackground.IsVisible = false;
+        _backgroundPicker.SelectionChanged += (_, _) =>
+        {
+            var custom = StringComparer.Ordinal.Equals(_backgroundPicker.SelectedItem?.ToString(), "Custom");
+            _customBackground.IsVisible = custom;
+            applyBackground.IsVisible = custom;
+        };
+        var exportPng = SmallButton("Export PNG", () => _ = ExportPngAsync());
+        var exportStored = SmallButton("Export Original", () => _ = ExportStoredAsync());
+        var zoomRow = new WrapPanel { Orientation = Orientation.Horizontal };
+        foreach (var control in new Control[] { zoomOut, _zoomLabel, zoomIn, fit, oneToOne, reset, _uvToggle, Text("UV opacity", 10, "#A7B4C2"), _uvOpacity,
+                     _pixelGridToggle, _surfaceToggle, _backgroundPicker, _customBackground, applyBackground, exportPng, exportStored })
+        {
+            control.Margin = new Thickness(2);
+            zoomRow.Children.Add(control);
+        }
 
         _facts = Text("Select a texture.", 11, "#D2DCE6");
         _facts.TextWrapping = TextWrapping.Wrap;
         _facts.VerticalAlignment = VerticalAlignment.Top;
+        _technicalFacts = Text("No source information.", 10, "#A7B4C2");
+        _technicalFacts.TextWrapping = TextWrapping.Wrap;
+        _pixelReadout = Text("Pixel: move over the texture", 10, "#A7B4C2");
+        _paletteSwatches = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         var viewerGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,270"), ColumnSpacing = 10, MinHeight = 0 };
         viewerGrid.Children.Add(_viewerFrame);
         _usedByList = new StackPanel { Spacing = 3 };
@@ -123,22 +163,37 @@ public sealed class TextureInspectorPanel : UserControl
         };
         var factContent = new StackPanel { Spacing = 8 };
         factContent.Children.Add(_facts);
+        factContent.Children.Add(Text("Palette", 11, "#A7B4C2"));
+        factContent.Children.Add(new ScrollViewer
+        {
+            Content = _paletteSwatches,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Height = 28
+        });
         factContent.Children.Add(Text("Used by", 11, "#A7B4C2"));
         factContent.Children.Add(usedByScroll);
+        factContent.Children.Add(new Expander
+        {
+            Header = "Source details",
+            IsExpanded = false,
+            Content = _technicalFacts
+        });
         var factPanel = new Border
         {
             Background = Brush("#151D27"), BorderBrush = Brush("#30404F"), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6), Padding = new Thickness(10), Child = factContent
         };
         viewerGrid.Children.Add(factPanel); Grid.SetColumn(factPanel, 1);
-        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*,Auto"), RowSpacing = 6, MinHeight = 0 };
+        var body = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*,Auto"), RowSpacing = 6, MinHeight = 0 };
         var countHeader = new StackPanel { Spacing = 1 };
         countHeader.Children.Add(_counts); countHeader.Children.Add(_countNote);
         body.Children.Add(countHeader);
         body.Children.Add(thumbnailScroll); Grid.SetRow(thumbnailScroll, 1);
         body.Children.Add(zoomRow); Grid.SetRow(zoomRow, 2);
-        body.Children.Add(viewerGrid); Grid.SetRow(viewerGrid, 3);
-        body.Children.Add(_status); Grid.SetRow(_status, 4);
+        body.Children.Add(_pixelReadout); Grid.SetRow(_pixelReadout, 3);
+        body.Children.Add(viewerGrid); Grid.SetRow(viewerGrid, 4);
+        body.Children.Add(_status); Grid.SetRow(_status, 5);
         Content = body;
     }
 
@@ -147,6 +202,7 @@ public sealed class TextureInspectorPanel : UserControl
         _selected = null;
         _selectedPalette = null;
         _selectedBinding = null;
+        _rgbaPixels = Array.Empty<uint>();
         _result = null;
         _image.Source = null;
         _thumbnails.Children.Clear();
@@ -164,9 +220,12 @@ public sealed class TextureInspectorPanel : UserControl
         ClearBitmaps();
         _result = null;
         _selected = null;
+        _rgbaPixels = Array.Empty<uint>();
         _thumbnails.Children.Clear();
         _image.Source = null;
         _facts.Text = "No texture facts available.";
+        _technicalFacts.Text = "No source information.";
+        _paletteSwatches.Children.Clear();
         SelectedTextureChanged?.Invoke(null);
         _counts.Text = "Material bindings: 0 · Unique textures: 0 · Unique palettes: 0";
         _countNote.Text = "";
@@ -180,6 +239,11 @@ public sealed class TextureInspectorPanel : UserControl
         ClearBitmaps();
         _result = result;
         _selected = null;
+        _rgbaPixels = Array.Empty<uint>();
+        _zoomFactor = 1;
+        _panX = 0;
+        _panY = 0;
+        _fitPending = true;
         _thumbnails.Children.Clear();
         _counts.Text = string.Format(CultureInfo.InvariantCulture,
             "Material bindings: {0:N0} · Unique textures: {1:N0} · Unique palettes: {2:N0}",
@@ -212,7 +276,7 @@ public sealed class TextureInspectorPanel : UserControl
         }
         if (result.Textures.Count > 0) Select(result.Textures[0]);
         else SetUnavailable("No verified texture bindings were found for this model.");
-        _status.Text = result.Textures.Count == 0 ? "No verified textures are available." : "Select a texture. Drag the viewer to pan; zoom uses integer steps from 100% to 800%.";
+        _status.Text = result.Textures.Count == 0 ? "No verified textures are available." : "Wheel zooms around the pointer; drag to pan. Fit, 1:1 and Reset are available above.";
     }
 
     private static DqixTextureInspectorPalette? PickPalette(DqixTextureInspectorResult result, DqixTextureInspectorTexture texture)
@@ -245,8 +309,15 @@ public sealed class TextureInspectorPanel : UserControl
         _selectedPalette = PickPalette(_result!, texture);
         _selectedBinding = _result!.Bindings.FirstOrDefault(item => item.State == "Verified" && item.TextureIdentity == texture.Identity);
         _image.Source = _bitmaps.TryGetValue(texture.Identity, out var bitmap) ? bitmap : null;
-        _zoom = 1; _panX = 0; _panY = 0; ApplyImagePlacement();
+        try { _rgbaPixels = DqixTextureInspector.DecodedRgbaPixels(texture, _selectedPalette); }
+        catch { _rgbaPixels = Array.Empty<uint>(); }
+        // Zoom and pan are inspector-view state, so changing the selected texture keeps the
+        // user's current inspection scale and position instead of silently returning to fit.
+        ApplyImagePlacement();
         _facts.Text = Facts(texture, _selectedPalette, _selectedBinding);
+        _technicalFacts.Text = TechnicalFacts(texture, _selectedBinding);
+        UpdatePaletteSwatches();
+        UpdatePixelReadout(null);
         _usedByList.Children.Clear();
         if (texture.UsedByModelIds.Count == 0)
             _usedByList.Children.Add(Text("No additional verified model links.", 10, "#8192A2"));
@@ -295,13 +366,14 @@ public sealed class TextureInspectorPanel : UserControl
     {
         _uvCanvas.Children.Clear();
         if (_uvToggle.IsChecked != true || _selected is null || _result is null) return;
-        var pen = Brush("#62E6BC");
+        var alpha = (byte)Math.Clamp((int)Math.Round(_uvOpacity.Value * 255), 0, 255);
+        var pen = new SolidColorBrush(Color.FromArgb(alpha, 0x62, 0xE6, 0xBC));
         foreach (var triangle in _result.UvTriangles.Where(item => StringComparer.Ordinal.Equals(item.TextureIdentity, _selected.Identity)))
         {
-            var x = _panX + triangle.MinU * _zoom;
-            var y = _panY + triangle.MinV * _zoom;
-            var width = Math.Max(1, (triangle.MaxU - triangle.MinU) * _zoom);
-            var height = Math.Max(1, (triangle.MaxV - triangle.MinV) * _zoom);
+            var x = _panX + triangle.MinU * _zoomFactor;
+            var y = _panY + triangle.MinV * _zoomFactor;
+            var width = Math.Max(1, (triangle.MaxU - triangle.MinU) * _zoomFactor);
+            var height = Math.Max(1, (triangle.MaxV - triangle.MinV) * _zoomFactor);
             var outline = new Avalonia.Controls.Shapes.Rectangle
             {
                 Width = width, Height = height, Fill = Brushes.Transparent,
@@ -312,37 +384,143 @@ public sealed class TextureInspectorPanel : UserControl
         }
     }
 
+    private void UpdatePaletteSwatches()
+    {
+        _paletteSwatches.Children.Clear();
+        if (_selectedPalette is null || _selectedPalette.RgbaEntries.Length == 0)
+        {
+            _paletteSwatches.Children.Add(Text("No verified palette entries.", 10, "#8192A2"));
+            return;
+        }
+        for (var i = 0; i < _selectedPalette.RgbaEntries.Length; i++)
+        {
+            var rgba = _selectedPalette.RgbaEntries[i];
+            var r = (byte)(rgba >> 24); var g = (byte)(rgba >> 16); var b = (byte)(rgba >> 8); var a = (byte)rgba;
+            var swatch = new Border
+            {
+                Width = 18,
+                Height = 18,
+                Background = new SolidColorBrush(Color.FromArgb(a, r, g, b)),
+                BorderBrush = Brush("#526170"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(2)
+            };
+            ToolTip.SetTip(swatch, $"{_selectedPalette.Name} · index {i} · #{r:X2}{g:X2}{b:X2}{a:X2}");
+            _paletteSwatches.Children.Add(swatch);
+        }
+    }
+
+    private void UpdatePixelReadout(Point? viewPoint)
+    {
+        if (_selected is null || viewPoint is null || _zoomFactor <= 0)
+        {
+            _pixelReadout.Text = "Pixel: move over the texture";
+            return;
+        }
+        var x = (int)Math.Floor((viewPoint.Value.X - _panX) / _zoomFactor);
+        var y = (int)Math.Floor((viewPoint.Value.Y - _panY) / _zoomFactor);
+        if (x < 0 || y < 0 || x >= _selected.Width || y >= _selected.Height || _rgbaPixels.Length != _selected.Width * _selected.Height)
+        {
+            _pixelReadout.Text = "Pixel: outside texture";
+            return;
+        }
+        var rgba = _rgbaPixels[y * _selected.Width + x];
+        var r = (byte)(rgba >> 24); var g = (byte)(rgba >> 16); var b = (byte)(rgba >> 8); var a = (byte)rgba;
+        var paletteIndex = DqixTextureInspector.PaletteIndexAt(_selected, x, y);
+        _pixelReadout.Text = $"Pixel {x}, {y} · RGBA {r}, {g}, {b}, {a} · #{r:X2}{g:X2}{b:X2}{a:X2}"
+            + (paletteIndex is int index ? $" · Palette index {index}" : "");
+    }
+
     private static string Facts(DqixTextureInspectorTexture texture, DqixTextureInspectorPalette? palette, DqixTextureInspectorBinding? binding)
     {
-        var source = texture.Source;
         var provenance = binding is null ? "unbound" : binding.Provenance.StartsWith("rule-chosen", StringComparison.OrdinalIgnoreCase)
             || binding.Provenance.Contains("rule", StringComparison.OrdinalIgnoreCase) ? "rule-chosen" : "normal";
-        return $"{texture.Name}\n\n{texture.Width} × {texture.Height}\nStored format: {texture.FormatCode} · {texture.FormatName}\nBit depth: {texture.BitDepth}\nPalette: {(palette is null ? "none" : palette.Name + " · " + palette.EntryCount + " entries")}\nSource: {source?.ArchivePath} ! {source?.MemberPath}\nByte offset: {source?.ByteOffset} ({source?.OffsetDomain})\nBinding: {provenance}";
+        return $"{texture.Name}\n{texture.Width} × {texture.Height}\nStored format: {texture.FormatCode} · {texture.FormatName}\nBit depth: {texture.BitDepth}\nPalette: {(palette is null ? "none" : palette.Name + " · " + palette.EntryCount + " entries")}\nBinding: {provenance}";
+    }
+
+    private static string TechnicalFacts(DqixTextureInspectorTexture texture, DqixTextureInspectorBinding? binding)
+    {
+        var source = texture.Source;
+        var palette = binding?.PaletteSource;
+        var provenance = binding is null ? "unbound" : binding.Provenance.StartsWith("rule-chosen", StringComparison.OrdinalIgnoreCase)
+            || binding.Provenance.Contains("rule", StringComparison.OrdinalIgnoreCase) ? "rule-chosen" : "normal";
+        return $"Texture source: {source?.ArchivePath} ! {source?.MemberPath}\nTexture byte offset: {source?.ByteOffset} ({source?.OffsetDomain})\nPalette source: {palette?.ArchivePath} ! {palette?.MemberPath}\nPalette byte offset: {palette?.ByteOffset} ({palette?.OffsetDomain})\nBinding: {provenance}";
     }
 
     private void SetZoom(int zoom)
     {
-        _zoom = Math.Clamp(zoom, 1, 8);
-        _zoomLabel.Content = (_zoom * 100).ToString(CultureInfo.InvariantCulture) + "%";
+        var center = new Point(_viewerFrame.Bounds.Width / 2, _viewerFrame.Bounds.Height / 2);
+        ZoomAt(Math.Max(0.01, zoom), center);
+    }
+
+    private void ZoomAt(double nextZoom, Point viewPoint)
+    {
+        if (double.IsNaN(nextZoom) || double.IsInfinity(nextZoom)) return;
+        nextZoom = Math.Clamp(nextZoom, 0.01, 16384);
+        if (Math.Abs(nextZoom - _zoomFactor) < 1e-12) return;
+        var imageX = (viewPoint.X - _panX) / _zoomFactor;
+        var imageY = (viewPoint.Y - _panY) / _zoomFactor;
+        _panX = viewPoint.X - imageX * nextZoom;
+        _panY = viewPoint.Y - imageY * nextZoom;
+        _zoomFactor = nextZoom;
+        _fitPending = false;
+        ApplyImagePlacement();
+    }
+
+    private void FitToView()
+    {
+        if (_selected is null || _viewerFrame.Bounds.Width <= 0 || _viewerFrame.Bounds.Height <= 0) { _fitPending = true; return; }
+        var width = Math.Max(1, _viewerFrame.Bounds.Width - 8);
+        var height = Math.Max(1, _viewerFrame.Bounds.Height - 8);
+        _zoomFactor = Math.Min(width / (double)_selected.Width, height / (double)_selected.Height);
+        _panX = (_viewerFrame.Bounds.Width - _selected.Width * _zoomFactor) / 2;
+        _panY = (_viewerFrame.Bounds.Height - _selected.Height * _zoomFactor) / 2;
+        _fitPending = false;
+        ApplyImagePlacement();
+    }
+
+    private void SetOneToOne()
+    {
+        _zoomFactor = 1;
+        _fitPending = false;
+        if (_selected is not null)
+        {
+            _panX = (_viewerFrame.Bounds.Width - _selected.Width) / 2;
+            _panY = (_viewerFrame.Bounds.Height - _selected.Height) / 2;
+        }
+        ApplyImagePlacement();
+    }
+
+    private void ResetView()
+    {
+        _zoomFactor = 1;
+        _panX = 0;
+        _panY = 0;
+        _fitPending = false;
         ApplyImagePlacement();
     }
 
     private void ApplyImagePlacement()
     {
         if (_image.Source is not Bitmap bitmap) return;
-        _image.Width = bitmap.PixelSize.Width * _zoom;
-        _image.Height = bitmap.PixelSize.Height * _zoom;
-        if (_panX == 0 && _panY == 0 && _viewerFrame.Bounds.Width > _image.Width && _viewerFrame.Bounds.Height > _image.Height)
+        if (_fitPending && _viewerFrame.Bounds.Width > 0 && _viewerFrame.Bounds.Height > 0 && _selected is not null)
         {
-            _panX = (_viewerFrame.Bounds.Width - _image.Width) / 2;
-            _panY = (_viewerFrame.Bounds.Height - _image.Height) / 2;
+            _zoomFactor = Math.Min(Math.Max(1, _viewerFrame.Bounds.Width - 8) / (double)bitmap.PixelSize.Width,
+                Math.Max(1, _viewerFrame.Bounds.Height - 8) / (double)bitmap.PixelSize.Height);
+            _panX = (_viewerFrame.Bounds.Width - bitmap.PixelSize.Width * _zoomFactor) / 2;
+            _panY = (_viewerFrame.Bounds.Height - bitmap.PixelSize.Height * _zoomFactor) / 2;
+            _fitPending = false;
         }
+        _image.Width = bitmap.PixelSize.Width * _zoomFactor;
+        _image.Height = bitmap.PixelSize.Height * _zoomFactor;
+        _zoomLabel.Content = (_zoomFactor * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%";
         Canvas.SetLeft(_image, _panX);
         Canvas.SetTop(_image, _panY);
         Canvas.SetLeft(_uvCanvas, 0);
         Canvas.SetTop(_uvCanvas, 0);
         _imageCanvas.InvalidateVisual();
         ApplyUvOverlay();
+        ApplyPixelGrid();
     }
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -353,15 +531,61 @@ public sealed class TextureInspectorPanel : UserControl
 
     private void OnPointerMoved(object? sender, PointerEventArgs e)
     {
-        if (!_panning) return;
         var point = e.GetPosition(_viewerFrame);
-        _panX += point.X - _pointerOrigin.X; _panY += point.Y - _pointerOrigin.Y; _pointerOrigin = point;
-        ApplyImagePlacement();
+        if (_panning)
+        {
+            _panX += point.X - _pointerOrigin.X; _panY += point.Y - _pointerOrigin.Y; _pointerOrigin = point;
+            ApplyImagePlacement();
+        }
+        UpdatePixelReadout(point);
     }
 
     private void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
         _panning = false; e.Pointer.Capture(null);
+    }
+
+    private void OnPointerWheelChanged(object? sender, PointerWheelEventArgs e)
+    {
+        if (e.Delta.Y == 0) return;
+        var anchor = e.GetPosition(_viewerFrame);
+        ZoomAt(_zoomFactor * Math.Pow(1.2, Math.Clamp(e.Delta.Y, -4, 4)), anchor);
+        e.Handled = true;
+    }
+
+    private void ApplyBackground()
+    {
+        var choice = _backgroundPicker.SelectedItem?.ToString();
+        if (choice == "Black") _viewerFrame.Background = Brushes.Black;
+        else if (choice == "White") _viewerFrame.Background = Brushes.White;
+        else if (choice == "Custom")
+        {
+            try { _viewerFrame.Background = new SolidColorBrush(Color.Parse(_customBackground.Text ?? "#202832")); }
+            catch (FormatException) { _status.Text = "Custom background needs a valid color such as #202832."; }
+        }
+        else _viewerFrame.Background = CheckerBrush();
+    }
+
+    private void ApplyPixelGrid()
+    {
+        _pixelGridCanvas.Children.Clear();
+        if (_pixelGridToggle.IsChecked != true || _selected is null || _zoomFactor < 2 || _viewerFrame.Bounds.Width <= 0 || _viewerFrame.Bounds.Height <= 0) return;
+        var pen = new SolidColorBrush(Color.FromArgb(72, 0xA7, 0xC2, 0xD7));
+        var startX = Math.Max(0, (int)Math.Ceiling(-_panX / _zoomFactor));
+        var endX = Math.Min(_selected.Width, (int)Math.Floor((_viewerFrame.Bounds.Width - _panX) / _zoomFactor));
+        var startY = Math.Max(0, (int)Math.Ceiling(-_panY / _zoomFactor));
+        var endY = Math.Min(_selected.Height, (int)Math.Floor((_viewerFrame.Bounds.Height - _panY) / _zoomFactor));
+        if ((endX - startX) + (endY - startY) > 2500) return;
+        for (var x = startX; x <= endX; x++)
+        {
+            var line = new Avalonia.Controls.Shapes.Line { StartPoint = new Point(_panX + x * _zoomFactor, 0), EndPoint = new Point(_panX + x * _zoomFactor, _viewerFrame.Bounds.Height), Stroke = pen, StrokeThickness = 0.5 };
+            _pixelGridCanvas.Children.Add(line);
+        }
+        for (var y = startY; y <= endY; y++)
+        {
+            var line = new Avalonia.Controls.Shapes.Line { StartPoint = new Point(0, _panY + y * _zoomFactor), EndPoint = new Point(_viewerFrame.Bounds.Width, _panY + y * _zoomFactor), Stroke = pen, StrokeThickness = 0.5 };
+            _pixelGridCanvas.Children.Add(line);
+        }
     }
 
     private async Task ExportPngAsync()

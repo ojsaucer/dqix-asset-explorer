@@ -53,6 +53,8 @@ public sealed class DqixTextureInspectorPalette
     public string Identity = "";
     public string Name = "";
     public int EntryCount;
+    // Verified native RGB555 entries expanded to 0xRRGGBBAA for UI swatches.
+    public uint[] RgbaEntries = Array.Empty<uint>();
     public DqixTextureInspectorSourceLocation Source;
     internal DqixTextureEvidence.Palette NativePalette;
 }
