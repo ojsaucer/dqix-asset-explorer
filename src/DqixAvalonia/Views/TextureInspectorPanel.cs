@@ -660,14 +660,16 @@ public sealed class TextureInspectorPanel : UserControl
 public sealed class ModelSurfaceHighlightOverlay : Control
 {
     private readonly List<(Point A, Point B)> _edges = new();
+    private readonly List<(Point A, Point B)> _selectedEdges = new();
     private static readonly Pen ShadowPen = new(new SolidColorBrush(Color.Parse("#C00B1118")), 2.4);
     private static readonly Pen MintPen = new(new SolidColorBrush(Color.Parse("#E862E6BC")), 1.15);
     public int ProjectedEdgeCount => _edges.Count;
 
-    public void Update(DqixModelMesh? mesh, DqixModelCamera? camera, ISet<int> materialIndices)
+    public void Update(DqixModelMesh? mesh, DqixModelCamera? camera, ISet<int> materialIndices, int selectedPart = -1)
     {
         _edges.Clear();
-        if (mesh is null || camera is null || materialIndices.Count == 0 || Bounds.Width <= 0 || Bounds.Height <= 0)
+        _selectedEdges.Clear();
+        if (mesh is null || camera is null || (materialIndices.Count == 0 && selectedPart < 0) || Bounds.Width <= 0 || Bounds.Height <= 0)
         {
             InvalidateVisual();
             return;
@@ -687,7 +689,7 @@ public sealed class ModelSurfaceHighlightOverlay : Control
         for (var partIndex = 0; partIndex < mesh.Parts.Count; partIndex++)
         {
             var part = mesh.Parts[partIndex];
-            if (part is null || part.HiddenByNodeVisibility || !materialIndices.Contains(part.MaterialIndex)
+            if (part is null || part.HiddenByNodeVisibility || (!materialIndices.Contains(part.MaterialIndex) && partIndex != selectedPart)
                 || part.Positions is null || part.Indices is null) continue;
             for (var i = 0; i + 2 < part.Indices.Count; i += 3)
             {
@@ -709,7 +711,8 @@ public sealed class ModelSurfaceHighlightOverlay : Control
             if (!Project(pointA.X, pointA.Y, pointA.Z, out var start) || !Project(pointB.X, pointB.Y, pointB.Z, out var end)) return;
             if (start.X < -1 || start.Y < -1 || start.X > Bounds.Width + 1 || start.Y > Bounds.Height + 1
                 || end.X < -1 || end.Y < -1 || end.X > Bounds.Width + 1 || end.Y > Bounds.Height + 1) return;
-            _edges.Add((start, end));
+            if (partIndex == selectedPart) _selectedEdges.Add((start, end));
+            else _edges.Add((start, end));
         }
 
         bool Project(double px, double py, double pz, out Point projected)
@@ -730,6 +733,11 @@ public sealed class ModelSurfaceHighlightOverlay : Control
         {
             context.DrawLine(ShadowPen, edge.A, edge.B);
             context.DrawLine(MintPen, edge.A, edge.B);
+        }
+        foreach (var edge in _selectedEdges)
+        {
+            context.DrawLine(ShadowPen, edge.A, edge.B);
+            context.DrawLine(new Pen(new SolidColorBrush(Color.Parse("#FFF0A8")), 2.2), edge.A, edge.B);
         }
     }
 }

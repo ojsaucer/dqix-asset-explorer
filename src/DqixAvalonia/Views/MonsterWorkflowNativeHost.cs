@@ -248,15 +248,21 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _partVisibilityPanel = new Border
         {
             IsVisible = false,
-            Width = 190,
-            MaxHeight = 360,
+            Width = 390,
+            MaxHeight = 420,
             Padding = new Thickness(8),
             CornerRadius = new CornerRadius(6),
             BorderThickness = new Thickness(1),
             BorderBrush = Brush("#536577"),
             Background = Brush("#E8121B24"),
-            Child = new ScrollViewer { Content = _partVisibilityItems, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
+            Child = new StackPanel { Spacing = 4, Children =
+            {
+                new Button { Content = "Show all", HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(7, 2) },
+                new ScrollViewer { Content = _partVisibilityItems, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
+            } }
         };
+        if (_partVisibilityPanel.Child is StackPanel partPanel && partPanel.Children[0] is Button showAllButton)
+            showAllButton.Click += (_, _) => SetAllPartsVisible();
         _partsToggle.IsCheckedChanged += (_, _) => _partVisibilityPanel.IsVisible = _partsToggle.IsChecked == true;
         var actionScroll = new ScrollViewer
         {
@@ -643,16 +649,17 @@ public sealed class MonsterWorkflowNativeHost : UserControl
 
     private void UpdateModelSurfaceHighlight()
     {
+        var selectedPart = _partVisibility.SelectedIndex;
         if (_textureInspectorPanel.SurfaceHighlightEnabled != true || _textureInspectorResult is null
             || _textureInspectorPanel.SelectedTexture is not { } texture)
         {
-            _surfaceHighlightOverlay.Update(null, null, new HashSet<int>());
+            _surfaceHighlightOverlay.Update(_modelBrowser.CurrentResult?.Mesh, _modelBrowser.CurrentCamera, new HashSet<int>(), selectedPart);
             return;
         }
         var materialIndices = _textureInspectorResult.Bindings
             .Where(binding => binding.State == "Verified" && StringComparer.Ordinal.Equals(binding.TextureIdentity, texture.Identity))
             .Select(binding => binding.MaterialIndex).ToHashSet();
-        _surfaceHighlightOverlay.Update(_modelBrowser.CurrentResult?.Mesh, _modelBrowser.CurrentCamera, materialIndices);
+        _surfaceHighlightOverlay.Update(_modelBrowser.CurrentResult?.Mesh, _modelBrowser.CurrentCamera, materialIndices, selectedPart);
     }
 
     private void OpenUsedByModel(string modelId)
@@ -802,6 +809,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         var result = _modelBrowser.CurrentResult;
         var mesh = result?.Mesh;
         FlowDiagnostic("monster-model-loaded", $"context={_modelBrowser.CurrentContext?.Id}; native={_modelBrowser.CurrentContext?.NativePath}; disposition={_modelBrowser.CurrentContext?.LastDisposition}; parts={mesh?.Parts.Count ?? 0}; triangles={mesh?.Triangles ?? 0}; textures={RenderedTextureCount}");
+        _partVisibility.ClearSelection();
         RebuildPartVisibilityList(mesh);
         if (_showTextures) _ = LoadTextureInspectorAsync();
     });
@@ -1469,17 +1477,23 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _partVisibilityItems.Children.Clear();
         if (mesh?.Parts is null) return;
         _partVisibility.Reset(mesh.Parts.Select(part => !part.HiddenByNodeVisibility));
-        for (var index = 0; index < mesh.Parts.Count; index++)
+        foreach (var row in ModelPartInspection.Rows(mesh, _partVisibility))
         {
-            var partIndex = index;
-            var part = mesh.Parts[index];
+            var partIndex = row.PartIndex;
+            var part = mesh.Parts[partIndex];
+            var partName = row.Name;
             var check = new CheckBox
             {
-                Content = string.IsNullOrWhiteSpace(part.ModelName) ? (part.MaterialName ?? "Mesh part") : part.ModelName + " · " + (part.MaterialName ?? "part"),
-                IsChecked = _partVisibility.IsVisible(partIndex),
-                FontSize = 10,
+                Content = new TextBlock
+                {
+                    Text = $"Visible · {partName} · mesh {row.MeshId} · {row.TriangleCount} tri · {row.VertexCount} vert · {row.Material} · tex {row.Texture}",
+                    TextWrapping = TextWrapping.Wrap
+                },
+                IsChecked = row.IsVisible,
+                FontSize = 9,
                 Tag = partIndex,
-                HorizontalAlignment = HorizontalAlignment.Stretch
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                MinWidth = 0
             };
             check.IsCheckedChanged += (_, _) =>
             {
@@ -1488,12 +1502,105 @@ public sealed class MonsterWorkflowNativeHost : UserControl
                 var visible = check.IsChecked == true;
                 if (!_partVisibility.SetVisible(selectedIndex, visible)) return;
                 parts[selectedIndex].HiddenByNodeVisibility = !visible;
+                _partVisibility.Select(selectedIndex);
                 // This existing renderer option queues a fresh GPU frame. Scene matching notices
                 // the visibility change and updates the resident render part before drawing.
                 _modelBrowser.Wireframe = _modelBrowser.Wireframe;
+                UpdateModelSurfaceHighlight();
             };
-            _partVisibilityItems.Children.Add(check);
+            var select = PartActionButton("Select", () => SelectPart(partIndex));
+            var focus = PartActionButton("Focus", () => FocusPart(partIndex));
+            var isolate = PartActionButton("Only", () => SetOnlyPartVisible(partIndex));
+            var hide = PartActionButton("Hide", () => SetPartVisible(partIndex, false));
+            var export = PartActionButton("Export", () => _ = ExportPartAsync(partIndex));
+            var rowPanel = new StackPanel { Spacing = 3 };
+            rowPanel.Children.Add(check);
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, Margin = new Thickness(14, 0, 0, 2) };
+            actions.Children.Add(select); actions.Children.Add(focus); actions.Children.Add(isolate); actions.Children.Add(hide); actions.Children.Add(export);
+            rowPanel.Children.Add(actions);
+            _partVisibilityItems.Children.Add(rowPanel);
         }
+        UpdateModelSurfaceHighlight();
+    }
+
+    private static Button PartActionButton(string label, Action action)
+    {
+        var button = new Button { Content = label, Padding = new Thickness(7, 2), FontSize = 10 };
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    private void SetPartVisible(int index, bool visible)
+    {
+        var parts = _modelBrowser.CurrentResult?.Mesh?.Parts;
+        if (parts is null || index < 0 || index >= parts.Count || !_partVisibility.SetVisible(index, visible)) return;
+        parts[index].HiddenByNodeVisibility = !visible;
+        _modelBrowser.Wireframe = _modelBrowser.Wireframe;
+        RebuildPartVisibilityList(_modelBrowser.CurrentResult?.Mesh);
+    }
+
+    private void SelectPart(int index)
+    {
+        if (!_partVisibility.Select(index)) return;
+        _modelBrowser.SelectPart(index);
+        UpdateModelSurfaceHighlight();
+    }
+
+    private void SetOnlyPartVisible(int index)
+    {
+        var parts = _modelBrowser.CurrentResult?.Mesh?.Parts;
+        if (parts is null || index < 0 || index >= parts.Count) return;
+        _partVisibility.ShowOnly(index);
+        for (var i = 0; i < parts.Count; i++) parts[i].HiddenByNodeVisibility = !_partVisibility.IsVisible(i);
+        _modelBrowser.Wireframe = _modelBrowser.Wireframe;
+        RebuildPartVisibilityList(_modelBrowser.CurrentResult?.Mesh);
+    }
+
+    private void SetAllPartsVisible()
+    {
+        var parts = _modelBrowser.CurrentResult?.Mesh?.Parts;
+        if (parts is null) return;
+        _partVisibility.ShowAll();
+        foreach (var part in parts) part.HiddenByNodeVisibility = false;
+        _modelBrowser.Wireframe = _modelBrowser.Wireframe;
+        RebuildPartVisibilityList(_modelBrowser.CurrentResult?.Mesh);
+    }
+
+    private void FocusPart(int index)
+    {
+        var mesh = _modelBrowser.CurrentResult?.Mesh;
+        if (mesh?.Parts is null || index < 0 || index >= mesh.Parts.Count) return;
+        var part = mesh.Parts[index];
+        if (part.Positions.Count == 0) return;
+        _partVisibility.Select(index);
+        var center = new System.Windows.Media.Media3D.Point3D(part.Positions.Average(p => p.X), part.Positions.Average(p => p.Y), part.Positions.Average(p => p.Z));
+        var camera = _modelBrowser.CurrentCamera;
+        if (camera.TryProjectPoint(center, _viewport.Bounds.Width, _viewport.Bounds.Height, out var x, out var y, out _))
+            _modelBrowser.Pan(-(x - _viewport.Bounds.Width / 2), -(y - _viewport.Bounds.Height / 2));
+        UpdateModelSurfaceHighlight();
+    }
+
+    private async Task ExportPartAsync(int index)
+    {
+        var parts = _modelBrowser.CurrentResult?.Mesh?.Parts;
+        if (parts is null || index < 0 || index >= parts.Count) return;
+        var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (provider is null) { _selectionNote.Text = "Part export picker is unavailable."; return; }
+        var file = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Export mesh part as GLB",
+            SuggestedFileName = (string.IsNullOrWhiteSpace(parts[index].ModelName) ? $"part-{index + 1}" : parts[index].ModelName) + ".glb",
+            DefaultExtension = "glb",
+            FileTypeChoices = new[] { new FilePickerFileType("glTF binary") { Patterns = new[] { "*.glb" } } }
+        });
+        var path = file?.TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(path)) return;
+        try
+        {
+            var written = ModelPartInspection.ExportGlb(parts[index], path, out var message);
+            _selectionNote.Text = written is null ? message : $"Exported part and manifest: {Path.GetFileName(written)}";
+        }
+        catch (Exception ex) { _selectionNote.Text = "Part export refused: " + ex.Message; }
     }
 
     private void ApplyCameraPreset(int index)

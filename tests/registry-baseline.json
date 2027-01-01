@@ -319,7 +319,8 @@
                            "tests/Test-DqixMonsterRecords.ps1",
                            "Test-DqixModelAnimationMultiplier.ps1",
                            "Test-DqixRoutedGpuParity.ps1",
-                           "tests/agent4/Test-DqixUiPerformanceSchema.ps1"
+                           "tests/agent4/Test-DqixUiPerformanceSchema.ps1",
+                           "tests/agent3/Test-DqixPartInspection.ps1"
                        ],
     "AllowRemovedOrRenamed":  {
 

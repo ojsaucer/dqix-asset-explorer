@@ -109,13 +109,33 @@ public sealed class ModelPartVisibilityState
 {
     private bool[] _visible = Array.Empty<bool>();
     public int Count => _visible.Length;
-    public void Reset(IEnumerable<bool> visible) => _visible = visible.ToArray();
+    public int SelectedIndex { get; private set; } = -1;
+    public void Reset(IEnumerable<bool> visible)
+    {
+        _visible = visible.ToArray();
+        if (SelectedIndex < 0 || SelectedIndex >= _visible.Length) SelectedIndex = -1;
+    }
+    public void ClearSelection() => SelectedIndex = -1;
     public bool IsVisible(int index) => index >= 0 && index < _visible.Length && _visible[index];
+    public bool Select(int index)
+    {
+        if (index < 0 || index >= _visible.Length) return false;
+        SelectedIndex = index;
+        return true;
+    }
     public bool SetVisible(int index, bool visible)
     {
         if (index < 0 || index >= _visible.Length) return false;
         _visible[index] = visible;
         return true;
+    }
+    public void ShowAll() => Array.Fill(_visible, true);
+    public void ShowOnly(int index)
+    {
+        if (index < 0 || index >= _visible.Length) return;
+        Array.Fill(_visible, false);
+        _visible[index] = true;
+        SelectedIndex = index;
     }
 }
 
