@@ -160,7 +160,7 @@ public static class DqixModelGeometry
             }
             double extent = p.Max(v => (v - p[0]).Length);
             Check(normal.LengthSquared > 0 && extent > 0, "Degenerate concave quad is unsupported.");
-            normal.Normalize();
+            normal = System.Numerics.Vector3.Normalize(normal);
             nonplanar = p.Any(v => Math.Abs(Vector3D.DotProduct(normal, v - p[0])) > Math.Max(1e-9, extent * 1e-7));
             // A warped quad has no unique planar interior. Use the same source-order fan as other
             // nonplanar quads, rather than inferring a diagonal from an arbitrary 2D projection.
@@ -274,14 +274,14 @@ public static class DqixModelGeometry
                 var colors = attributes["COLOR"];
                 Check(colors.All(v => v >= 0 && v <= 1), "Shared COLOR outside unit bounds.");
                 for (int i = 0; i < result.Vertices; i++)
-                    result.SourceColors.Add(new Point3D(colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]));
+                    result.SourceColors.Add(new System.Numerics.Vector3((float)colors[i * 3], (float)colors[i * 3 + 1], (float)colors[i * 3 + 2]));
             }
             if (attributes.ContainsKey("NORMAL"))
             {
                 var normals = attributes["NORMAL"];
                 Check(normals.All(v => v >= -1 && v <= 1), "Shared NORMAL outside signed unit bounds.");
                 for (int i = 0; i < result.Vertices; i++)
-                    result.SourceNormals.Add(new Vector3D(normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]));
+                    result.SourceNormals.Add(new System.Numerics.Vector3((float)normals[i * 3], (float)normals[i * 3 + 1], (float)normals[i * 3 + 2]));
             }
             var selectedScene = doc.Root.Element(N + "scene"); Check(selectedScene != null, "Missing active scene.");
             var scene = resolve(A(selectedScene.Element(N + "instance_visual_scene"), "url"));
@@ -290,10 +290,10 @@ public static class DqixModelGeometry
             var instances = scene.Descendants().Where(e => e.Name == N + "instance_geometry" || e.Name == N + "instance_controller").ToArray();
             Check(instances.Length == 1 && instances[0].Parent.Name == N + "node", "Only one static geometry instance is supported.");
             var instance = instances[0]; var world = World(instance.Parent); var target = resolve(A(instance, "url"));
-            result.InstanceWorld = world;
-            var bindPositions = new Point3D[result.Vertices];
+            result.InstanceWorld = DqixModelWindowsGeometry.ToMatrix4x4(world);
+            var bindPositions = new System.Numerics.Vector3[result.Vertices];
             for (int i = 0; i < result.Vertices; i++)
-                bindPositions[i] = new Point3D(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]);
+                bindPositions[i] = new System.Numerics.Vector3((float)positions[i * 3], (float)positions[i * 3 + 1], (float)positions[i * 3 + 2]);
             result.BindPositions = bindPositions;
             string[] jointNames = null;
             XElement[] jointNodes = null;
@@ -321,9 +321,9 @@ public static class DqixModelGeometry
                 result.JointNames.AddRange(names);
                 jointNodes = new XElement[names.Length];
                 result.JointParent = new int[names.Length];
-                result.JointRestLocal = new Matrix3D[names.Length];
-                result.JointStaticAbove = new Matrix3D[names.Length];
-                result.JointInverseBind = new Matrix3D[names.Length];
+                result.JointRestLocal = new System.Numerics.Matrix4x4[names.Length];
+                result.JointStaticAbove = new System.Numerics.Matrix4x4[names.Length];
+                result.JointInverseBind = new System.Numerics.Matrix4x4[names.Length];
                 result.InfluenceCount = new int[result.Vertices];
                 result.InfluenceJoint = new int[result.Vertices * 5];
                 result.InfluenceWeight = new double[result.Vertices * 5];
@@ -338,18 +338,18 @@ public static class DqixModelGeometry
                     jointNodes[j] = jointNode;
                     // Skeleton metadata can use reciprocal constant homogeneous factors.
                     // Multiply every coefficient; only a fully neutral pair is admitted.
-                    result.JointInverseBind[j] = Matrix(inverse.Skip(j * 16).Take(16).ToArray(), true);
+                    var inverseBind = Matrix(inverse.Skip(j * 16).Take(16).ToArray(), true); result.JointInverseBind[j] = DqixModelWindowsGeometry.ToMatrix4x4(inverseBind);
                     var jointWorld = World(jointNode, true);
-                    var m = result.JointInverseBind[j]; m.Append(jointWorld);
-                    var reverse = jointWorld; reverse.Append(result.JointInverseBind[j]);
+                    var m = inverseBind; m.Append(jointWorld);
+                    var reverse = jointWorld; reverse.Append(inverseBind);
                     reverseBindResidual = Math.Max(reverseBindResidual, Residual(reverse));
                     result.BindResidual = Math.Max(result.BindResidual, Residual(m));
-                    result.JointRestLocal[j] = Local(jointNode, true);
+                    result.JointRestLocal[j] = DqixModelWindowsGeometry.ToMatrix4x4(Local(jointNode, true));
                     // Parent transforms are already available in the scene tree. Recovering them by
                     // inverse(local) * world needlessly fails for tiny scales and singular locals.
                     // Keep the independent neutral-bind validation below; no inverse is fabricated.
                     result.JointStaticAbove[j] = jointNode.Parent != null && jointNode.Parent.Name == N + "node"
-                        ? World(jointNode.Parent, true) : Matrix3D.Identity;
+                        ? DqixModelWindowsGeometry.ToMatrix4x4(World(jointNode.Parent, true)) : System.Numerics.Matrix4x4.Identity;
                 }
                 for (int j = 0; j < names.Length; j++)
                 {
@@ -450,15 +450,15 @@ public static class DqixModelGeometry
                 double[] normalData = hasNormals ? attributes["NORMAL"] : null;
                 for (int i = 0; i < result.Vertices; i++)
                 {
-                    var p = world.Transform(new Point3D(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]));
+                    var p = DqixModelWindowsGeometry.ToVector3(world.Transform(new Point3D(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2])));
                     Check(new[] { p.X, p.Y, p.Z }.All(v => !Double.IsNaN(v) && !Double.IsInfinity(v) && Math.Abs(v) < 1e8),
                         "Transformed geometry exceeds finite coordinate bounds.");
                     part.Positions.Add(p); result.Bounds.Union(p);
-                    if (uv != null) part.UV.Add(new Point(uv[i * 2], 1 - uv[i * 2 + 1]));
+                    if (uv != null) part.UV.Add(new System.Numerics.Vector2((float)uv[i * 2], (float)(1 - uv[i * 2 + 1])));
                     if (hasNormals)
                     {
                         var n = world.Transform(new Vector3D(normalData[i * 3], normalData[i * 3 + 1], normalData[i * 3 + 2]));
-                        part.Normals.Add(n);
+                        part.Normals.Add(DqixModelWindowsGeometry.ToVector3(n));
                     }
                 }
                 int cursor = 0;
@@ -469,27 +469,27 @@ public static class DqixModelGeometry
                     int[] triangulation = null;
                     if (n == 4)
                     {
-                        Vector3D normal = Vector3D.CrossProduct(part.Positions[indexes[cursor + 1]] - part.Positions[indexes[cursor]],
+                        System.Numerics.Vector3 normal = System.Numerics.Vector3.Cross(part.Positions[indexes[cursor + 1]] - part.Positions[indexes[cursor]],
                             part.Positions[indexes[cursor + 2]] - part.Positions[indexes[cursor + 1]]);
                         bool concave = false;
                         for (int j = 1; j < 4; j++)
                         {
-                            Vector3D a = part.Positions[indexes[cursor + (j + 1) % 4]] - part.Positions[indexes[cursor + j]];
-                            Vector3D b = part.Positions[indexes[cursor + (j + 2) % 4]] - part.Positions[indexes[cursor + (j + 1) % 4]];
-                            if (Vector3D.DotProduct(normal, Vector3D.CrossProduct(a, b)) < -1e-7) concave = true;
+                            System.Numerics.Vector3 a = part.Positions[indexes[cursor + (j + 1) % 4]] - part.Positions[indexes[cursor + j]];
+                            System.Numerics.Vector3 b = part.Positions[indexes[cursor + (j + 2) % 4]] - part.Positions[indexes[cursor + (j + 1) % 4]];
+                            if (System.Numerics.Vector3.Dot(normal, System.Numerics.Vector3.Cross(a, b)) < -1e-7) concave = true;
                         }
                         bool nonplanarConcave = false, selfIntersectingConcave = false;
                         if (concave)
                         {
-                            triangulation = ConcaveTriangles(Enumerable.Range(0, 4).Select(j => part.Positions[indexes[cursor + j]]).ToArray(), out nonplanarConcave, out selfIntersectingConcave);
+                            triangulation = ConcaveTriangles(Enumerable.Range(0, 4).Select(j => DqixModelWindowsGeometry.ToPoint3D(part.Positions[indexes[cursor + j]])).ToArray(), out nonplanarConcave, out selfIntersectingConcave);
                             result.ConcaveQuads++;
                             if (selfIntersectingConcave) result.SelfIntersectingQuads++;
                         }
                         bool nonplanar = nonplanarConcave;
-                        if (normal.Length > 1e-8)
+                        if (normal.Length() > 1e-8)
                         {
-                            normal.Normalize();
-                            if (Math.Abs(Vector3D.DotProduct(normal, part.Positions[indexes[cursor + 3]] - part.Positions[indexes[cursor]])) > 0.02) nonplanar = true;
+                            normal = System.Numerics.Vector3.Normalize(normal);
+                            if (Math.Abs(System.Numerics.Vector3.Dot(normal, part.Positions[indexes[cursor + 3]] - part.Positions[indexes[cursor]])) > 0.02) nonplanar = true;
                         }
                         if (nonplanar) result.NonplanarQuads++;
                     }
@@ -559,9 +559,9 @@ public static class DqixModelGeometry
                         Check(times[k] > times[k - 1], "Animation times must be strictly increasing from zero.");
                     var numbers = Source(resolve(A(samplerInputs[1], "source")), 16);
                     Check((long)times.Length * 16 == numbers.Length, "Animation output count mismatch.");
-                    var frames = new Matrix3D[times.Length];
+                    var frames = new System.Numerics.Matrix4x4[times.Length];
                     for (int k = 0; k < times.Length; k++)
-                        frames[k] = Matrix(numbers.Skip(k * 16).Take(16).ToArray(), true);
+                        frames[k] = DqixModelWindowsGeometry.ToMatrix4x4(Matrix(numbers.Skip(k * 16).Take(16).ToArray(), true));
                     var interpolationSource = resolve(A(samplerInputs[2], "source"));
                     var interpolationArray = interpolationSource.Element(N + "Name_array");
                     Check(interpolationArray != null && I(A(interpolationArray, "count")) == times.Length,
