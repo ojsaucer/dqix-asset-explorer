@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -8,17 +9,25 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using DqixAvalonia;
+using DqixAvalonia.Controls;
 using DqixAvalonia.Models;
 using DqixAvalonia.Services;
 using DqixAvalonia.ViewModels;
 using DqixAvalonia.Views;
 using SkiaSharp;
+using Image = Avalonia.Controls.Image;
+using Size = Avalonia.Size;
+using Point = Avalonia.Point;
 
-if (args.Length != 3)
-    throw new ArgumentException("Usage: <synthetic-workspace> <capture-and-report-folder> <report.json>");
+if (args.Length != 3 && args.Length != 4)
+    throw new ArgumentException("Usage: <synthetic-workspace> <capture-and-report-folder> <report.json> [full|minimal]");
 var workspace = Path.GetFullPath(args[0]);
 var outputFolder = Path.GetFullPath(args[1]);
 var reportPath = Path.GetFullPath(args[2]);
+var mode = args.Length == 4 ? args[3].Trim().ToLowerInvariant() : "full";
+if (mode != "full" && mode != "minimal")
+    throw new ArgumentException("Mode must be full or minimal.");
+var expectModel = mode == "full";
 Directory.CreateDirectory(outputFolder);
 if (Directory.Exists(outputFolder))
 {
@@ -118,28 +127,117 @@ async Task RunAsync()
     var firstFrameMs = openClock.Elapsed.TotalMilliseconds;
     var initialReportedTab = initialTab;
 
-    // Switch to Preview to record what the native model host does with this synthetic workspace.
+    // Switch to Preview. In full mode the native model host must load the synthetic model and
+    // present a rendered 3D frame; in minimal mode it must report the explicit unavailable reason.
     var previewTab = viewModel.Tabs.FirstOrDefault(tab => tab.Kind == TabKind.Preview);
     var previewCapturePath = Path.Combine(outputFolder, "synthetic-workspace-preview-tab.png");
+    var previewFramePath = Path.Combine(outputFolder, "synthetic-workspace-preview-frame.png");
     PixelSummary? previewPixel = null;
+    PixelSummary? previewFramePixel = null;
     var modelPreviewMessage = "";
     var modelHostPresent = false;
     var modelHostRenderedParts = 0;
+    var modelHostRenderedTextures = 0;
+    var modelSelectedCode = "";
+    var viewportBackend = "";
+    var viewportReason = "";
+    var meshTriangles = 0;
+    var meshParts = 0;
+    var attachedAnimations = 0;
+    var clipCount = 0;
+    var browserLastError = "";
+    var modelFrameMs = 0.0;
     if (previewTab is not null)
     {
         viewModel.SelectTabCommand.Execute(previewTab);
-        await Task.Delay(1200);
-        var host = window.GetVisualDescendants().OfType<MonsterWorkflowNativeHost>().FirstOrDefault();
-        modelHostPresent = host is not null;
-        modelHostRenderedParts = host?.RenderedPartCount ?? 0;
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(8);
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(expectModel ? 60 : 8);
+        var modelReady = false;
         while (DateTime.UtcNow < deadline)
         {
+            var host = window.GetVisualDescendants().OfType<MonsterWorkflowNativeHost>().FirstOrDefault();
+            var viewport = window.GetVisualDescendants().OfType<ModelViewport>().FirstOrDefault();
             var texts = window.GetVisualDescendants().OfType<TextBlock>().Select(block => block.Text).Where(text => !string.IsNullOrWhiteSpace(text)).ToArray();
             var unavailable = texts.FirstOrDefault(text => text!.Contains("Model preview unavailable", StringComparison.OrdinalIgnoreCase));
-            if (unavailable is not null) { modelPreviewMessage = unavailable; break; }
-            if (host is not null && host.RenderedPartCount > 0) { modelPreviewMessage = "MODEL_RENDERED"; break; }
+            if (host is not null)
+            {
+                modelHostPresent = true;
+                modelHostRenderedParts = host.RenderedPartCount;
+                modelHostRenderedTextures = host.RenderedTextureCount;
+                modelSelectedCode = host.SelectedModelCode;
+                var details = ReadBrowserDetails(host);
+                if (string.IsNullOrEmpty(browserLastError)) browserLastError = details.LastError;
+                meshTriangles = details.Triangles;
+                meshParts = details.MeshParts;
+                attachedAnimations = details.AttachedAnimations;
+                clipCount = details.ClipCount;
+            }
+            if (viewport is not null)
+            {
+                viewportBackend = viewport.Backend;
+                viewportReason = viewport.Reason;
+            }
+
+            if (expectModel)
+            {
+                var framePresented = viewport is not null
+                    && viewport.Bounds.Width >= 80 && viewport.Bounds.Height >= 80
+                    && modelHostRenderedParts > 0
+                    && !string.Equals(viewportBackend, "unavailable", StringComparison.OrdinalIgnoreCase)
+                    && !viewportReason.StartsWith("No renderer frame has been presented", StringComparison.Ordinal);
+                if (framePresented)
+                {
+                    modelFrameMs = openClock.Elapsed.TotalMilliseconds;
+                    modelPreviewMessage = "MODEL_RENDERED";
+                    modelReady = true;
+                    break;
+                }
+                if (unavailable is not null)
+                {
+                    modelPreviewMessage = unavailable;
+                    break;
+                }
+                if (modelHostPresent && !string.IsNullOrEmpty(browserLastError) && modelHostRenderedParts == 0 && DateTime.UtcNow > deadline.AddSeconds(-45))
+                {
+                    modelPreviewMessage = "Model preview failed: " + browserLastError;
+                    break;
+                }
+            }
+            else
+            {
+                if (unavailable is not null)
+                {
+                    modelPreviewMessage = unavailable;
+                    modelReady = true;
+                    break;
+                }
+            }
             await Task.Delay(100);
+            // The native model host dispatches load completion through its WinForms handle.
+            // Pump that queue while the Avalonia dispatcher waits for the frame.
+            System.Windows.Forms.Application.DoEvents();
+        }
+        if (expectModel && modelReady)
+        {
+            await Task.Delay(350);
+            _ = window.GetVisualDescendants().OfType<MonsterWorkflowNativeHost>().FirstOrDefault();
+            var host = window.GetVisualDescendants().OfType<MonsterWorkflowNativeHost>().FirstOrDefault();
+            if (host is not null)
+            {
+                modelHostRenderedParts = host.RenderedPartCount;
+                modelHostRenderedTextures = host.RenderedTextureCount;
+                var details = ReadBrowserDetails(host);
+                meshTriangles = details.Triangles;
+                meshParts = details.MeshParts;
+                attachedAnimations = details.AttachedAnimations;
+                clipCount = details.ClipCount;
+                if (string.IsNullOrEmpty(browserLastError)) browserLastError = details.LastError;
+            }
+            var viewport = window.GetVisualDescendants().OfType<ModelViewport>().FirstOrDefault();
+            if (viewport is not null)
+            {
+                viewportBackend = viewport.Backend;
+                viewportReason = viewport.Reason;
+            }
         }
         window.Measure(new Size(logicalWidth, logicalHeight));
         window.Arrange(new Rect(0, 0, logicalWidth, logicalHeight));
@@ -149,6 +247,22 @@ async Task RunAsync()
             target.Save(previewCapturePath);
         }
         previewPixel = CheckPixels(previewCapturePath);
+        if (expectModel)
+        {
+            var viewport = window.GetVisualDescendants().OfType<ModelViewport>().FirstOrDefault();
+            if (viewport is not null && viewport.Bounds.Width > 0 && viewport.Bounds.Height > 0)
+            {
+                var origin = viewport.TranslatePoint(new Point(0, 0), window) ?? new Point(0, 0);
+                var scaleX = 1350.0 / logicalWidth;
+                var scaleY = 850.0 / logicalHeight;
+                var x = Math.Clamp((int)Math.Floor(origin.X * scaleX), 0, 1349);
+                var y = Math.Clamp((int)Math.Floor(origin.Y * scaleY), 0, 849);
+                var w = Math.Clamp((int)Math.Ceiling(viewport.Bounds.Width * scaleX), 1, 1350 - x);
+                var h = Math.Clamp((int)Math.Ceiling(viewport.Bounds.Height * scaleY), 1, 850 - y);
+                previewFramePixel = CheckCropPixels(previewCapturePath, previewFramePath, x, y, w, h);
+            }
+            // The gate test decides whether the viewport frame is acceptable; the probe records it.
+        }
         if (string.IsNullOrEmpty(modelPreviewMessage))
         {
             var texts = window.GetVisualDescendants().OfType<TextBlock>().Select(block => block.Text).Where(text => !string.IsNullOrWhiteSpace(text)).ToArray();
@@ -169,9 +283,11 @@ async Task RunAsync()
     {
         ["schemaVersion"] = 1,
         ["kind"] = "dqix-synthetic-workspace-probe",
+        ["mode"] = mode,
         ["workspace"] = workspace,
         ["capturePath"] = capturePath,
         ["previewCapturePath"] = previewCapturePath,
+        ["previewFramePath"] = previewFramePixel is null ? null : previewFramePath,
         ["romEnvironmentUnset"] = Environment.GetEnvironmentVariable("DQIX_WORKSPACE") is null,
         ["hasWorkspace"] = viewModel.HasWorkspace,
         ["loadError"] = viewModel.LoadError,
@@ -194,7 +310,8 @@ async Task RunAsync()
         {
             ["openToListMs"] = Math.Round(listReadyMs, 1),
             ["firstRenderedFrameMs"] = Math.Round(firstFrameMs, 1),
-            ["renderCallMs"] = Math.Round(renderClock.Elapsed.TotalMilliseconds, 1)
+            ["renderCallMs"] = Math.Round(renderClock.Elapsed.TotalMilliseconds, 1),
+            ["firstModelFrameMs"] = Math.Round(modelFrameMs, 1)
         },
         ["pixelCheck"] = new Dictionary<string, object?>
         {
@@ -216,11 +333,31 @@ async Task RunAsync()
             ["notBlank"] = previewPixel.NotBlank,
             ["captureSha256"] = previewPixel.Sha256
         },
+        ["viewportPixelCheck"] = previewFramePixel is null ? null : new Dictionary<string, object?>
+        {
+            ["width"] = previewFramePixel.Width,
+            ["height"] = previewFramePixel.Height,
+            ["distinctColors"] = previewFramePixel.DistinctColors,
+            ["nonBackgroundPercent"] = Math.Round(previewFramePixel.NonBackgroundPercent, 2),
+            ["colorfulPixels"] = previewFramePixel.ColorfulPixels,
+            ["notBlank"] = previewFramePixel.NotBlank,
+            ["captureSha256"] = previewFramePixel.Sha256
+        },
         ["modelPreview"] = new Dictionary<string, object?>
         {
             ["attempted"] = previewTab is not null,
             ["hostPresent"] = modelHostPresent,
             ["renderedParts"] = modelHostRenderedParts,
+            ["renderedTextures"] = modelHostRenderedTextures,
+            ["selectedModelCode"] = modelSelectedCode,
+            ["meshTriangles"] = meshTriangles,
+            ["meshParts"] = meshParts,
+            ["attachedAnimations"] = attachedAnimations,
+            ["clipCount"] = clipCount,
+            ["viewportBackend"] = viewportBackend,
+            ["viewportReason"] = viewportReason,
+            ["browserLastError"] = browserLastError,
+            ["frameMs"] = Math.Round(modelFrameMs, 1),
             ["message"] = modelPreviewMessage,
             ["note"] = modelHostRenderedParts > 0 ? "The native model host reported rendered parts." : "No native GPU model frame was rendered by the synthetic workspace; see message and README."
         },
@@ -232,8 +369,32 @@ async Task RunAsync()
         }
     };
     File.WriteAllText(reportPath, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }), new UTF8Encoding(false));
-    Console.WriteLine($"SYNTHETIC_PROBE|workspace={workspace}|items={viewModel.BrowserItems.Count}|selected={selected.Record.Id}|openToListMs={listReadyMs:F1}|firstFrameMs={firstFrameMs:F1}|capture={capturePath}|notBlank={pixel.NotBlank}|uniqueColors={pixel.DistinctColors}");
+    Console.WriteLine($"SYNTHETIC_PROBE|mode={mode}|workspace={workspace}|items={viewModel.BrowserItems.Count}|selected={selected.Record.Id}|openToListMs={listReadyMs:F1}|firstFrameMs={firstFrameMs:F1}|capture={capturePath}|notBlank={pixel.NotBlank}|uniqueColors={pixel.DistinctColors}");
     Console.WriteLine("SYNTHETIC_PROBE_MODEL|message=" + modelPreviewMessage);
+}
+
+static (int Triangles, int MeshParts, int AttachedAnimations, int ClipCount, string LastError) ReadBrowserDetails(MonsterWorkflowNativeHost host)
+{
+    try
+    {
+        var field = typeof(MonsterWorkflowNativeHost).GetField("_modelBrowser", BindingFlags.NonPublic | BindingFlags.Instance);
+        var browser = field?.GetValue(host);
+        if (browser is null) return (0, 0, 0, 0, "");
+        string lastError = Convert.ToString(browser.GetType().GetProperty("LastError")?.GetValue(browser)) ?? "";
+        var result = browser.GetType().GetProperty("CurrentResult")?.GetValue(browser);
+        if (result is null) return (0, 0, 0, 0, lastError);
+        int attached = Convert.ToInt32(result.GetType().GetField("AttachedAnimations")?.GetValue(result) ?? 0);
+        var mesh = result.GetType().GetField("Mesh")?.GetValue(result);
+        if (mesh is null) return (0, 0, attached, 0, lastError);
+        int triangles = Convert.ToInt32(mesh.GetType().GetProperty("Triangles")?.GetValue(mesh) ?? 0);
+        var parts = mesh.GetType().GetField("Parts")?.GetValue(mesh) as System.Collections.ICollection;
+        var clips = mesh.GetType().GetField("Clips")?.GetValue(mesh) as System.Collections.ICollection;
+        return (triangles, parts?.Count ?? 0, attached, clips?.Count ?? 0, lastError);
+    }
+    catch (Exception error)
+    {
+        return (0, 0, 0, 0, "probe reflection: " + error.Message);
+    }
 }
 
 static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout, string description)
@@ -274,6 +435,43 @@ static PixelSummary CheckPixels(string path)
     using var stream = File.OpenRead(path);
     var sha = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     return new PixelSummary(bitmap.Width, bitmap.Height, colours.Count, nonBackgroundPercent, colorful, notBlank, sha);
+}
+
+static PixelSummary CheckCropPixels(string sourcePath, string cropPath, int x, int y, int width, int height)
+{
+    using var full = SKBitmap.Decode(sourcePath) ?? throw new InvalidDataException("Preview capture could not be decoded: " + sourcePath);
+    using var crop = new SKBitmap();
+    var rect = new SKRectI(x, y, x + width, y + height);
+    if (!full.ExtractSubset(crop, rect))
+        throw new InvalidDataException("The viewport rectangle is outside the preview capture: " + rect);
+    using (var image = SKImage.FromBitmap(crop))
+    using (var data = image.Encode(SKEncodedImageFormat.Png, 100))
+    using (var output = File.Create(cropPath))
+        data.SaveTo(output);
+    var background = crop.GetPixel(Math.Min(2, crop.Width - 1), Math.Min(2, crop.Height - 1));
+    var colours = new HashSet<uint>();
+    var sampled = 0;
+    var nonBackground = 0;
+    var colorful = 0;
+    for (var py = 0; py < crop.Height; py += 2)
+    {
+        for (var px = 0; px < crop.Width; px += 2)
+        {
+            var colour = crop.GetPixel(px, py);
+            sampled++;
+            colours.Add((uint)((colour.Red << 16) | (colour.Green << 8) | colour.Blue));
+            if (Math.Abs(colour.Red - background.Red) + Math.Abs(colour.Green - background.Green) + Math.Abs(colour.Blue - background.Blue) > 24)
+                nonBackground++;
+            var max = Math.Max(colour.Red, Math.Max(colour.Green, colour.Blue));
+            var min = Math.Min(colour.Red, Math.Min(colour.Green, colour.Blue));
+            if (max - min > 48 && max > 110) colorful++;
+        }
+    }
+    var nonBackgroundPercent = sampled == 0 ? 0 : nonBackground * 100.0 / sampled;
+    var notBlank = crop.Width >= 80 && crop.Height >= 80 && colours.Count > 4 && nonBackgroundPercent > 0.5;
+    using var stream = File.OpenRead(cropPath);
+    var sha = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    return new PixelSummary(crop.Width, crop.Height, colours.Count, nonBackgroundPercent, colorful, notBlank, sha);
 }
 
 sealed record PixelSummary(int Width, int Height, int DistinctColors, double NonBackgroundPercent, int ColorfulPixels, bool NotBlank, string Sha256);

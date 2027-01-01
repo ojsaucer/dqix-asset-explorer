@@ -7,6 +7,7 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>DqixSyntheticWorkspaceProbe</AssemblyName>
     <RootNamespace>DqixSyntheticWorkspaceProbe</RootNamespace>
+    <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\DqixAvalonia\DqixAvalonia.csproj" />
