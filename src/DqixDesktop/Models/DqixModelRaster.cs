@@ -149,7 +149,7 @@ public static class DqixModelCameraBounds
             if (p.Y < minY) minY = p.Y; if (p.Y > maxY) maxY = p.Y;
             if (p.Z < minZ) minZ = p.Z; if (p.Z > maxZ) maxZ = p.Z;
         }
-        center = new Vector3((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
+        center = new Vector3((float)((minX + maxX) * 0.5), (float)((minY + maxY) * 0.5), (float)((minZ + maxZ) * 0.5));
         double dx = maxX - minX, dy = maxY - minY, dz = maxZ - minZ;
         radius = Math.Sqrt(dx * dx + dy * dy + dz * dz) * 0.5;
         if (Double.IsNaN(radius) || Double.IsInfinity(radius)) radius = 0;
@@ -177,7 +177,7 @@ public static class DqixModelCameraBounds
         if (points.Count == 0 && mesh != null && !mesh.Bounds.IsEmpty)
         {
             DqixModelBounds3 b = mesh.Bounds;
-            center = new Vector3(b.X + b.SizeX * 0.5, b.Y + b.SizeY * 0.5, b.Z + b.SizeZ * 0.5);
+            center = new Vector3((float)(b.X + b.SizeX * 0.5), (float)(b.Y + b.SizeY * 0.5), (float)(b.Z + b.SizeZ * 0.5));
             radius = Math.Sqrt(b.SizeX * b.SizeX + b.SizeY * b.SizeY + b.SizeZ * b.SizeZ) * 0.5;
             if (Double.IsNaN(radius) || Double.IsInfinity(radius)) radius = 0;
             return;
@@ -218,7 +218,7 @@ public static class DqixModelThumbnailFraming
             if (point.Y < minY) minY = point.Y; if (point.Y > maxY) maxY = point.Y;
             if (point.Z < minZ) minZ = point.Z; if (point.Z > maxZ) maxZ = point.Z;
         }
-        Vector3 center = new Vector3((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
+        Vector3 center = new Vector3((float)((minX + maxX) * 0.5), (float)((minY + maxY) * 0.5), (float)((minZ + maxZ) * 0.5));
         double radius = 0;
         foreach (Vector3 point in points)
         {
@@ -227,12 +227,12 @@ public static class DqixModelThumbnailFraming
             if (d > radius) radius = d;
         }
         if (!(radius >= 1e-6)) radius = 1e-6;
-        Vector3 forward = new Vector3(-Math.Sin(yaw) * Math.Cos(pitch), -Math.Sin(pitch), -Math.Cos(yaw) * Math.Cos(pitch));
+        Vector3 forward = new Vector3((float)(-Math.Sin(yaw) * Math.Cos(pitch)), (float)-Math.Sin(pitch), (float)(-Math.Cos(yaw) * Math.Cos(pitch)));
         if (forward.LengthSquared() < 1e-18) forward = new Vector3(0, 0, -1); else forward = Vector3.Normalize(forward);
         Vector3 right = Vector3.Cross(forward, new Vector3(0, 1, 0));
         if (right.LengthSquared() < 1e-18) right = new Vector3(1, 0, 0); else right = Vector3.Normalize(right);
         Vector3 up = Vector3.Cross(right, forward); up = Vector3.Normalize(up);
-        camera.Center = DqixModelWindowsGeometry.ToVector3(center); camera.Radius = radius;
+        camera.Center = center; camera.Radius = radius;
         camera.Fit(aspect);
         double minDistance = radius * 1.05;
         double distance = Math.Max(camera.Distance, minDistance);
@@ -270,7 +270,7 @@ public static class DqixModelThumbnailFraming
             Vector3 boundsCenter;
             double boundsRadius;
             DqixModelCameraBounds.Fit(mesh, out boundsCenter, out boundsRadius);
-            camera.Center = DqixModelWindowsGeometry.ToVector3(boundsCenter);
+            camera.Center = boundsCenter;
             camera.Radius = boundsRadius;
             camera.Fit(aspect);
             return camera;
@@ -284,7 +284,7 @@ public static class DqixModelThumbnailFraming
             double d = Math.Sqrt(dx * dx + dy * dy + dz * dz);
             if (d > finalRadius) finalRadius = d;
         }
-        camera.Center = DqixModelWindowsGeometry.ToVector3(center);
+        camera.Center = center;
         camera.Distance = distance;
         camera.Radius = finalRadius;
         return camera;
@@ -330,9 +330,9 @@ public static class DqixModelThumbnailFraming
             double shiftUp = (minY + maxY) * 0.5 * tanHalf * distance;
             if (Math.Abs(shiftRight) < 1e-12 && Math.Abs(shiftUp) < 1e-12) return;
             center = new Vector3(
-                center.X + right.X * shiftRight + up.X * shiftUp,
-                center.Y + right.Y * shiftRight + up.Y * shiftUp,
-                center.Z + right.Z * shiftRight + up.Z * shiftUp);
+                (float)(center.X + right.X * shiftRight + up.X * shiftUp),
+                (float)(center.Y + right.Y * shiftRight + up.Y * shiftUp),
+                (float)(center.Z + right.Z * shiftRight + up.Z * shiftUp));
         }
     }
 
@@ -425,8 +425,8 @@ public static class DqixModelRasterizer
     const double EdgeOnPixels = 1.0;
     public static bool EdgeOnView(DqixModelFrame frame, DqixModelCamera camera, IList<DqixModelPart> parts)
     {
-        Vector3 eye = DqixModelWindowsGeometry.ToVector3(camera.Position);
-        Vector3 forward = DqixModelWindowsGeometry.ToVector3(camera.Center) - eye;
+        Vector3 eye = camera.Position;
+        Vector3 forward = camera.Center - eye;
         if (forward.LengthSquared() < 1e-18) forward = new Vector3(0, 0, 1); else forward = Vector3.Normalize(forward);
         Vector3 right = Vector3.Cross(forward, new Vector3(0, 1, 0));
         if (right.LengthSquared() < 1e-18) right = new Vector3(1, 0, 0); else right = Vector3.Normalize(right);
@@ -571,8 +571,8 @@ public static class DqixModelRasterizer
         if (textures == null) textures = delegate { return null; };
         usedNativeOpacity = false;
 
-        Vector3 eye = DqixModelWindowsGeometry.ToVector3(camera.Position);
-        Vector3 forward = DqixModelWindowsGeometry.ToVector3(camera.Center) - eye;
+        Vector3 eye = camera.Position;
+        Vector3 forward = camera.Center - eye;
         if (forward.LengthSquared() < 1e-18) forward = new Vector3(0, 0, 1); else forward = Vector3.Normalize(forward);
         Vector3 right = Vector3.Cross(forward, new Vector3(0, 1, 0));
         if (right.LengthSquared() < 1e-18) right = new Vector3(1, 0, 0); else right = Vector3.Normalize(right);
@@ -664,8 +664,8 @@ public static class DqixModelRasterizer
     public static void DrawOverlays(DqixModelFrame frame, DqixModelCamera camera, DqixModelRasterOptions options)
     {
         if (frame == null || camera == null || options == null) return;
-        Vector3 eye = DqixModelWindowsGeometry.ToVector3(camera.Position);
-        Vector3 forward = DqixModelWindowsGeometry.ToVector3(camera.Center) - eye;
+        Vector3 eye = camera.Position;
+        Vector3 forward = camera.Center - eye;
         if (forward.LengthSquared() < 1e-18) forward = new Vector3(0, 0, 1); else forward = Vector3.Normalize(forward);
         Vector3 right = Vector3.Cross(forward, new Vector3(0, 1, 0));
         if (right.LengthSquared() < 1e-18) right = new Vector3(1, 0, 0); else right = Vector3.Normalize(right);
@@ -1065,16 +1065,16 @@ public static class DqixModelPicker
         point = default(Vector3);
         if (parts == null || camera == null) return -1;
         if (aspect <= 0 || Double.IsNaN(aspect) || Double.IsInfinity(aspect)) aspect = 1;
-        Vector3 eye = DqixModelWindowsGeometry.ToVector3(camera.Position);
-        Vector3 forward = DqixModelWindowsGeometry.ToVector3(camera.Center) - eye;
+        Vector3 eye = camera.Position;
+        Vector3 forward = camera.Center - eye;
         if (forward.LengthSquared() < 1e-18) forward = new Vector3(0, 0, 1); else forward = Vector3.Normalize(forward);
         Vector3 right = Vector3.Cross(forward, new Vector3(0, 1, 0));
         if (right.LengthSquared() < 1e-18) right = new Vector3(1, 0, 0); else right = Vector3.Normalize(right);
         Vector3 up = Vector3.Cross(right, forward); up = Vector3.Normalize(up);
         double tanHalf = Math.Tan(camera.FieldOfView * Math.PI / 180.0 / 2.0);
-        Vector3 direction = forward + right * (ndcX * aspect * tanHalf) + up * (ndcY * tanHalf);
+        Vector3 direction = forward + right * (float)(ndcX * aspect * tanHalf) + up * (float)(ndcY * tanHalf);
         if (direction.LengthSquared() < 1e-18) return -1;
-        direction = Vector3.Normalize(n);
+        direction = Vector3.Normalize(direction);
         double near = camera.Near, best = Double.MaxValue;
         int bestPart = -1;
         for (int index = 0; index < parts.Count; index++)
@@ -1105,7 +1105,7 @@ public static class DqixModelPicker
             }
         }
         if (bestPart >= 0)
-            point = new Vector3(eye.X + direction.X * best, eye.Y + direction.Y * best, eye.Z + direction.Z * best);
+            point = new Vector3((float)(eye.X + direction.X * best), (float)(eye.Y + direction.Y * best), (float)(eye.Z + direction.Z * best));
         return bestPart;
     }
 }
@@ -1275,7 +1275,7 @@ public static class DqixModelSkin
         return null;
     }
 
-    [ThreadStatic] static List<System.Windows.Point> materialBaseUvBuffer;
+    [ThreadStatic] static List<Vector2> materialBaseUvBuffer;
     [ThreadStatic] static DqixTextureEvidence.Texture materialTransformScratch;
     static readonly object materialHashLock = new object();
     static readonly Dictionary<string, string> materialHashCache = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -1330,8 +1330,8 @@ public static class DqixModelSkin
         }
         addr.ScaleX = track.Channels[0][f]; addr.ScaleY = track.Channels[1][f];
         addr.TranslateX = track.Channels[3][f]; addr.TranslateY = track.Channels[4][f];
-        List<System.Windows.Point> baseUv = materialBaseUvBuffer;
-        if (baseUv == null) baseUv = materialBaseUvBuffer = new List<System.Windows.Point>(64);
+        List<Vector2> baseUv = materialBaseUvBuffer;
+        if (baseUv == null) baseUv = materialBaseUvBuffer = new List<Vector2>(64);
         baseUv.Clear();
         bool resolved = addr.TransformResolved;
         if ((addr.Flags & 1) != 0)
@@ -1346,10 +1346,9 @@ public static class DqixModelSkin
                 double divisorV = baked && addr.ScaleY != 0 ? addr.ScaleY / 4096.0 : 1.0;
                 for (int i = 0; i < part.SourceUV.Count; i++)
                 {
-                    System.Windows.Point p = part.SourceUV[i];
-                    baseUv.Add(new System.Windows.Point(
-                        p.X / divisorU * addr.UMultiplier + addr.UOffset,
-                        p.Y / divisorV * addr.VMultiplier + addr.VOffset));
+                    Vector2 p = part.SourceUV[i];
+                    baseUv.Add(new Vector2((float)(p.X / divisorU * addr.UMultiplier + addr.UOffset),
+                        (float)(p.Y / divisorV * addr.VMultiplier + addr.VOffset)));
                 }
             }
         }
@@ -1376,11 +1375,11 @@ public static class DqixModelSkin
                 addr.VOffset = 1.0 - scaleV + translateV * scaleV;
                 for (int i = 0; i < part.SourceUV.Count; i++)
                 {
-                    System.Windows.Point p = part.SourceUV[i];
+                    Vector2 p = part.SourceUV[i];
                     double u = p.X * addr.UMultiplier + addr.UOffset;
                     double v = p.Y * addr.VMultiplier + addr.VOffset;
                     if (double.IsNaN(u) || double.IsInfinity(u) || double.IsNaN(v) || double.IsInfinity(v)) { finite = false; break; }
-                    baseUv.Add(new System.Windows.Point(u, v));
+                    baseUv.Add(new Vector2((float)u, (float)v));
                 }
             }
             if (!finite) baseUv.Clear();
@@ -1409,13 +1408,13 @@ public static class DqixModelSkin
         bool bad = false;
         for (int i = 0; i < baseUv.Count; i++)
         {
-            System.Windows.Point pt = baseUv[i];
+            Vector2 pt = baseUv[i];
             double x = pt.X - 0.5; double y = pt.Y - 0.5;
             double rx = x * cosV - y * sinV;
             double ry = x * sinV + y * cosV;
             double ru = rx + 0.5; double rv = ry + 0.5;
             if (double.IsNaN(ru) || double.IsInfinity(ru) || double.IsNaN(rv) || double.IsInfinity(rv)) { bad = true; break; }
-            part.UV.Add(new System.Windows.Point(ru, rv));
+            part.UV.Add(new Vector2((float)ru, (float)rv));
         }
         if (bad || part.UV.Count != part.SourceUV.Count)
         {
@@ -1602,10 +1601,10 @@ public static class DqixModelSkin
                 if (hasBindNormals)
                 {
                     Vector3 n = Vector3.TransformNormal(mesh.SourceNormals[v], skin[joint]);
-                    normalAccum.X += weight * n.X; normalAccum.Y += weight * n.Y; normalAccum.Z += weight * n.Z;
+                    normalAccum.X += (float)(weight * n.X); normalAccum.Y += (float)(weight * n.Y); normalAccum.Z += (float)(weight * n.Z);
                 }
             }
-            var point = new Vector3(x, y, z);
+            var point = new Vector3((float)x, (float)y, (float)z);
             if (mesh.InstanceWorld != Matrix4x4.Identity) point = Vector3.Transform(point, mesh.InstanceWorld);
             Check(IsFinite(point.X) && IsFinite(point.Y) && IsFinite(point.Z), "Posed geometry exceeds finite coordinate bounds.");
             posed[v] = point;
@@ -1805,10 +1804,10 @@ public static class DqixModelSkin
         // Rebuild the row-scaled local A' = diag(s') . R' and restore the interpolated offsets.
         var lower = track.Frames[k];
         return new Matrix4x4(
-            sx * rotation.M11, sx * rotation.M12, sx * rotation.M13, lower.M14,
-            sy * rotation.M21, sy * rotation.M22, sy * rotation.M23, lower.M24,
-            sz * rotation.M31, sz * rotation.M32, sz * rotation.M33, lower.M34,
-            tx, ty, tz, lower.M44);
+            (float)(sx * rotation.M11), (float)(sx * rotation.M12), (float)(sx * rotation.M13), lower.M14,
+            (float)(sy * rotation.M21), (float)(sy * rotation.M22), (float)(sy * rotation.M23), lower.M24,
+            (float)(sz * rotation.M31), (float)(sz * rotation.M32), (float)(sz * rotation.M33), lower.M34,
+            (float)tx, (float)ty, (float)tz, lower.M44);
     }
 
     // Public single-pair form of the smooth sampler for callers that already hold two local
@@ -1828,10 +1827,10 @@ public static class DqixModelSkin
         double tx = t0.X + (t1.X - t0.X) * u, ty = t0.Y + (t1.Y - t0.Y) * u, tz = t0.Z + (t1.Z - t0.Z) * u;
         Matrix4x4 rotation = Slerp(r0, r1, u);
         return new Matrix4x4(
-            sx * rotation.M11, sx * rotation.M12, sx * rotation.M13, first.M14,
-            sy * rotation.M21, sy * rotation.M22, sy * rotation.M23, first.M24,
-            sz * rotation.M31, sz * rotation.M32, sz * rotation.M33, first.M34,
-            tx, ty, tz, first.M44);
+            (float)(sx * rotation.M11), (float)(sx * rotation.M12), (float)(sx * rotation.M13), first.M14,
+            (float)(sy * rotation.M21), (float)(sy * rotation.M22), (float)(sy * rotation.M23), first.M24,
+            (float)(sz * rotation.M31), (float)(sz * rotation.M32), (float)(sz * rotation.M33), first.M34,
+            (float)tx, (float)ty, (float)tz, first.M44);
     }
 
     // The reference dialect's local is row-scaled: the upper-left 3x3 is diag(s) . R, so each row is
@@ -1858,9 +1857,9 @@ public static class DqixModelSkin
         if (!IsFinite(determinant) || determinant < 0) return false;
         translation = new Vector3(frame.M41, frame.M42, frame.M43);
         rotation = new Matrix4x4(
-            frame.M11 / sx, frame.M12 / sx, frame.M13 / sx, 0,
-            frame.M21 / sy, frame.M22 / sy, frame.M23 / sy, 0,
-            frame.M31 / sz, frame.M32 / sz, frame.M33 / sz, 0,
+            (float)(frame.M11 / sx), (float)(frame.M12 / sx), (float)(frame.M13 / sx), 0,
+            (float)(frame.M21 / sy), (float)(frame.M22 / sy), (float)(frame.M23 / sy), 0,
+            (float)(frame.M31 / sz), (float)(frame.M32 / sz), (float)(frame.M33 / sz), 0,
             0, 0, 0, 1);
         return true;
     }
@@ -1934,9 +1933,9 @@ public static class DqixModelSkin
         double xy = x * y, xz = x * z, yz = y * z;
         double wx = w * x, wy = w * y, wz = w * z;
         return new Matrix4x4(
-            1 - 2 * (yy + zz), 2 * (xy - wz), 2 * (xz + wy), 0,
-            2 * (xy + wz), 1 - 2 * (xx + zz), 2 * (yz - wx), 0,
-            2 * (xz - wy), 2 * (yz + wx), 1 - 2 * (xx + yy), 0,
+            (float)(1 - 2 * (yy + zz)), (float)(2 * (xy - wz)), (float)(2 * (xz + wy)), 0,
+            (float)(2 * (xy + wz)), (float)(1 - 2 * (xx + zz)), (float)(2 * (yz - wx)), 0,
+            (float)(2 * (xz - wy)), (float)(2 * (yz + wx)), (float)(1 - 2 * (xx + yy)), 0,
             0, 0, 0, 1);
     }
 
@@ -1963,7 +1962,7 @@ public static class DqixModelMaterialCapture
         DqixModelCamera camera = new DqixModelCamera();
         Vector3 center;
         DqixModelCameraBounds.Fit(mesh, out center, out camera.Radius);
-        camera.Center = DqixModelWindowsGeometry.ToVector3(center);
+        camera.Center = center;
         camera.Reset((double)width / Math.Max(1, height));
         Func<DqixModelPart, DqixModelTexture> textures = delegate (DqixModelPart part)
         {
