@@ -53,6 +53,7 @@ public sealed class ModelViewport : Control
     private Avalonia.Media.Imaging.Bitmap? _selectionThumbnail;
     private bool _showSelectionThumbnail;
     private DqixOpenGlViewportRenderer? _gpuRenderer;
+    private RenderScene? _nativeModelScene;
     private string _backend = "unavailable";
     private string _reason = "No renderer frame has been presented.";
 
@@ -94,6 +95,53 @@ public sealed class ModelViewport : Control
         }
         PresentFrame(result.Width, result.Height, bgra, "OpenGL", _gpuRenderer.Status);
         return true;
+    }
+
+    public bool TryLoadAndRenderNativeModel(string path)
+    {
+        try
+        {
+            _nativeModelScene = DqixNsbmdSceneBuilder.Load(path);
+            return RenderNativeModelScene();
+        }
+        catch (Exception error)
+        {
+            _backend = "Native model unavailable";
+            _reason = error.GetBaseException().Message;
+            InvalidateVisual();
+            return false;
+        }
+    }
+
+    public bool TryLoadAndRenderNativeResource(string workspace, string semanticRelativePath)
+    {
+        try
+        {
+            _nativeModelScene = DqixNsbmdSceneBuilder.LoadWorkspaceResource(workspace, semanticRelativePath);
+            return RenderNativeModelScene();
+        }
+        catch (Exception error)
+        {
+            _backend = "Native model unavailable";
+            _reason = error.GetBaseException().Message;
+            InvalidateVisual();
+            return false;
+        }
+    }
+
+    public bool RenderNativeModelScene()
+    {
+        if (_nativeModelScene is null) return false;
+        var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
+        var width = Math.Clamp((int)Math.Round(Math.Max(1, Bounds.Width) * scale), 1, 2048);
+        var height = Math.Clamp((int)Math.Round(Math.Max(1, Bounds.Height) * scale), 1, 2048);
+        var aspect = width / (float)height;
+        var radius = Math.Max(0.001f, _nativeModelScene.BoundsRadius);
+        var distance = (float)PreviewCameraMath.FitDistance(radius, aspect);
+        var camera = RenderCamera.FromOrbit(_nativeModelScene.BoundsCenter, radius, distance, 0.5f, 0.15f, 45f,
+            Math.Max(0.0001f, radius * 0.01f), Math.Max(radius * 100f, distance + radius), width, height);
+        var options = new RenderFrameOptions { Width = width, Height = height, DrawTextured = true, BackgroundR = 28, BackgroundG = 32, BackgroundB = 42 };
+        return TryRenderGpu(_nativeModelScene, camera, options);
     }
 
     public void PresentFrame(int width, int height, ReadOnlyMemory<byte> bgraPixels, string backend, string reason)
