@@ -1,13 +1,24 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 using Dqix.Rendering;
 
 /// <summary>Builds a renderer scene from the native decoded model records without UI toolkit types.</summary>
 public static class DqixNsbmdSceneBuilder
 {
+    private sealed class BankCandidate
+    {
+        public string Identity = "";
+        public string MemberName = "";
+        public byte[] Bytes = Array.Empty<byte>();
+    }
+    private static readonly object BankCacheGate = new object();
+    private static readonly Dictionary<string, Tuple<long, long, List<BankCandidate>>> BankCache = new Dictionary<string, Tuple<long, long, List<BankCandidate>>>(StringComparer.OrdinalIgnoreCase);
+
     public static RenderScene Load(string path)
     {
         if (String.IsNullOrWhiteSpace(path)) throw new ArgumentException("A model path is required.", nameof(path));
@@ -18,7 +29,123 @@ public static class DqixNsbmdSceneBuilder
     public static RenderScene LoadWorkspaceResource(string workspace, string semanticRelativePath)
     {
         byte[] bytes = ReadWorkspaceResourceBytes(workspace, semanticRelativePath);
-        return Build(DqixNsbmdReader.Read(bytes, semanticRelativePath));
+        DqixNsbmdModel model = DqixNsbmdReader.Read(bytes, semanticRelativePath);
+        AttachSameGp2Banks(workspace, semanticRelativePath, model);
+        return Build(model);
+    }
+
+    private static void AttachSameGp2Banks(string workspace, string semanticRelativePath, DqixNsbmdModel model)
+    {
+        bool needsTextureBank = false;
+        foreach (DqixNsbmdMaterial material in model.Materials)
+            if (!String.IsNullOrEmpty(material.TextureName) && model.FindTexture(material.TextureName) == null) { needsTextureBank = true; break; }
+        if (!needsTextureBank) return;
+        string[] chain = semanticRelativePath.Replace('\\', '/').Split('!');
+        if (chain.Length < 2 || !Path.GetExtension(chain[0]).Equals(".gp2", StringComparison.OrdinalIgnoreCase)) return;
+        string outerPath = Path.IsPathRooted(chain[0]) ? chain[0] : Path.Combine(workspace, chain[0]);
+        List<BankCandidate> banks = SameGp2Banks(outerPath);
+        if (banks.Count == 0) return;
+
+        foreach (DqixNsbmdMaterial material in model.Materials)
+        {
+            string textureName = material.TextureName ?? "";
+            string paletteName = material.PaletteName ?? "";
+            if (textureName.Length == 0 || paletteName.Length == 0 || model.FindTexture(textureName) != null) continue;
+            string textureStem = Path.GetFileNameWithoutExtension(textureName);
+            var candidates = new List<BankCandidate>();
+            foreach (BankCandidate bank in banks)
+            {
+                if (!String.Equals(Path.GetFileNameWithoutExtension(bank.MemberName), textureStem, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!BankHasExactBinding(bank, textureName, paletteName)) continue;
+                candidates.Add(bank);
+            }
+            if (candidates.Count != 1) continue;
+            BankCandidate chosen = candidates[0];
+            int before = model.Textures.Count;
+            int attached = DqixNsbtx.AttachNames(chosen.Bytes, model, chosen.Identity, new List<string> { textureName },
+                "rule-chosen same-GP2 bank; exact texture and palette names; unique member stem", 0);
+            if (attached <= 0) continue;
+            for (int i = before; i < model.Textures.Count; i++)
+            {
+                DqixNsbmdTexture texture = model.Textures[i];
+                if (!String.Equals(texture.Name, textureName, StringComparison.OrdinalIgnoreCase)) continue;
+                texture.BindingCandidateCount = candidates.Count;
+                texture.ChosenBankIdentity = chosen.Identity;
+                texture.Bank = chosen.Identity;
+                texture.Provenance = "rule-chosen same-GP2 bank";
+            }
+        }
+    }
+
+    private static bool BankHasExactBinding(BankCandidate bank, string textureName, string paletteName)
+    {
+        try
+        {
+            DqixNsbtx header = DqixNsbtx.Read(bank.Bytes, bank.Identity);
+            byte[] bytes = bank.Bytes;
+            if (bytes.Length > 0 && (bytes[0] == 0x10 || bytes[0] == 0x11)) bytes = DqixLzDecompressor.Decompress(bytes);
+            DqixNsbmdModel carrier = new DqixNsbmdModel();
+            DqixNsbmdReader.ReadTex0(bytes, header.TexOffset, carrier, bank.Identity, false);
+            return carrier.FindTexture(textureName) != null && DqixNsbmdReader.PaletteIndexOf(carrier, paletteName) >= 0;
+        }
+        catch (InvalidDataException) { return false; }
+    }
+
+    private static List<BankCandidate> SameGp2Banks(string path)
+    {
+        FileInfo info = new FileInfo(path);
+        lock (BankCacheGate)
+        {
+            if (BankCache.TryGetValue(path, out Tuple<long, long, List<BankCandidate>> cached) && cached.Item1 == info.Length && cached.Item2 == info.LastWriteTimeUtc.Ticks)
+                return cached.Item3;
+        }
+        var found = new List<BankCandidate>();
+        byte[] bytes = File.ReadAllBytes(path);
+        CollectBanks(bytes, Path.GetFileName(path), found, 0, new HashSet<string>(StringComparer.Ordinal));
+        lock (BankCacheGate) BankCache[path] = Tuple.Create(info.Length, info.LastWriteTimeUtc.Ticks, found);
+        return found;
+    }
+
+    private static void CollectBanks(byte[] bytes, string identity, List<BankCandidate> into, int depth, HashSet<string> ancestry)
+    {
+        if (bytes == null || bytes.Length < 4 || depth > 12 || !ancestry.Add(identity)) return;
+        try
+        {
+            string signature = DqixAssetContainers.Signature(bytes);
+            if (signature == "BTX0") { into.Add(new BankCandidate { Identity = identity, MemberName = Path.GetFileName(identity), Bytes = bytes }); return; }
+            if (signature == "GPC1" || signature == "GPC2")
+            {
+                foreach (DqixGpcVerifier.Member member in DqixGpcVerifier.Read(bytes).Members)
+                {
+                    string child = identity + "!" + member.Name;
+                    if (Path.GetExtension(member.Name).Equals(".nsbtx", StringComparison.OrdinalIgnoreCase) || DqixAssetContainers.Signature(member.Data) == "BTX0")
+                        into.Add(new BankCandidate { Identity = child, MemberName = member.Name, Bytes = member.Data });
+                    else CollectBanks(DecodeIfCompressed(member.Data), child, into, depth + 1, ancestry);
+                }
+                return;
+            }
+            if (signature == "NARC")
+            {
+                foreach (DqixNarcNamedMember member in DqixNarcNamedMemberReader.Read(bytes))
+                {
+                    string child = identity + "!" + (member.Name ?? ("member-" + member.Index.ToString(CultureInfo.InvariantCulture)));
+                    if (!String.IsNullOrEmpty(member.Name) && Path.GetExtension(member.Name).Equals(".nsbtx", StringComparison.OrdinalIgnoreCase))
+                        into.Add(new BankCandidate { Identity = child, MemberName = member.Name, Bytes = member.Bytes });
+                    else CollectBanks(DecodeIfCompressed(member.Bytes), child, into, depth + 1, ancestry);
+                }
+                return;
+            }
+            if (bytes[0] == 0x10 || bytes[0] == 0x11) CollectBanks(DqixLzDecompressor.Decompress(bytes), identity + "[decoded]", into, depth + 1, ancestry);
+        }
+        catch (InvalidDataException) { }
+        finally { ancestry.Remove(identity); }
+    }
+
+    private static byte[] DecodeIfCompressed(byte[] bytes)
+    {
+        return bytes != null && bytes.Length > 0 && (bytes[0] == 0x10 || bytes[0] == 0x11)
+            ? DqixLzDecompressor.Decompress(bytes)
+            : bytes;
     }
 
     public static byte[] ReadWorkspaceResourceBytes(string workspace, string semanticRelativePath)
@@ -67,12 +194,6 @@ public static class DqixNsbmdSceneBuilder
         }
         if (bytes[0] == 0x10 || bytes[0] == 0x11) return ExtractNamedMember(DqixLzDecompressor.Decompress(bytes), memberName);
         throw new InvalidDataException("Nested model member " + memberName + " is inside unsupported container " + signature + ".");
-    }
-
-    private static byte[] DecodeIfCompressed(byte[] bytes)
-    {
-        if (bytes == null) throw new InvalidDataException("A nested model member has no decoded bytes.");
-        return bytes.Length > 0 && (bytes[0] == 0x10 || bytes[0] == 0x11) ? DqixLzDecompressor.Decompress(bytes) : bytes;
     }
 
     public static RenderScene Build(DqixNsbmdModel model)
