@@ -2169,6 +2169,25 @@
                       "Note":  "ROM-free saved-index cache regression. Verifies repeat cache reads, exact catalog-change rejection, and row reattachment from relative source paths in a copied workspace."
                   },
                   {
+                      "Name":  "tests/agent1/Test-DqixAvaloniaOpenGlViewport.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixAvaloniaOpenGlViewport.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2027-01-01"
+                                   },
+                      "Note":  "ROM-free Avalonia GPU contract. Verifies platform context selection (WGL/EGL) and reports a missing GL context as an unavailable status without throwing or falling back to software."
+                  },
+                  {
                       "Name":  "Test-DqixModelGeometryPreview.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",

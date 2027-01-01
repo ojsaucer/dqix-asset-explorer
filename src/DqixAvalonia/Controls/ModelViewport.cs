@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Dqix.Rendering;
 
 namespace DqixAvalonia.Controls;
 
@@ -51,6 +52,7 @@ public sealed class ModelViewport : Control
     private WriteableBitmap? _frame;
     private Avalonia.Media.Imaging.Bitmap? _selectionThumbnail;
     private bool _showSelectionThumbnail;
+    private DqixOpenGlViewportRenderer? _gpuRenderer;
     private string _backend = "unavailable";
     private string _reason = "No renderer frame has been presented.";
 
@@ -68,6 +70,30 @@ public sealed class ModelViewport : Control
     {
         _showSelectionThumbnail = false;
         InvalidateVisual();
+    }
+
+    /// <summary>Renders through the shared OpenGL backend; a context failure is reported without a software fallback.</summary>
+    public bool TryRenderGpu(RenderScene scene, RenderCamera camera, RenderFrameOptions options)
+    {
+        _gpuRenderer ??= new DqixOpenGlViewportRenderer();
+        if (!_gpuRenderer.TryRender(scene, camera, options, out var result) || result?.PixelsRgba is not { Length: > 0 } rgba)
+        {
+            _backend = "OpenGL unavailable";
+            _reason = _gpuRenderer.Status;
+            InvalidateVisual();
+            return false;
+        }
+
+        var bgra = new byte[rgba.Length];
+        for (var i = 0; i < rgba.Length; i += 4)
+        {
+            bgra[i] = rgba[i + 2];
+            bgra[i + 1] = rgba[i + 1];
+            bgra[i + 2] = rgba[i];
+            bgra[i + 3] = rgba[i + 3];
+        }
+        PresentFrame(result.Width, result.Height, bgra, "OpenGL", _gpuRenderer.Status);
+        return true;
     }
 
     public void PresentFrame(int width, int height, ReadOnlyMemory<byte> bgraPixels, string backend, string reason)
@@ -129,5 +155,7 @@ public sealed class ModelViewport : Control
         base.OnDetachedFromVisualTree(e);
         _frame?.Dispose();
         _frame = null;
+        _gpuRenderer?.Dispose();
+        _gpuRenderer = null;
     }
 }
