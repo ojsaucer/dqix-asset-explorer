@@ -2131,6 +2131,7 @@ public sealed class MainWindowViewModel : ObservableObject
                 var decodeStatus = nested ? "unavailable" : "top-level file";
                 if (nested && physicalPath is not null)
                 {
+#if WINDOWS
                     try
                     {
                         var outerBytes = File.ReadAllBytes(physicalPath);
@@ -2152,6 +2153,9 @@ public sealed class MainWindowViewModel : ObservableObject
                         else decodeStatus = "unavailable: " + memberData.Reason;
                     }
                     catch (Exception ex) { decodeStatus = "unavailable: " + ex.GetBaseException().Message; }
+#else
+                    decodeStatus = "unavailable on this target: nested container decoding is still in the Windows adapter";
+#endif
                 }
                 var usedBy = _catalog?.SearchPool
                     .Where(asset => asset.Relations.Any(other =>

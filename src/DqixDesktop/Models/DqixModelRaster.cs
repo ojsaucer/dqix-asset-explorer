@@ -16,12 +16,6 @@ using System.Numerics;
 // This type intentionally depends on nothing but the BCL, System.Drawing and WPF geometry value
 // types (Vector3/Vector3/Point). It never samples, invents, upscales or rewrites native pixels;
 // the caller supplies the exact atlas image it has already hash-verified.
-public enum DqixModelSampling
-{
-    Nearest,
-    Bilinear
-}
-
 public sealed class DqixModelRasterOptions
 {
     public DqixModelSampling Sampling = DqixModelSampling.Nearest;

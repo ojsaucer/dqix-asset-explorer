@@ -231,9 +231,13 @@ public sealed class TextureInspectorPanel : UserControl
         var path = Path.Combine(Path.GetTempPath(), "dqix-texture-inspector-" + Guid.NewGuid().ToString("N") + ".png");
         try
         {
+#if WINDOWS
             DqixTextureInspector.ExportPng(texture, palette, path);
             using var stream = File.OpenRead(path);
             return new Bitmap(stream);
+#else
+            return null;
+#endif
         }
         catch { return null; }
         finally { try { File.Delete(path); } catch { } }
@@ -378,8 +382,12 @@ public sealed class TextureInspectorPanel : UserControl
         });
         var path = file?.TryGetLocalPath();
         if (string.IsNullOrWhiteSpace(path)) return;
+#if WINDOWS
         DqixTextureInspector.ExportPng(_selected, _selectedPalette, path);
         _status.Text = "Saved PNG: " + Path.GetFileName(path);
+#else
+        _status.Text = "PNG texture export is unavailable on this target because the texture decoder is not yet in the shared core.";
+#endif
     }
 
     private async Task ExportStoredAsync()
@@ -390,8 +398,12 @@ public sealed class TextureInspectorPanel : UserControl
         var folders = await provider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose a folder for the stored texture bytes", AllowMultiple = false });
         if (folders.Count == 0 || string.IsNullOrWhiteSpace(folders[0].TryGetLocalPath())) return;
         var stem = Path.Combine(folders[0].TryGetLocalPath()!, SafeName(_selected.Name));
+#if WINDOWS
         var exported = DqixTextureInspector.ExportStoredBytes(_selected, stem);
         _status.Text = "Saved stored bytes: " + Path.GetFileName(exported.TexelDataPath) + " and " + Path.GetFileName(exported.ExtraDataPath);
+#else
+        _status.Text = "Stored texture export is unavailable on this target because the texture decoder is not yet in the shared core.";
+#endif
     }
 
     private static string SafeName(string value)

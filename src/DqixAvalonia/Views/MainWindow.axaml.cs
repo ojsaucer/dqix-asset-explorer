@@ -38,9 +38,11 @@ public partial class MainWindow : Window
     private bool _modelBrowserInitializationStarted;
     private bool _mapSceneInitializationStarted;
     private string? _pendingModelContextName;
+#if WINDOWS
     private StartupResult? _modelStartup;
     private DqixModelBrowser? _modelBrowser;
     private Task<StartupResult>? _workspaceStartupTask;
+#endif
     private MonsterWorkflowNativeHost? _monsterWorkflowHost;
     private MapSceneAvaloniaView? _mapSceneView;
     private readonly ColumnDefinition _navColumn;
@@ -179,6 +181,7 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)
     {
+#if WINDOWS
         if (_modelBrowser is not null)
         {
             _modelBrowser.ModelLoaded -= OnModelBrowserStateChanged;
@@ -189,6 +192,7 @@ public partial class MainWindow : Window
         }
         _modelStartup?.Dispose();
         _modelStartup = null;
+#endif
         _monsterWorkflowHost?.DisposeWorkflow();
         _monsterWorkflowHost = null;
         _mapSceneView?.Dispose();
@@ -359,11 +363,13 @@ public partial class MainWindow : Window
             return;
         }
 
+#if WINDOWS
         if (StringComparer.OrdinalIgnoreCase.Equals(e.Row.Role, "model") && _modelBrowser?.CanExportGltf == true)
         {
             ExportSelectedModelGlb();
             return;
         }
+#endif
         if (e.Row.PhysicalContainerPath is not { } source || e.Row.MemberPath.Contains('!')) return;
         var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
         if (storage is null) return;
@@ -380,6 +386,7 @@ public partial class MainWindow : Window
 
     private async Task HandleNestedDependencyActionAsync(DependencyAction action, FileDependencyRowViewModel row)
     {
+#if WINDOWS
         if (row.PhysicalContainerPath is not { } parentPath || !File.Exists(parentPath)) return;
         DqixRelationMemberData member;
         try
@@ -455,6 +462,9 @@ public partial class MainWindow : Window
         var output = picked?.TryGetLocalPath();
         if (string.IsNullOrWhiteSpace(output)) return;
         File.WriteAllBytes(output, raw ? member.StoredBytes : member.DecodedBytes);
+#else
+        _monsterWorkflowHost?.ShowStatusMessage("Nested member preview and export are unavailable on this target because the container member service is not yet in the shared core.");
+#endif
     }
 
     private static string DecodeNestedMemberSummary(string memberName, byte[] bytes)
@@ -462,10 +472,12 @@ public partial class MainWindow : Window
         try
         {
             var extension = Path.GetExtension(memberName);
+#if WINDOWS
             if (string.Equals(extension, ".nsbmd", StringComparison.OrdinalIgnoreCase))
                 return "NSBMD model\n\n" + DqixNsbmd.Read(bytes, memberName).Describe();
             if (string.Equals(extension, ".nat", StringComparison.OrdinalIgnoreCase))
                 return "Native text table\n\n" + DqixTextTable.Read(bytes, memberName).Describe();
+#endif
             return "Decoded member bytes\n\nType: " + (extension.Length > 1 ? extension[1..].ToUpperInvariant() : "unknown")
                 + "\nBytes: " + bytes.Length.ToString("N0") + "\nSignature: " + DqixAssetContainers.Signature(bytes);
         }
@@ -503,6 +515,7 @@ public partial class MainWindow : Window
 
     private static void ExportNestedModelGlb(string memberName, byte[] bytes, string destination)
     {
+#if WINDOWS
         var stageRoot = destination + ".dqix-stage-" + Guid.NewGuid().ToString("N");
         var exportDirectory = stageRoot + "-out";
         Directory.CreateDirectory(stageRoot);
@@ -518,6 +531,9 @@ public partial class MainWindow : Window
             if (Directory.Exists(stageRoot)) Directory.Delete(stageRoot, recursive: true);
             if (Directory.Exists(exportDirectory)) Directory.Delete(exportDirectory, recursive: true);
         }
+#else
+        throw new PlatformNotSupportedException("Nested model export is unavailable until the model exporter is moved to the shared core.");
+#endif
     }
 
     private void OnMonsterGridModeClick(object? sender, RoutedEventArgs e) => SetMonsterGridLayout(true);
@@ -568,6 +584,7 @@ public partial class MainWindow : Window
 
     private async Task InitializeModelBrowserAsync()
     {
+#if WINDOWS
         if (_modelBrowserInitializationStarted || _modelBrowser is not null)
         {
             return;
@@ -617,6 +634,13 @@ public partial class MainWindow : Window
                 Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#A7B4C2"))
             });
         }
+#else
+        if (_modelBrowserInitializationStarted) return;
+        _modelBrowserInitializationStarted = true;
+        ModelWorkflowContainer.Children.Clear();
+        ModelWorkflowContainer.Children.Add(new MonsterWorkflowNativeHost(_vm.WorkspaceRoot));
+        ModelWorkflowContainer.IsVisible = _vm.ShowModelWorkspace;
+#endif
     }
 
     private static void WriteFlowDiagnostic(string stage, string detail)
@@ -633,6 +657,7 @@ public partial class MainWindow : Window
         return record is null ? "" : Path.GetFileNameWithoutExtension(record.SourcePath ?? record.Name);
     }
 
+#if WINDOWS
     private async Task<StartupResult> GetWorkspaceStartupAsync()
     {
         if (_modelStartup is not null) return _modelStartup;
@@ -650,11 +675,13 @@ public partial class MainWindow : Window
         _modelStartup = await _workspaceStartupTask;
         return _modelStartup;
     }
+#endif
 
     private async Task InitializeMapSceneAsync()
     {
         if (_mapSceneInitializationStarted || _mapSceneView is not null) return;
         _mapSceneInitializationStarted = true;
+#if WINDOWS
         MapViewSummaryText.Text = "Loading verified map scene renderer...";
         try
         {
@@ -672,6 +699,12 @@ public partial class MainWindow : Window
         {
             MapViewSummaryText.Text = "Map scene renderer unavailable: " + error.Message;
         }
+#else
+        MapScenePage.IsVisible = _vm.IsMapsPage;
+        _mapSceneView = new MapSceneAvaloniaView(_vm.WorkspaceRoot) { IsVisible = _vm.IsMapsPage };
+        MapViewContainer.Children.Add(_mapSceneView);
+        MapViewSummaryText.Text = "Map preview unavailable: the native map scene service is not available on this target. The prepared workspace remains open.";
+#endif
     }
 
     private void SelectCurrentMap()
@@ -690,14 +723,17 @@ public partial class MainWindow : Window
 
     private void OnModelBrowserStateChanged()
     {
+#if WINDOWS
         Dispatcher.UIThread.Post(() =>
         {
             TrySelectRequestedModelContext();
         });
+#endif
     }
 
     private bool TrySelectRequestedModelContext()
     {
+#if WINDOWS
         if (_pendingModelContextName is not { } requested || _modelBrowser is null)
         {
             return false;
@@ -718,6 +754,9 @@ public partial class MainWindow : Window
         _pendingModelContextName = null;
         _monsterWorkflowHost?.SelectModelCode(requested);
         return true;
+#else
+        return false;
+#endif
     }
 
     private void ScheduleSelectionSync()
@@ -973,6 +1012,7 @@ public partial class MainWindow : Window
         }
 
         var flyout = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+#if WINDOWS
         if (_modelBrowser is not null && _modelBrowser.CanExportGltf)
         {
             var glb = new MenuItem { Header = "Export selected model as textured GLB..." };
@@ -983,6 +1023,9 @@ public partial class MainWindow : Window
         {
             flyout.Items.Add(new MenuItem { Header = _modelBrowser?.GltfUnavailableReason ?? "Select a renderable model to export a textured GLB.", IsEnabled = false });
         }
+#else
+        flyout.Items.Add(new MenuItem { Header = "Model export unavailable: native model services are not available on this target.", IsEnabled = false });
+#endif
         var files = new MenuItem { Header = "Open Files tab" };
         files.Click += (_, _) =>
         {
@@ -999,6 +1042,7 @@ public partial class MainWindow : Window
 
     private async void ExportSelectedModelGlb()
     {
+#if WINDOWS
         var exportClock = UiPerformance.StartClock();
         var exportCold = UiPerformance.BeginCold("export|model-glb");
         if (_modelBrowser is null || !_modelBrowser.CanExportGltf)
@@ -1050,6 +1094,9 @@ public partial class MainWindow : Window
             UiPerformance.Record(_vm.Title, _vm.IsSearchView ? "search" : _vm.CurrentCategoryId, "export", "model", ".glb",
                 "export", UiPerformance.ElapsedMs(exportClock), exportCold, 0, "failed", error.Message);
         }
+#else
+        _monsterWorkflowHost?.ShowStatusMessage("Model export unavailable: native model services are not available on this target.");
+#endif
     }
 
     private void OnGameSelectorClick(object? sender, RoutedEventArgs e)

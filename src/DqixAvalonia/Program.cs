@@ -40,12 +40,17 @@ internal static class Program
             Console.WriteLine($"FFMPEG_RESOURCE|{FfmpegResourceName}|{stream.Length}|{hash}");
             if (!string.Equals(hash, FfmpegSha256, StringComparison.OrdinalIgnoreCase)) return 3;
 
+#if WINDOWS
             // Exercise the same manifest selection path used by preparation. In a portable payload,
             // BaseDirectory is Runtime\\app\\<payload-hash>, where the publisher places the manifest.
             var identity = Dqix.Preparation.PreparationIdentityCalculator.Compute(
                 AppDomain.CurrentDomain.BaseDirectory, new string('0', 64));
             Console.WriteLine($"PREPARATION_MANIFEST|{identity.Build}|stages={identity.StageKeys.Count}");
             return identity.StageKeys.Count > 0 ? 0 : 5;
+#else
+            Console.WriteLine("PREPARATION_MANIFEST|unavailable: preparation stage definitions remain in the Windows adapter");
+            return 5;
+#endif
         }
         catch (Exception error)
         {
