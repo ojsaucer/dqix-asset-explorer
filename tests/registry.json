@@ -3452,6 +3452,25 @@
                       "Note":  "ROM-free shared preview-session contract test; verifies input rejection, settings propagation, framing, and perspective projection/pixel parity."
                   },
                   {
+                      "Name":  "tests/Test-DqixPreviewSession.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\tests\\Test-DqixPreviewSession.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2027-01-01"
+                                   },
+                      "Note":  "ROM-free shared preview-session contract test; verifies input rejection, settings propagation, framing, and perspective projection/pixel parity."
+                  },
+                  {
                       "Name":  "Test-DqixPreviewExport.ps1",
                       "Area":  "graphics",
                       "Classification":  "rom-free",

@@ -7,6 +7,8 @@ public sealed class DqixModelCamera
     public Vector3 Center;
     public double Radius = 1, Distance = 2, Yaw = 0.5, Pitch = 0.15;
     public double FieldOfView = 45;
+    public Dqix.Rendering.RenderProjectionMode ProjectionMode = Dqix.Rendering.RenderProjectionMode.Perspective;
+    public float OrthographicSize = 4f;
     public double NearFactor = 0.01, FarFactor = 100;
     const double PitchLimit = 1.4;
     Vector3 Offset() => new Vector3((float)(Math.Sin(Yaw) * Math.Cos(Pitch) * Distance),
