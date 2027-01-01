@@ -4062,7 +4062,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     {
 
-        return new DqixModelCamera { Center = DqixModelWindowsGeometry.ToVector3(center), Radius = radius, Distance = distance, Yaw = yaw, Pitch = pitch, FieldOfView = session.Camera.FieldOfView, NearFactor = session.Camera.NearFactor, FarFactor = session.Camera.FarFactor };
+        return new DqixModelCamera { Center = DqixModelWindowsGeometry.ToVector3(center), Radius = radius, Distance = distance, Yaw = yaw, Pitch = pitch, FieldOfView = session.Camera.FieldOfView, NearFactor = session.Camera.NearFactor, FarFactor = session.Camera.FarFactor,
+            ProjectionMode = raster.ProjectionMode, OrthographicSize = raster.OrthographicSize };
 
     }
 
@@ -8226,6 +8227,8 @@ public sealed class DqixGpuViewport : IDisposable
         camera.Near = (float)Math.Max(1e-5, view.Near);
         camera.Far = (float)Math.Max(view.Near + 1e-4, view.Far);
         camera.Aspect = aspect;
+        camera.ProjectionMode = view.ProjectionMode;
+        camera.OrthographicSize = view.OrthographicSize;
 
         Dqix.Rendering.RenderPose framePose = null;
         if (sceneSkinned && jointCount > 0)

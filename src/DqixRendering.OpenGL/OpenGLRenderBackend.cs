@@ -1223,10 +1223,7 @@ void main() {
             glClear(Gl.GL_COLOR_BUFFER_BIT | Gl.GL_DEPTH_BUFFER_BIT);
 
             Matrix4x4 view = Matrix4x4.CreateLookAt(camera.Position, camera.Target, camera.Up);
-            float aspect = height > 0 ? width / (float)height : camera.Aspect;
-            Matrix4x4 projection = Matrix4x4.CreatePerspectiveFieldOfView(
-                Math.Max(1f, Math.Min(170f, camera.FieldOfViewYDegrees)) * (float)Math.PI / 180f, aspect,
-                Math.Max(1e-5f, camera.Near), Math.Max(camera.Near + 1e-4f, camera.Far));
+            Matrix4x4 projection = RenderProjectionBuilder.Build(camera, width, height);
             Matrix4x4 mvp = view * projection;
             WriteGlMatrix(mvp, mvpArray, 0);
 

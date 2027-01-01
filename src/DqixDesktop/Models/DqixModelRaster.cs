@@ -31,6 +31,8 @@ public sealed class DqixModelRasterOptions
     public double Ambient = 150.0 / 255.0;
     public Vector3 LightDirection = new Vector3(-1, -2, -3);
     public int BackgroundR = 28, BackgroundG = 32, BackgroundB = 42;
+    public Dqix.Rendering.RenderProjectionMode ProjectionMode = Dqix.Rendering.RenderProjectionMode.Perspective;
+    public float OrthographicSize = 4f;
     public bool DrawTextured = true;
     // Edge anti-aliasing by supersampling: the scene is rasterised at Supersample x in each axis and
     // box-downsampled. 1 disables it. The DS anti-aliases opaque polygon edges only (never texture

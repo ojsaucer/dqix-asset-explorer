@@ -9,6 +9,7 @@
     <RootNamespace>Dqix.ModelSession</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\DqixRendering\DqixRendering.csproj" />
     <Compile Include="DqixModelPreviewSession.cs" />
   </ItemGroup>
 </Project>

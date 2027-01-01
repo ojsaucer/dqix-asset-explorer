@@ -38,12 +38,6 @@ namespace Dqix.ModelSession
         public float Fill { get; set; }
     }
 
-    public enum DqixModelProjectionMode
-    {
-        Perspective = 0,
-        Orthographic = 1
-    }
-
     public enum DqixModelRenderDecision
     {
         WaitForIndex,
@@ -81,14 +75,14 @@ namespace Dqix.ModelSession
         public double NearFactor { get; set; }
         public double FarFactor { get; set; }
         public double LastFitAspect { get; set; }
-        public DqixModelProjectionMode ProjectionMode { get; set; }
+        public Dqix.Rendering.RenderProjectionMode ProjectionMode { get; set; }
         public double OrthographicSize { get; set; }
 
         public DqixModelSessionCamera()
         {
             Yaw = 0.5; Pitch = 0.15; FieldOfView = 45.0;
             NearFactor = 0.01; FarFactor = 100.0; LastFitAspect = double.NaN;
-            ProjectionMode = DqixModelProjectionMode.Perspective; OrthographicSize = 2.0;
+            ProjectionMode = Dqix.Rendering.RenderProjectionMode.Perspective; OrthographicSize = 2.0;
         }
 
         public DqixModelSessionVector3 Position
@@ -211,7 +205,7 @@ namespace Dqix.ModelSession
 
         public DqixModelSessionCamera Camera { get; private set; }
         public DqixModelSessionRasterOptions RasterOptions { get; private set; }
-        public DqixModelProjectionMode ProjectionMode
+        public Dqix.Rendering.RenderProjectionMode ProjectionMode
         {
             get { return Camera.ProjectionMode; }
             set { Camera.ProjectionMode = value; Invalidate(); }
