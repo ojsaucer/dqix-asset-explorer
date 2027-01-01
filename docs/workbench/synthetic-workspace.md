@@ -77,7 +77,7 @@ can load it with no ROM:
   from the committed QA-05 `unit.nsbtx` bank with the palette block length set to 512 bytes and the
   palette record offset set relative to the palette block, so the 8x8 4bpp texture decodes to opaque
   grey (`RGB 132,132,132`, last texel transparent). The render script omits `LoadMatrix` so the
-  skeleton has one joint and the attached clip resolves.
+  skeleton has one joint and the attached clip resolves. synthB.nsbmd sets its MDL0 info-block name to cube, so it has its own SHA-256 and the two synthetic monsters resolve to distinct renderer contexts; the geometry, material, texture and clip stay the same.
 - **Texture bank** (`synthA.nsbtx`, `synthB.nsbtx`, 708 bytes): unchanged byte copy of the QA-05
   `unit.nsbtx` fixture.
 - **Clip** (`synthA.nsbca`, `synthB.nsbca`, 140 bytes): rebuilt standard `BCA0` container with one

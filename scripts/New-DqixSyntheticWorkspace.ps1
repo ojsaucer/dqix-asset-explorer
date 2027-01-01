@@ -214,7 +214,7 @@ foreach ($fixtureName in @('unit.nsbmd', 'unit.nsbtx', 'unit.nsbca')) {
 function Set-SynthU16([byte[]]$Buffer, [int]$At, [int]$Value) {
     [Buffer]::BlockCopy([BitConverter]::GetBytes([uint16]$Value), 0, $Buffer, $At, 2)
 }
-function New-SyntheticNitroModel([byte[]]$TextureBank) {
+function New-SyntheticNitroModel([byte[]]$TextureBank, [string]$ModelName = 'unit') {
     # BMD0 with one MDL0 block and the TEX0 block copied from the synthetic bank. The container
     # carries two section offsets at 0x10 and 0x14, so MDL0 starts at 0x18.
     $tex0 = New-Object byte[] ($TextureBank.Length - 0x14)
@@ -246,7 +246,7 @@ function New-SyntheticNitroModel([byte[]]$TextureBank) {
     SetNameAt 0 'BMD0'; SetU16At 4 0xFEFF; SetU16At 6 2; SetU32At 8 ([uint32]$totalSize)
     SetU16At 0x0C 0x10; SetU16At 0x0E 2; SetU32At 0x10 0x18; SetU32At 0x14 ([uint32]$texOffset)
     SetNameAt 0x18 'MDL0'; SetU32At 0x1C ([uint32]$mdlSize)
-    SetInfoBlock 0x20 'unit' 0x30
+    SetInfoBlock 0x20 $ModelName 0x30
     $model = 0x48
     SetU32At ($model + 0x00) 0x1A0
     SetU32At ($model + 0x04) 0x194
@@ -307,6 +307,9 @@ function New-SyntheticNitroModel([byte[]]$TextureBank) {
     return ,$bytes
 }
 $fixtureBytes['unit.nsbmd'] = New-SyntheticNitroModel $fixtureBytes['unit.nsbtx']
+# Give synthB a distinct MDL0 info-block name so its model bytes and SHA-256 differ from synthA.
+# Both models still carry the same one-part, two-triangle quad and embedded synthetic texture.
+$fixtureBytes['cube.nsbmd'] = New-SyntheticNitroModel $fixtureBytes['unit.nsbtx'] 'cube'
 # Standard BCA0 container and info block with the QA-05 animation body (one idle clip, four still
 # frames). Both the native DqixNsbca reader and Apicula accept this layout.
 $clipBody = [byte[]]$fixtureBytes['unit.nsbca'][0x40..($fixtureBytes['unit.nsbca'].Length - 1)]
@@ -352,24 +355,26 @@ $fixtureUse = New-Object System.Collections.ArrayList
 foreach ($model in $models) {
     $code = [string]$model.code
     $container = 'synthetic:container:' + $code
+    $modelFileBytes = if ($code -eq 'synthB') { $fixtureBytes['cube.nsbmd'] } else { $fixtureBytes['unit.nsbmd'] }
     foreach ($suffix in @('nsbmd', 'nsbtx', 'nsbca')) {
         $fixtureName = 'unit.' + $suffix
         $dest = 'UNPACKED/synthetic/' + $code + '.' + $suffix
-        Add-File $dest $fixtureBytes[$fixtureName]
+        $modelBytes = if ($suffix -eq 'nsbmd') { $modelFileBytes } else { $fixtureBytes[$fixtureName] }
+        Add-File $dest $modelBytes
         $sig = switch ($suffix) { 'nsbmd' { 'BMD0' } 'nsbtx' { 'BTX0' } default { 'BCA0' } }
         [void]$inventoryRows.Add([ordered]@{
             Id = 'synthetic:file:' + $code + '.' + $suffix
             Source = 'SYNTHETIC/' + $code + '.' + $suffix
             Path = $dest
             Extension = '.' + $suffix
-            Bytes = [long]$fixtureBytes[$fixtureName].Length
+            Bytes = [long]$modelBytes.Length
             Status = 'synthetic fixture'
             Signature = $sig
             Parent = $container
-            SHA256 = Get-Sha256Bytes $fixtureBytes[$fixtureName]
+            SHA256 = Get-Sha256Bytes $modelBytes
         })
         $fixtureSource = if ($suffix -eq 'nsbtx') { 'tests/qa/synthetic/unit.nsbtx' } else { 'scripts/New-DqixSyntheticWorkspace.ps1#synthetic-nitro-' + $suffix }
-        [void]$fixtureUse.Add([ordered]@{ workspacePath = $dest; sourceFixture = $fixtureSource; bytes = [long]$fixtureBytes[$fixtureName].Length; sha256 = Get-Sha256Bytes $fixtureBytes[$fixtureName] })
+        [void]$fixtureUse.Add([ordered]@{ workspacePath = $dest; sourceFixture = $fixtureSource; bytes = [long]$modelBytes.Length; sha256 = Get-Sha256Bytes $modelBytes })
     }
 
     $entityId = 'monster:' + (9000 + [int]$model.bestiary).ToString('0000')
@@ -378,7 +383,7 @@ foreach ($model in $models) {
     # internal pointer check). This is a synthetic fixture: the entity, resource id, evidence source
     # and manifest still state that it is synthetic. Verified here means the fixture file matches
     # its recorded hash, not that it is game data.
-    [void]$resourceList.Add([ordered]@{ ResourceId = 'synthetic:model:' + $code + '.nsbmd'; RelativePath = 'UNPACKED/synthetic/' + $code + '.nsbmd'; Family = 'model'; Role = 'model'; Confidence = 'verified'; Evidence = [ordered]@{ Source = 'synthetic test fixture'; Record = 'UNPACKED/synthetic/' + $code + '.nsbmd;sha256=' + (Get-Sha256Bytes $fixtureBytes['unit.nsbmd']); Note = 'QA-05 synthetic quad; not game data.' } })
+    [void]$resourceList.Add([ordered]@{ ResourceId = 'synthetic:model:' + $code + '.nsbmd'; RelativePath = 'UNPACKED/synthetic/' + $code + '.nsbmd'; Family = 'model'; Role = 'model'; Confidence = 'verified'; Evidence = [ordered]@{ Source = 'synthetic test fixture'; Record = 'UNPACKED/synthetic/' + $code + '.nsbmd;sha256=' + (Get-Sha256Bytes $modelFileBytes); Note = 'QA-05 synthetic quad; not game data.' } })
     [void]$resourceList.Add([ordered]@{ ResourceId = 'synthetic:texture:' + $code + '.nsbtx'; RelativePath = 'UNPACKED/synthetic/' + $code + '.nsbtx'; Family = 'texture'; Role = 'texture'; Confidence = 'synthetic'; Evidence = [ordered]@{ Source = 'synthetic test fixture'; Record = 'UNPACKED/synthetic/' + $code + '.nsbtx'; Note = 'One 8x8 synthetic image; not game data.' } })
     [void]$resourceList.Add([ordered]@{ ResourceId = 'synthetic:animation:' + $code + '.nsbca'; RelativePath = 'UNPACKED/synthetic/' + $code + '.nsbca'; Family = 'animation'; Role = 'animation'; Confidence = 'synthetic'; Evidence = [ordered]@{ Source = 'synthetic test fixture'; Record = 'UNPACKED/synthetic/' + $code + '.nsbca'; Note = 'Four still frames; not game data.' } })
 

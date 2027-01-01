@@ -6645,6 +6645,27 @@
                                        "Date":  "2027-01-01"
                                    },
                       "Note":  "Builds the deterministic ROM-free synthetic workspace twice in full mode (43 files, same hashes, under one minute) plus the old -Minimal 20-file layout, checks the synthetic checkpoint, manifest directory, preparation identity, database schema rows, bundled sources/tool and synthetic Nitro model/texture/clip bytes, then runs the real Avalonia offscreen probe: open, list two synthetic monsters, select monster:9001, render a non-blank 1350x850 interface frame, open Preview and prove a non-blank GPU-rendered 3D frame of the synthetic model (one part, one texture, two triangles, one attached idle clip) with crop pixel checks, plus the minimal-mode unavailable message."
+                  },
+                  {
+                      "Name":  "tests/agent4/Test-DqixModelTiming.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                       ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent4\\Test-DqixModelTiming.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2027-01-01"
+                                   },
+                      "Note":  "ROM-free gate for scripts\\Measure-DqixModelTiming.ps1: generates a fresh synthetic workspace, runs the offscreen timing probe in Release, and checks cold/warm selection-to-thumbnail, selection-to-first-GPU-frame, open-to-first-frame, cache transition, memory/handle snapshots and the explicit synthetic texture-panel package-member limitation."
                   }
               ],
     "Drivers":  [
