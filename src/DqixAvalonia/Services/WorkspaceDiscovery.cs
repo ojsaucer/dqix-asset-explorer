@@ -12,13 +12,22 @@ public static class WorkspaceDiscovery
     {
         if (!string.IsNullOrWhiteSpace(explicitPath))
         {
-            return Validate(explicitPath, "--workspace");
+            var explicitLocation = Validate(explicitPath, "--workspace");
+            if (explicitLocation.IsAvailable) return explicitLocation;
+
+            // The preparation picker accepts the data workspace root on a returning launch.
+            // Its catalogs live in the activated build below the ROM scope, so resolve that
+            // checkpoint before reporting the root as an unprepared folder.
+            var preparedBuild = LocatePreparedBuild(explicitPath, "--workspace");
+            return preparedBuild ?? explicitLocation;
         }
 
         var env = Environment.GetEnvironmentVariable(EnvironmentVariable);
         if (!string.IsNullOrWhiteSpace(env))
         {
-            return Validate(env, EnvironmentVariable);
+            var environmentLocation = Validate(env, EnvironmentVariable);
+            if (environmentLocation.IsAvailable) return environmentLocation;
+            return LocatePreparedBuild(env, EnvironmentVariable) ?? environmentLocation;
         }
 
         if (!string.IsNullOrWhiteSpace(rememberedFromPreferences) && Directory.Exists(rememberedFromPreferences))
@@ -28,6 +37,8 @@ public static class WorkspaceDiscovery
             {
                 return remembered;
             }
+            var preparedBuild = LocatePreparedBuild(rememberedFromPreferences, "saved preferences");
+            if (preparedBuild is not null) return preparedBuild;
         }
 
         var legacy = ReadLegacyLastWorkspace();
@@ -87,6 +98,26 @@ public static class WorkspaceDiscovery
         catch (Exception ex)
         {
             return new WorkspaceLocation { AttemptedPath = path, Error = $"Workspace path is not valid: {ex.Message}", Source = source };
+        }
+    }
+
+    private static WorkspaceLocation? LocatePreparedBuild(string workspace, string source)
+    {
+        try
+        {
+            var checkpoint = Dqix.Working.CheckpointLocator.Find(workspace);
+            if (checkpoint is null) return null;
+            var build = Dqix.Working.BuildActivation.BuildOf(checkpoint.Checkpoint);
+            return string.IsNullOrWhiteSpace(build) ? null : Validate(build, source + " prepared build");
+        }
+        catch (Exception error)
+        {
+            return new WorkspaceLocation
+            {
+                AttemptedPath = workspace,
+                Source = source,
+                Error = "The prepared workspace could not be opened: " + error.Message
+            };
         }
     }
 

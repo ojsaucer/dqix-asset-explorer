@@ -91,9 +91,10 @@ if (!viewModel.BrowserItems.Any(item => StringComparer.Ordinal.Equals(item.Recor
 if (!StringComparer.OrdinalIgnoreCase.Equals(preferences.LastWorkspace, preparedBuild))
     throw new InvalidDataException("The first-run build was not saved as LastWorkspace.");
 
-// A returning user has no new prepared-build path; the chosen prepared directory remains valid.
-var returning = WorkspaceDiscovery.LocateAfterPreparation(preparedBuild, "");
+// A returning user launches with the data workspace root; discovery must follow its checkpoint
+// and activate the same prepared build that the first-run picker produced.
+var returning = WorkspaceDiscovery.Locate(workspaceRoot, null);
 if (!returning.IsAvailable || !StringComparer.OrdinalIgnoreCase.Equals(returning.Root, preparedBuild))
-    throw new InvalidDataException("Existing prepared-workspace startup no longer resolves the selected workspace.");
+    throw new InvalidDataException("Existing prepared-workspace startup did not resolve the workspace root to its active build.");
 
 Console.WriteLine("PASS: first-run picker handoff resolves its synthetic prepared build; main-window Monster list and texture catalog are active; LastWorkspace saves the build; returning workspace path remains valid.");
