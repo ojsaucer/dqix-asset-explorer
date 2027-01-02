@@ -35,9 +35,23 @@ if (!('DqixUniversalInventory' -as [type])) {
         @{ Type = 'DqixUniversalInventory'; File = 'DqixUniversalInventory.cs' }
     )
     $repoRoot = Split-Path -Parent $PSScriptRoot
-    # Compile the complete helper source set because prior Add-Type assemblies are not compiler references.
+    # Compile one closed helper unit; CodeDom can include types already loaded by earlier stages.
     $compileSources = @($helpers | ForEach-Object { $fileName = $_.File; $hit = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src\DqixDesktop') -Recurse -File -Filter $fileName -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1); if ($hit.Count -gt 0) { $hit[0].FullName } else { Join-Path $repoRoot $fileName } })
-    if ($compileSources.Count -gt 0) { Add-Type -Path $compileSources -ReferencedAssemblies System.Drawing, System.Core }
+    if ($compileSources.Count -gt 0) {
+        $compiler = [Microsoft.CSharp.CSharpCodeProvider]::new()
+        $parameters = [CodeDom.Compiler.CompilerParameters]::new()
+        $parameters.GenerateInMemory = $true
+        $parameters.GenerateExecutable = $false
+        [void]$parameters.ReferencedAssemblies.Add('System.dll')
+        [void]$parameters.ReferencedAssemblies.Add('System.Core.dll')
+        [void]$parameters.ReferencedAssemblies.Add('System.Drawing.dll')
+        $compiled = $compiler.CompileAssemblyFromFile($parameters, [string[]]$compileSources)
+        if ($compiled.Errors.HasErrors) {
+            $messages = @($compiled.Errors | Where-Object { !$_.IsWarning } | ForEach-Object { $_.ErrorText })
+            throw ('Universal inventory helper compile failed: ' + ($messages -join '; '))
+        }
+        $script:DqixInventoryAssembly = $compiled.CompiledAssembly
+    }
 }
 $CancellationToken.ThrowIfCancellationRequested()
 $result = [DqixUniversalInventory]::Build($RomPath, $Workspace)
