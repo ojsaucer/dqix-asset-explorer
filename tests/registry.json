@@ -2109,6 +2109,26 @@
                       "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
                   },
                   {
+                      "Name":  "Test-DqixModelSession.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixModelSession.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2027-01-01",
+                                       "DurationSeconds":  5
+                                   },
+                      "Note":  "ROM-free test for shared model-session camera, render decisions, synthetic scene loading, projection state, and warm-index selection ordering without WinForms."
+                  },
+                  {
                       "Name":  "Test-DqixModelAutoLoad.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",
@@ -2128,6 +2148,44 @@
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  7.4
                                    }
+                  },
+                  {
+                      "Name":  "tests/agent1/Test-DqixModelIndexCacheIdentity.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixModelIndexCacheIdentity.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2027-01-01"
+                                   },
+                      "Note":  "ROM-free saved-index cache regression. Verifies repeat cache reads, exact catalog-change rejection, and row reattachment from relative source paths in a copied workspace."
+                  },
+                  {
+                      "Name":  "tests/agent1/Test-DqixAvaloniaOpenGlViewport.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixAvaloniaOpenGlViewport.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2027-01-01"
+                                   },
+                      "Note":  "ROM-free Avalonia GPU and portable-startup contract. Verifies platform context selection (WGL/EGL), clear missing-context status, DQIX_WORKSPACE resolution, main-window construction, and no Windows Desktop services assembly on net10.0."
                   },
                   {
                       "Name":  "Test-DqixModelGeometryPreview.ps1",
@@ -3373,6 +3431,25 @@
                                        "Date":  "2027-01-01",
                                        "DurationSeconds":  9.9
                                    }
+                  },
+                  {
+                      "Name":  "tests/Test-DqixPreviewSession.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\tests\\Test-DqixPreviewSession.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2027-01-01"
+                                   },
+                      "Note":  "ROM-free shared preview-session contract test; verifies input rejection, settings propagation, framing, and perspective projection/pixel parity."
                   },
                   {
                       "Name":  "tests/Test-DqixPreviewSession.ps1",

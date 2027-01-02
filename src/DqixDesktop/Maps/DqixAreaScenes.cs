@@ -884,7 +884,7 @@ public static class DqixAreaScenes
 
     public sealed class MaterialFrame
     {
-        public string Path; public DqixModelTexture Texture; public List<Point> UV;
+        public string Path; public DqixModelTexture Texture; public List<System.Numerics.Vector2> UV;
         public DqixTextureEvidence.Texture NativeTexture;
         // The stored texture/palette names and which donor set supplied each one. The zone chain rule
         // makes the first donor that carries a name win; this records the provenance per frame.
@@ -895,7 +895,7 @@ public static class DqixAreaScenes
         public DqixModelPart Part; public int Flags; public Pattern Pattern; public PatternTrack Track;
         public MaterialFrame Rest;
         public MaterialTrack UVTrack, ColorTrack;
-        public List<Point> SourceUV;
+        public List<System.Numerics.Vector2> SourceUV;
         public DqixModelResources.Addressing Address;
         public DqixModelMesh AnimatedMesh;
         public DqixModelPart SourcePart;
@@ -976,7 +976,7 @@ public static class DqixAreaScenes
             if (placement == null) return bounds;
             foreach (var state in States)
                 if (state.Placement == placement && state.Part != null && state.Part.Positions != null)
-                    foreach (Point3D p in state.Part.Positions) bounds.Union(p);
+                    foreach (System.Numerics.Vector3 p in state.Part.Positions) bounds.Union(DqixModelWindowsGeometry.ToPoint3D(p));
             return bounds;
         }
         public List<DqixModelPart> Evaluate(int timeOfDay, int frame)
@@ -1014,14 +1014,14 @@ public static class DqixAreaScenes
                 {
                     var mesh = state.AnimatedMesh;
                     if (posed.Add(mesh)) DqixModelSkin.Pose(mesh, 0, (frame / 60.0) % Math.Max(1.0 / 60, mesh.Clips[0].Duration), true);
-                    for (int i = 0; i < state.Part.Positions.Count; i++) state.Part.Positions[i] = state.World.Transform(state.SourcePart.Positions[i]);
+                    for (int i = 0; i < state.Part.Positions.Count; i++) state.Part.Positions[i] = DqixModelWindowsGeometry.ToVector3(state.World.Transform(DqixModelWindowsGeometry.ToPoint3D(state.SourcePart.Positions[i])));
                 }
                 parts.Add(state.Part);
             }
             return parts;
         }
         static int Expand(int n) { return (n << 3) | (n >> 2); }
-        static void SetUvIfChanged(DqixModelPart part, List<Point> uv)
+        static void SetUvIfChanged(DqixModelPart part, List<System.Numerics.Vector2> uv)
         {
             if (part.UV.Count == uv.Count)
             {
@@ -1047,9 +1047,9 @@ public static class DqixAreaScenes
                  try { DqixModelResources.ResolveTextureTransform(mode, sample.NativeTexture); }
                  catch { return false; }
                  bool baked = (a.Flags & 1) != 0 && (a.Flags & 14) == 12;
-                 var uv = state.SourceUV.Select(p => new Point(
-                     p.X / (baked && a.ScaleX != 0 ? a.ScaleX / 4096.0 : 1) * mode.UMultiplier + mode.UOffset,
-                     p.Y / (baked && a.ScaleY != 0 ? a.ScaleY / 4096.0 : 1) * mode.VMultiplier + mode.VOffset)).ToList();
+                 var uv = state.SourceUV.Select(p => new System.Numerics.Vector2(
+                     (float)(p.X / (baked && a.ScaleX != 0 ? a.ScaleX / 4096.0 : 1) * mode.UMultiplier + mode.UOffset),
+                     (float)(p.Y / (baked && a.ScaleY != 0 ? a.ScaleY / 4096.0 : 1) * mode.VMultiplier + mode.VOffset))).ToList();
                  SetUvIfChanged(state.Part, uv);
                  return true;
              }
@@ -1063,7 +1063,7 @@ public static class DqixAreaScenes
              double sinV = sinRaw / 4096.0;
              double cosV = cosRaw / 4096.0;
              if (!(!double.IsNaN(sinV) && !double.IsInfinity(sinV)) || !(!double.IsNaN(cosV) && !double.IsInfinity(cosV))) return false;
-             var rotated = new System.Collections.Generic.List<Point>();
+             var rotated = new System.Collections.Generic.List<System.Numerics.Vector2>();
              bool bad = false;
              foreach (var p in state.SourceUV)
              {
@@ -1074,7 +1074,7 @@ public static class DqixAreaScenes
                  double ry = x * sinV + y * cosV;
                  double ru = rx + 0.5; double rv = ry + 0.5;
                  if (!(!double.IsNaN(ru) && !double.IsInfinity(ru)) || !(!double.IsNaN(rv) && !double.IsInfinity(rv))) { bad = true; break; }
-                 rotated.Add(new Point(ru, rv));
+                 rotated.Add(new System.Numerics.Vector2((float)ru, (float)rv));
              }
              if (bad || rotated.Count != state.SourceUV.Count) return false;
              SetUvIfChanged(state.Part, rotated);
@@ -1467,12 +1467,12 @@ public static class DqixAreaScenes
                     {
                         triangleBudget += source.Indices.Count / 3; Need(triangleBudget <= 250000 && scene.States.Count < 8192, "Assembled scene geometry limit.");
                         var part = new DqixModelPart { MaterialIndex = nextMaterial++, MaterialName = source.MaterialName, ModelName = source.ModelName,
-                            Positions = source.Positions.Select(p => matrix.Transform(p)).ToList(), UV = source.UV.ToList(), Indices = source.Indices,
+                            Positions = source.Positions.Select(p => DqixModelWindowsGeometry.ToVector3(matrix.Transform(DqixModelWindowsGeometry.ToPoint3D(p)))).ToList(), UV = source.UV.ToList(), Indices = source.Indices,
                             HasFlatColor = source.HasFlatColor, FlatR = source.FlatR, FlatG = source.FlatG, FlatB = source.FlatB, HasAlpha = source.HasAlpha,
                             ApplyMaterial = true, NativeAlpha = source.NativeAlpha, DoubleSided = source.DoubleSided,
                             TextureRepeatS = source.TextureRepeatS, TextureRepeatT = source.TextureRepeatT,
                             TextureMirrorS = source.TextureMirrorS, TextureMirrorT = source.TextureMirrorT };
-                        foreach (var p in part.Positions) scene.Bounds.Union(p);
+                        foreach (var p in part.Positions) scene.Bounds.Union(DqixModelWindowsGeometry.ToPoint3D(p));
                         var template = states[source]; var instance = new PartState { Part = part, Flags = visibility, Rest = template.Rest, Pattern = template.Pattern, Track = template.Track,
                             UVTrack = template.UVTrack, ColorTrack = template.ColorTrack, SourceUV = template.SourceUV, Address = template.Address,
                             AnimatedMesh = mesh.Clips.Count > 0 && DqixModelSkin.Supported(mesh) ? mesh : null, SourcePart = source, World = matrix,
@@ -1546,7 +1546,7 @@ public static class DqixAreaScenes
     {
         return String.IsNullOrEmpty(paletteName) && textureFormat == 7;
     }
-    static MaterialFrame BuildFrame(DqixModelPart part, List<Point> uv, DqixModelResources.Addressing address,
+    static MaterialFrame BuildFrame(DqixModelPart part, List<System.Numerics.Vector2> uv, DqixModelResources.Addressing address,
         List<Donor> donors, string texture, string palette, string folder, string filename, ref long budget, CancellationToken token)
     {
         var ts = donors.SelectMany(d => d.Data.Textures.Where(t => DqixTextureEvidence.DisplayName(t.NameBytes) == texture).Select(t => Tuple.Create(d, t))).ToArray();
@@ -1568,7 +1568,7 @@ public static class DqixAreaScenes
         {
             DqixModelResources.ResolveTextureTransform(address, ts[0].Item2);
                 Need(part.HasTextureCoordinates, "Scene geometry has no texture coordinates.");
-                part.UV = uv.Select(p => new Point(p.X * address.UMultiplier + address.UOffset, p.Y * address.VMultiplier + address.VOffset)).ToList();
+                part.UV = uv.Select(p => new System.Numerics.Vector2((float)(p.X * address.UMultiplier + address.UOffset), (float)(p.Y * address.VMultiplier + address.VOffset))).ToList();
                 Need(part.UV.All(p => !Double.IsNaN(p.X) && !Double.IsInfinity(p.X) && !Double.IsNaN(p.Y) && !Double.IsInfinity(p.Y) && Math.Abs(p.X) <= 65536 && Math.Abs(p.Y) <= 65536), "Scene UV limit.");
                 // The software sampler reads these flags from MaterialFrame.Texture. The GPU bridge
                 // builds RenderTexture from the part's flags, so carry the same verified native
@@ -1577,7 +1577,7 @@ public static class DqixAreaScenes
                 part.TextureMirrorS = address.MirrorS; part.TextureMirrorT = address.MirrorT;
                 budget += (long)pixels.Width * pixels.Height; Need(budget <= 16777216, "Scene texture memory limit.");
                 string path = System.IO.Path.Combine(folder, filename + ".png"); pixels.Save(path, ImageFormat.Png);
-                var rasterTexture = DqixModelTexture.FromFile(path);
+                var rasterTexture = DqixModelWindowsGeometry.LoadTexture(path);
                 rasterTexture.RepeatS = address.RepeatS; rasterTexture.RepeatT = address.RepeatT;
                 rasterTexture.MirrorS = address.MirrorS; rasterTexture.MirrorT = address.MirrorT;
                 for (int i = 3; i < rasterTexture.Pixels.Length; i += 4) if (rasterTexture.Pixels[i] < 255) { part.HasAlpha = true; break; }
@@ -1596,7 +1596,7 @@ public sealed class DqixAreaCamera
     {
         Focus = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
         Radius = Math.Max(.01, new Vector3D(bounds.SizeX, bounds.SizeY, bounds.SizeZ).Length / 2); Yaw = .5; Pitch = .15;
-        var c = new DqixModelCamera { Center = Focus, Radius = Radius, Yaw = Yaw, Pitch = Pitch }; c.Fit(aspect); Eye = c.Position;
+        var c = new DqixModelCamera { Center = DqixModelWindowsGeometry.ToVector3(Focus), Radius = Radius, Yaw = Yaw, Pitch = Pitch }; c.Fit(aspect); Eye = DqixModelWindowsGeometry.ToPoint3D(c.Position);
     }
     public void Look(double dx, double dy) { Yaw -= dx; Pitch = Math.Max(-1.4, Math.Min(1.4, Pitch + dy)); }
     public void Orbit(double dx, double dy)
@@ -1612,7 +1612,7 @@ public sealed class DqixAreaCamera
     }
     public DqixModelCamera Snapshot()
     {
-        return new DqixModelCamera { Center = Eye + Forward, Distance = 1, Radius = Radius, Yaw = Yaw, Pitch = Pitch, NearFactor = .0001 };
+        return new DqixModelCamera { Center = DqixModelWindowsGeometry.ToVector3(Eye + Forward), Distance = 1, Radius = Radius, Yaw = Yaw, Pitch = Pitch, NearFactor = .0001 };
     }
 }
 
@@ -3089,7 +3089,7 @@ public sealed class DqixAreaBrowser : Forms.Form
             lock (scene) { parts = scene.EvaluateAt(timeState, frame); }
             var target = new DqixModelFrame(w, h); // transparent background for preview content
             DqixModelRasterizer.Render(target, view, parts, scene.Texture, raster, CancellationToken.None);
-            return target.ToBitmap();
+            return DqixModelWindowsGeometry.ToBitmap(target);
         }, parent, roots);
     }
 
@@ -3129,7 +3129,7 @@ public sealed class DqixAreaBrowser : Forms.Form
             lock (scene) { parts = scene.EvaluateAt(timeState, frame); }
             var target = new DqixModelFrame(w, h); // transparent background for preview content
             DqixModelRasterizer.Render(target, view, parts, scene.Texture, raster, CancellationToken.None);
-            return target.ToBitmap();
+            return DqixModelWindowsGeometry.ToBitmap(target);
         }, parent, roots);
     }
 
@@ -3147,7 +3147,7 @@ public sealed class DqixAreaBrowser : Forms.Form
         {
             var raster = DqixAreaScenes.SceneRasterOptions(false);
             var image = new DqixModelFrame(width, height, raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
-            DqixModelRasterizer.Render(image, view, source.EvaluateAt(timeState, frame), source.Texture, raster, token); return image.ToBitmap();
+            DqixModelRasterizer.Render(image, view, source.EvaluateAt(timeState, frame), source.Texture, raster, token); return DqixModelWindowsGeometry.ToBitmap(image);
         }
     }
     public System.Drawing.Size RenderSize
@@ -3386,7 +3386,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     public double ViewYaw { get { return camera.Yaw; } }
     public double ViewPitch { get { return camera.Pitch; } }
     public double ViewDistance { get { return camera.Distance; } }
-    public Point3D ViewCenter { get { return camera.Center; } }
+    public Point3D ViewCenter { get { return DqixModelWindowsGeometry.ToPoint3D(camera.Center); } }
     public int SelectedTimeOfDay { get { return Math.Max(0, time.SelectedIndex); } }
     /// <summary>True while the labelled collision switch in the toolbar is on.</summary>
     public bool IncludeCollision { get { return collisionLayer.Checked; } }
@@ -4076,7 +4076,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     Rect3D CameraBounds(int phase)
     {
         if (scene == null) return Rect3D.Empty;
-        List<Point3D> points = new List<Point3D>();
+        List<System.Numerics.Vector3> points = new List<System.Numerics.Vector3>();
         foreach (DqixAreaScenes.PartState state in scene.States)
         {
             DqixModelPart part = state.Part;
@@ -4086,14 +4086,14 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         }
         points = DqixModelCameraBounds.WithoutOutliers(points);
         Rect3D bounds = Rect3D.Empty;
-        foreach (Point3D point in points) bounds.Union(point);
+        foreach (System.Numerics.Vector3 point in points) bounds.Union(DqixModelWindowsGeometry.ToPoint3D(point));
         return bounds.IsEmpty ? scene.Bounds : bounds;
     }
 
     void SetCameraBounds(Rect3D bounds)
     {
         if (bounds.IsEmpty) return;
-        camera.Center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
+        camera.Center = new System.Numerics.Vector3((float)(bounds.X + bounds.SizeX / 2), (float)(bounds.Y + bounds.SizeY / 2), (float)(bounds.Z + bounds.SizeZ / 2));
         double radius = Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ) / 2;
         camera.Radius = radius > 0.0001 ? radius : 1;
     }
@@ -4112,15 +4112,15 @@ public sealed class DqixMapViewPanel : Forms.UserControl
 
     public void PanView(double dxPixels, double dyPixels)
     {
-        Vector3D forward = camera.Center - camera.Position;
-        if (forward.LengthSquared < 1e-12) forward = new Vector3D(0, 0, -1);
-        forward.Normalize();
-        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
-        if (right.LengthSquared < 1e-12) right = new Vector3D(1, 0, 0);
-        right.Normalize();
-        Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
+        System.Numerics.Vector3 forward = camera.Center - camera.Position;
+        if (forward.LengthSquared() < 1e-12f) forward = new System.Numerics.Vector3(0, 0, -1);
+        forward = System.Numerics.Vector3.Normalize(forward);
+        System.Numerics.Vector3 right = System.Numerics.Vector3.Cross(forward, new System.Numerics.Vector3(0, 1, 0));
+        if (right.LengthSquared() < 1e-12f) right = new System.Numerics.Vector3(1, 0, 0);
+        right = System.Numerics.Vector3.Normalize(right);
+        System.Numerics.Vector3 up = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Cross(right, forward));
         double scale = camera.Distance * 2 * Math.Tan(camera.FieldOfView * Math.PI / 360.0) / Math.Max(1, PixelHeight());
-        camera.Center = camera.Center - right * (dxPixels * scale) + up * (dyPixels * scale);
+        camera.Center = camera.Center - right * (float)(dxPixels * scale) + up * (float)(dyPixels * scale);
         Interact();
     }
 
@@ -4133,13 +4133,13 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         Rect3D bounds = placement != null ? scene.BoundsOfPlacement(placement) : Rect3D.Empty;
         if (!bounds.IsEmpty)
         {
-            camera.Center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
+            camera.Center = new System.Numerics.Vector3((float)(bounds.X + bounds.SizeX / 2), (float)(bounds.Y + bounds.SizeY / 2), (float)(bounds.Z + bounds.SizeZ / 2));
             double radius = Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ) / 2;
             camera.Radius = radius > 0.05 ? radius : 0.5;
         }
         else
         {
-            camera.Center = placement != null ? placement.World.Transform(new Point3D(0, 0, 0)) : missing.WorldPosition;
+            camera.Center = DqixModelWindowsGeometry.ToVector3(placement != null ? placement.World.Transform(new Point3D(0, 0, 0)) : missing.WorldPosition);
             camera.Radius = Math.Max(0.25, camera.Radius * 0.25);
         }
         camera.Fit(Aspect());
@@ -4284,23 +4284,23 @@ public sealed class DqixMapViewPanel : Forms.UserControl
             if (!bounds.IsEmpty)
             {
                 double x0 = bounds.X, y0 = bounds.Y, z0 = bounds.Z, x1 = bounds.X + bounds.SizeX, y1 = bounds.Y + bounds.SizeY, z1 = bounds.Z + bounds.SizeZ;
-                Point3D[] corners = { new Point3D(x0, y0, z0), new Point3D(x1, y0, z0), new Point3D(x1, y1, z0), new Point3D(x0, y1, z0),
-                    new Point3D(x0, y0, z1), new Point3D(x1, y0, z1), new Point3D(x1, y1, z1), new Point3D(x0, y1, z1) };
+                System.Numerics.Vector3[] corners = { new System.Numerics.Vector3((float)x0, (float)y0, (float)z0), new System.Numerics.Vector3((float)x1, (float)y0, (float)z0), new System.Numerics.Vector3((float)x1, (float)y1, (float)z0), new System.Numerics.Vector3((float)x0, (float)y1, (float)z0),
+                    new System.Numerics.Vector3((float)x0, (float)y0, (float)z1), new System.Numerics.Vector3((float)x1, (float)y0, (float)z1), new System.Numerics.Vector3((float)x1, (float)y1, (float)z1), new System.Numerics.Vector3((float)x0, (float)y1, (float)z1) };
                 int[,] edges = { { 0, 1 }, { 1, 2 }, { 2, 3 }, { 3, 0 }, { 4, 5 }, { 5, 6 }, { 6, 7 }, { 7, 4 }, { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 } };
                 for (int i = 0; i < 12; i++) raster.BoundsLines.Add(new[] { corners[edges[i, 0]], corners[edges[i, 1]] });
                 return;
             }
-            AddCross(raster.OverlayLines, placement.World.Transform(new Point3D(0, 0, 0)), Math.Max(0.3, view.Radius * 0.05));
+            AddCross(raster.OverlayLines, DqixModelWindowsGeometry.ToVector3(placement.World.Transform(new Point3D(0, 0, 0))), Math.Max(0.3, view.Radius * 0.05));
         }
         else if (missing != null && missing.HasWorld)
-            AddCross(raster.OverlayLines, missing.WorldPosition, Math.Max(0.3, view.Radius * 0.05));
+            AddCross(raster.OverlayLines, DqixModelWindowsGeometry.ToVector3(missing.WorldPosition), Math.Max(0.3, view.Radius * 0.05));
     }
 
-    static void AddCross(List<Point3D[]> lines, Point3D p, double size)
+    static void AddCross(List<System.Numerics.Vector3[]> lines, System.Numerics.Vector3 p, double size)
     {
-        lines.Add(new[] { new Point3D(p.X - size, p.Y, p.Z), new Point3D(p.X + size, p.Y, p.Z) });
-        lines.Add(new[] { new Point3D(p.X, p.Y - size, p.Z), new Point3D(p.X, p.Y + size, p.Z) });
-        lines.Add(new[] { new Point3D(p.X, p.Y, p.Z - size), new Point3D(p.X, p.Y, p.Z + size) });
+        lines.Add(new[] { new System.Numerics.Vector3(p.X - (float)size, p.Y, p.Z), new System.Numerics.Vector3(p.X + (float)size, p.Y, p.Z) });
+        lines.Add(new[] { new System.Numerics.Vector3(p.X, p.Y - (float)size, p.Z), new System.Numerics.Vector3(p.X, p.Y + (float)size, p.Z) });
+        lines.Add(new[] { new System.Numerics.Vector3(p.X, p.Y, p.Z - (float)size), new System.Numerics.Vector3(p.X, p.Y, p.Z + (float)size) });
     }
 
     static Bitmap ToBitmap(DqixModelFrame frame)

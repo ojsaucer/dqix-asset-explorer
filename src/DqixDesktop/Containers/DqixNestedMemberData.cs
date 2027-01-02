@@ -4,24 +4,6 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 
-public sealed class DqixRelationMemberData
-{
-    public string RelationPath;
-    public string SourceRomPath;
-    public string ParentRelationPath;
-    public string MemberName;
-    public string Layout;
-    public string OffsetLayer;
-    public string Reason;
-    public long? RomOffset;
-    public long ContainerOffset = -1;
-    public int StoredLength;
-    public byte[] StoredBytes;
-    public byte[] DecodedBytes;
-    public string StoredSha256;
-    public string DecodedSha256;
-}
-
 /// <summary>
 /// Reads one verified semantic relation directly from the read-only ROM using DqixRomImport and
 /// the existing NARC/GPC/PAC/container readers. A layered result has an offset only in the named

@@ -363,7 +363,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                 throw new NativeAbortException(DqixThumbnailFallbackReason.NativeNoVisibleGeometry,
                     "Native pose rule produced no visible pixel.");
             MakeStraightAlpha(frame);
-            image = frame.ToBitmap();
+            image = DqixModelWindowsGeometry.ToBitmap(frame);
             visible = HasNonBackgroundPixel(image, master.RenderOptions);
             if (!visible)
             {
@@ -416,7 +416,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
         readonly List<DqixModelExportTexture> bindings = new List<DqixModelExportTexture>();
         readonly Dictionary<int, DqixModelTexture> textures = new Dictionary<int, DqixModelTexture>();
         readonly DqixModelMesh mesh = new DqixModelMesh();
-        readonly List<Point3D> restPoints = new List<Point3D>();
+        readonly List<System.Numerics.Vector3> restPoints = new List<System.Numerics.Vector3>();
         int[] globalShapeIndex;
         int[] globalLocalIndex;
         readonly Dictionary<int, int> shapeBase = new Dictionary<int, int>();
@@ -630,13 +630,13 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                     part.TexturePath = "native-thumbnail:" + (binding.TextureName ?? "");
                     if (anyTextured)
                     {
-                        for (int v = 0; v < totalVertices; v++) part.UV.Add(uvByVertex[v]);
+                        for (int v = 0; v < totalVertices; v++) part.UV.Add(DqixModelWindowsGeometry.ToVector2(uvByVertex[v]));
                     }
                 }
                 for (int v = 0; v < totalVertices; v++)
                 {
                     float[] position = restPositionByVertex[v];
-                    Point3D p = new Point3D(position[0], position[1], position[2]);
+                    System.Numerics.Vector3 p = new System.Numerics.Vector3(position[0], position[1], position[2]);
                     part.Positions.Add(p);
                     if (restPoints.Count < totalVertices) restPoints.Add(p);
                 }
@@ -674,8 +674,8 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                     using (Bitmap atlas = DqixModelResources.PreviewTextureSampling(part, binding.Pixels, binding.Address,
                         token, true, out atlasWidth, out atlasHeight, out nativeSampling))
                     {
-                        DqixModelTexture texture = DqixModelTexture.FromBitmap(nativeSampling ? binding.Pixels : atlas);
-                        texture.ApplyAddressing(part);
+                        DqixModelTexture texture = DqixModelWindowsGeometry.LoadTextureFromBitmap(nativeSampling ? binding.Pixels : atlas);
+                        DqixModelWindowsGeometry.ApplyAddressing(texture, part);
                         textures[part.MaterialIndex] = texture;
                     }
                 }
@@ -787,7 +787,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                 var clip = new DqixModelClip { Name = animation.Name, Duration = (animation.Frames - 1) / Rate };
                 double[] times = new double[animation.Frames];
                 for (int i = 0; i < times.Length; i++) times[i] = i / Rate;
-                clip.Tracks.Add(new DqixModelJointTrack { Joint = 0, Times = times, Frames = new Matrix3D[0] });
+                clip.Tracks.Add(new DqixModelJointTrack { Joint = 0, Times = times, Frames = new System.Numerics.Matrix4x4[0] });
                 var data = new NativeClipData { Animation = animation, Synthetic = clip, ClipIndex = clips.Count };
                 clips.Add(data); mesh.Clips.Add(clip);
             }
@@ -906,7 +906,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                 foreach (DqixModelPoseShape shape in pose.Shapes) posedByShape[shape.ShapeIndex] = shape.Positions;
             }
             int count = restPoints.Count;
-            var points = new List<Point3D>(count);
+            var points = new List<System.Numerics.Vector3>(count);
             for (int v = 0; v < count; v++)
             {
                 List<float[]> posed = null;
@@ -915,7 +915,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                     posed != null && globalLocalIndex[v] < posed.Count)
                     position = posed[globalLocalIndex[v]];
                 if (position == null) { points.Add(restPoints[v]); continue; }
-                points.Add(new Point3D(position[0], position[1], position[2]));
+                points.Add(new System.Numerics.Vector3(position[0], position[1], position[2]));
             }
             foreach (DqixModelPart part in mesh.Parts)
                 for (int v = 0; v < count; v++) part.Positions[v] = points[v];
@@ -1049,7 +1049,7 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
             frame = RunPoseRule(adapter, master.Pose ?? new DqixThumbnailPoseChoice(),
                 realOptions, ignoreOptions, token, out resolvedPose, out frameEvaluations);
             MakeStraightAlpha(frame);
-            image = frame.ToBitmap();
+            image = DqixModelWindowsGeometry.ToBitmap(frame);
             visible = HasNonBackgroundPixel(image, master.RenderOptions);
             return true;
         }
@@ -1095,8 +1095,8 @@ public sealed class DqixThumbnailGenerator : IDqixThumbnailGenerator, IDisposabl
                     if (!String.IsNullOrEmpty(part.TextureSHA256) &&
                         !String.Equals(DqixModelResources.Hash(part.TexturePath, token), part.TextureSHA256, StringComparison.OrdinalIgnoreCase))
                         continue;
-                    decoded = DqixModelTexture.FromFile(part.TexturePath);
-                    decoded.ApplyAddressing(part);
+                    decoded = DqixModelWindowsGeometry.LoadTexture(part.TexturePath);
+                    DqixModelWindowsGeometry.ApplyAddressing(decoded, part);
                     texturesByPath[textureKey] = decoded;
                 }
                 textures[part.MaterialIndex] = decoded;

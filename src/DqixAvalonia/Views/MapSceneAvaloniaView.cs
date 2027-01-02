@@ -1,3 +1,4 @@
+#if WINDOWS
 using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
@@ -457,7 +458,7 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
         distance = Math.Max(candidateDistance, safeDistance + Math.Max(radius * 0.05, 1e-4));
         return new DqixModelCamera
         {
-            Center = new(center.X, center.Y, center.Z),
+            Center = new((float)center.X, (float)center.Y, (float)center.Z),
             Radius = Math.Max(1e-6, radius),
             Distance = distance,
             Yaw = yaw,
@@ -660,9 +661,9 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
                 var up = AvaloniaCameraMath.Normalize(AvaloniaCameraMath.Cross(right, forward));
                 var scale = 2 * _camera.Distance * Math.Tan(_camera.FieldOfView * Math.PI / 360.0) / Math.Max(1, _viewport.Bounds.Height);
                 _camera.Center = new(
-                    _camera.Center.X + (-dx * right.X + dy * up.X) * scale,
-                    _camera.Center.Y + (-dx * right.Y + dy * up.Y) * scale,
-                    _camera.Center.Z + (-dx * right.Z + dy * up.Z) * scale);
+                    (float)(_camera.Center.X + (-dx * right.X + dy * up.X) * scale),
+                    (float)(_camera.Center.Y + (-dx * right.Y + dy * up.Y) * scale),
+                    (float)(_camera.Center.Z + (-dx * right.Z + dy * up.Z) * scale));
             }
             else _camera.Orbit(dx * 0.01, dy * 0.01);
             _minimumZoomDistance = MinimumMapCameraDistance(_cameraFitPoints, _camera);
@@ -706,7 +707,7 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
                     var terrainFloor = _cameraFitPoints.Max(point => point.Y) + Math.Max(1e-4, _camera.Radius * 0.002);
                     var eyeHeight = _camera.Center.Y + Math.Sin(_camera.Pitch) * distance;
                     if (eyeHeight < terrainFloor)
-                        _camera.Center = new(_camera.Center.X, _camera.Center.Y + terrainFloor - eyeHeight, _camera.Center.Z);
+                        _camera.Center = new(_camera.Center.X, (float)(_camera.Center.Y + terrainFloor - eyeHeight), _camera.Center.Z);
                     _minimumZoomDistance = MinimumMapCameraDistance(_cameraFitPoints, _camera);
                 }
                 _camera.Distance = distance;
@@ -784,3 +785,35 @@ public sealed class MapSceneAvaloniaView : UserControl, IDisposable
 
     private static IBrush Brush(string value) => new SolidColorBrush(Color.Parse(value));
 }
+#else
+using Avalonia.Controls;
+using Avalonia.Media;
+
+namespace DqixAvalonia.Views;
+
+/// <summary>Visible platform status for the map scene service on plain net10.0.</summary>
+public sealed class MapSceneAvaloniaView : UserControl, IDisposable
+{
+    public event Action<string>? StatusChanged;
+
+    public MapSceneAvaloniaView(string workspace)
+    {
+        Content = new TextBlock
+        {
+            Text = "Interactive map preview is unavailable on this target because the native map scene service still depends on the Windows adapter. The prepared workspace is open: " + workspace,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = new SolidColorBrush(Color.Parse("#A7B4C2")),
+            Margin = new Avalonia.Thickness(12)
+        };
+    }
+
+    public Task SelectAreaAsync(string area)
+    {
+        const string message = "Interactive map preview is unavailable on this target because the native map scene service still depends on the Windows adapter.";
+        StatusChanged?.Invoke(message);
+        return Task.CompletedTask;
+    }
+
+    public void Dispose() { }
+}
+#endif

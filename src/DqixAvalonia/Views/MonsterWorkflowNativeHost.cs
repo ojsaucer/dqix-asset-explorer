@@ -1,3 +1,4 @@
+#if WINDOWS
 using System.Collections;
 using System.Globalization;
 using System.IO;
@@ -467,7 +468,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
             : "Verified body model: " + DqixSemanticEntity.FileNameOf(resource.RelativePath) + " · resolving renderer context...";
         _animationList.Items.Clear();
         RebuildClipButtons(Array.Empty<ClipChoice>());
-        if (_modelBrowser.IndexReady) SelectVerifiedBodyModel();
+        if (_modelBrowser.IndexReady) SelectPendingModel();
+        else if (!_modelBrowser.IndexFailed && !_modelBrowser.IsBusy) _modelBrowser.StartIndex();
     }
 
     public void SelectModelCode(string? modelCode, Avalonia.Media.Imaging.Bitmap? selectionThumbnail = null)
@@ -493,7 +495,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _selectionNote.Text = _modelBrowser.IndexFailed
             ? "Model index unavailable: " + (_modelBrowser.LastError ?? "the verified renderer index could not be read")
             : "Resolving the verified model context...";
-        if (_modelBrowser.IndexReady) SelectCatalogModel();
+        if (_modelBrowser.IndexReady) SelectPendingModel();
+        else if (!_modelBrowser.IndexFailed && !_modelBrowser.IsBusy) _modelBrowser.StartIndex();
     }
 
     private void ClearDisplayedModelFrame()
@@ -1281,7 +1284,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         var parent = mesh.JointParent[joint];
         _boneFacts.Text = "Joint ID: " + joint.ToString(CultureInfo.InvariantCulture)
             + (parent >= 0 ? "  Parent ID: " + parent.ToString(CultureInfo.InvariantCulture) : "  Parent ID: none")
-            + "\nLocal position: (" + local.OffsetX.ToString("0.000", CultureInfo.InvariantCulture) + ", " + local.OffsetY.ToString("0.000", CultureInfo.InvariantCulture) + ", " + local.OffsetZ.ToString("0.000", CultureInfo.InvariantCulture) + ")"
+            + "\nLocal position: (" + local.M41.ToString("0.000", CultureInfo.InvariantCulture) + ", " + local.M42.ToString("0.000", CultureInfo.InvariantCulture) + ", " + local.M43.ToString("0.000", CultureInfo.InvariantCulture) + ")"
             + "\nLocal rotation quaternion: " + rotation
             + "\nLocal scale: (" + sx.ToString("0.000", CultureInfo.InvariantCulture) + ", " + sy.ToString("0.000", CultureInfo.InvariantCulture) + ", " + sz.ToString("0.000", CultureInfo.InvariantCulture) + ")"
             + "\nPose: " + (_restPoseActive ? "rest" : (clip?.DisplayName ?? "rest")) + " | frame " + (_restPoseActive ? "-" : (_modelBrowser.AnimationFrame + 1).ToString(CultureInfo.InvariantCulture));
@@ -1743,3 +1746,144 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         public override string ToString() => Frames > 0 ? $"{DisplayName} · {Frames} frames" : DisplayName;
     }
 }
+#else
+using System;
+using System.IO;
+using System.Linq;
+using Dqix.Working;
+using DqixAvalonia.Controls;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Threading;
+
+namespace DqixAvalonia.Views;
+
+/// <summary>Portable native-model preview host for plain net10.0.</summary>
+public sealed class MonsterWorkflowNativeHost : UserControl
+{
+    private readonly TextBlock _status;
+    private readonly string _workspace;
+    private readonly DqixSemanticIndex _index;
+    private readonly ModelViewport _viewport;
+    private readonly DispatcherTimer _playbackTimer;
+    private DqixPortableModelPlayback? _playback;
+    private int _playbackFrame;
+
+    public MonsterWorkflowNativeHost(string workspace)
+    {
+        _workspace = workspace ?? "";
+        _index = DqixSemanticIndex.Load(_workspace, "");
+        _playbackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1000.0 / 30.0) };
+        _playbackTimer.Tick += (_, _) => AdvancePlayback();
+        _viewport = new ModelViewport { ClipToBounds = true, MinHeight = 220, Focusable = true };
+        _status = new TextBlock
+        {
+            Text = string.Equals(_index.Status, DqixSemanticIndex.StatusLoaded, StringComparison.Ordinal)
+                ? "Native model preview is ready. Select a monster or model."
+                : "Native model preview is unavailable: " + _index.StatusMessage,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = new SolidColorBrush(Color.Parse("#A7B4C2")),
+            Margin = new Avalonia.Thickness(12)
+        };
+        var root = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 7 };
+        root.Children.Add(_viewport);
+        Grid.SetRow(_viewport, 0);
+        root.Children.Add(_status);
+        Grid.SetRow(_status, 1);
+        Content = root;
+        _viewport.SizeChanged += (_, _) =>
+        {
+            if (_viewport.RenderNativeModelScene()) UpdateRendererStatus();
+        };
+    }
+
+    private void Select(DqixSemanticEntity? entity)
+    {
+        _playbackTimer.Stop();
+        _playback = null;
+        _playbackFrame = 0;
+        if (entity is null)
+        {
+            _status.Text = "The selected record has no verified model resource.";
+            return;
+        }
+        var resource = entity.FindResourceByRole("model");
+        if (resource is null || string.IsNullOrWhiteSpace(resource.RelativePath))
+        {
+            _status.Text = "No verified model path is recorded for " + entity.TechnicalName + ".";
+            return;
+        }
+        var animation = entity.Resources.FirstOrDefault(candidate =>
+            string.Equals(candidate.Role, "skeletal-animation", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(candidate.Confidence, "verified", StringComparison.OrdinalIgnoreCase));
+        if (animation is not null)
+        {
+            try
+            {
+                _playback = DqixPortableModelPlayback.Load(_workspace, resource.RelativePath, animation.RelativePath);
+                if (!_viewport.TryRenderNativeScene(_playback.BuildScene(0)))
+                {
+                    _status.Text = entity.TechnicalName + " · " + _viewport.Backend + ": " + _viewport.Reason;
+                    _playback = null;
+                    return;
+                }
+                _playbackTimer.Start();
+                UpdatePlaybackStatus(entity.TechnicalName);
+                return;
+            }
+            catch (Exception error)
+            {
+                _playback = null;
+                _status.Text = entity.TechnicalName + " · Stand playback unavailable: " + error.GetBaseException().Message;
+            }
+        }
+        if (!_viewport.TryLoadAndRenderNativeResource(_workspace, resource.RelativePath))
+        {
+            _status.Text = entity.TechnicalName + " · OpenGL/native model unavailable: " + _viewport.Reason;
+            return;
+        }
+        if (animation is null) UpdateRendererStatus(entity.TechnicalName + " · static pose (no verified skeletal-animation relation)");
+        else UpdateRendererStatus(entity.TechnicalName + " · static pose; Stand clip unavailable");
+    }
+
+    private void AdvancePlayback()
+    {
+        if (_playback is null || _playback.Frames < 1) { _playbackTimer.Stop(); return; }
+        _playbackFrame = (_playbackFrame + 1) % _playback.Frames;
+        if (!_viewport.TryRenderNativeScene(_playback.BuildScene(_playbackFrame)))
+        {
+            _playbackTimer.Stop();
+            _status.Text = "Stand playback stopped · " + _viewport.Reason;
+            return;
+        }
+        UpdatePlaybackStatus("Native model");
+    }
+
+    private void UpdatePlaybackStatus(string label)
+    {
+        if (_playback is null) return;
+        _status.Text = label + " · " + _playback.Clip.Name + " " + (_playbackFrame + 1) + "/" + _playback.Frames
+            + " · " + _viewport.Backend + " · " + _viewport.Reason;
+    }
+
+    private void UpdateRendererStatus(string? label = null)
+    {
+        _status.Text = (string.IsNullOrWhiteSpace(label) ? "Native model" : label) + " · " + _viewport.Backend + " · " + _viewport.Reason;
+    }
+
+    public void ShowRigAndBones(bool visible) { }
+    public void ShowTexturesTab(bool visible) { }
+    public void SelectMonsterEntity(string? entityId)
+    {
+        if (string.IsNullOrWhiteSpace(entityId)) return;
+        Select(_index.Entities.Find(entity => string.Equals(entity.EntityId, entityId, StringComparison.Ordinal)));
+    }
+    public void SelectModelCode(string modelCode)
+    {
+        if (string.IsNullOrWhiteSpace(modelCode)) return;
+        Select(_index.Entities.Find(entity => string.Equals(entity.ModelCode, modelCode, StringComparison.OrdinalIgnoreCase)));
+    }
+    public void ShowStatusMessage(string message) => _status.Text = message ?? "";
+    public void DisposeWorkflow() { _playbackTimer.Stop(); _playback = null; }
+}
+#endif

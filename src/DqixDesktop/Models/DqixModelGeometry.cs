@@ -9,189 +9,6 @@ using System.Xml.Linq;
 using System.Windows;
 using System.Windows.Media.Media3D;
 
-public sealed class DqixModelPart
-{
-    public int MaterialIndex;
-    // True when the native SBC render script draws this primitive on an SBC NODE command whose
-    // lower visibility bit was 0. The rasterizer and picker skip it; the parent transform is
-    // still used for children, so only this node's shapes are hidden.
-    // Assigned when several converter geometries/native models are merged into one scene. -1 means the part has
-    // no proven native model ordinal (single-model geometries keep the loader's default of a stable ordinal).
-    public int ModelIndex = -1;
-    public string ModelName;
-    public string MaterialName, MaterialTextureName, TexturePath, TextureSHA256, AssetId;
-    // Native texture name declared by this material (exact pairing dictionary entry), kept
-    // separate from the resolved derived PNG path so the report can state the association.
-    // Phase 3: base (rest) texture identity captured at load so per-frame pattern swaps can be restored.
-    public string BaseTexturePath, BaseTextureSHA256;
-    public string Disposition = "missing-texture", Reason = "No verified source-specific texture binding.";
-    public bool HasAlpha;
-    public bool HiddenByNodeVisibility;
-    // A textureless material resolved to its native diffuse colour (a flat base colour): FlatR/FlatG/FlatB are the
-    // DS RGB555 diffuse channels already expanded to 8-bit. NativeAlpha and DoubleSided record the native polygon
-    // attributes. Preview opacity and face culling use them as coarse display evidence only (31 = opaque; a part
-    // with NativeAlpha below 31 blends; single-sided parts cull back faces); no full DS lighting/blend-mode
-    // equivalence is claimed.
-    public bool HasFlatColor;
-    public int FlatR, FlatG, FlatB;
-    public int NativeAlpha = 31;
-    // Rest (loaded) native polygon alpha, kept so Rest pose and material-animation-off put back the
-    // original value after a colour track has written an animated alpha into NativeAlpha. -1 = not captured.
-    public int BaseNativeAlpha = -1;
-    public bool DoubleSided;
-    // Native texture addressing for parts sampled from the original native texture instead of an
-    // expanded atlas. The preview rasterizer applies these flags directly through DqixModelTexture.
-    public bool TextureRepeatS, TextureRepeatT, TextureMirrorS, TextureMirrorT;
-    // Opt-in area material animation. Defaults preserve the existing model renderer.
-    public bool ApplyMaterial;
-    public bool ApplyAmbient = false;
-    public int MaterialR = 255, MaterialG = 255, MaterialB = 255;
-    public int EmissionR, EmissionG, EmissionB;
-    // NSBMA ambient/specular (channels 1 and 2) expanded to 8-bit. Ambient tints the diffuse;
-    // specular is added like emission (view-independent approximation).
-    public int AmbientR = 255, AmbientG = 255, AmbientB = 255;
-    public int SpecularR, SpecularG, SpecularB;
-    // Phase 3: native material addressing (needed for BTA0 UV SRT). Stored as object to keep this
-    // helper compilable without DqixModelResources; cast to DqixModelResources.Addressing where used.
-    public object Address;
-    public bool HasTextureCoordinates { get { return UV.Count > 0 && UV.Count == Positions.Count; } }
-    public List<Point3D> Positions = new List<Point3D>();
-    public List<Point> UV = new List<Point>();
-    // Phase 3: rest UV snapshot used when applying per-frame material (BTA0) UV SRT. Populated lazily.
-    public List<Point> SourceUV = new List<Point>();
-    // Phase 3: pattern (BTP0) frame identity resolved for the current frame. Null/empty when no pattern
-    // track matches this part or no frame texture could be resolved.
-    public string PatternTexture;
-    public string PatternPalette;
-    public List<int> Indices = new List<int>();
-    // Optional authored per-vertex normals, transformed to world space. Empty when the source has none;
-    // the rasterizer falls back to the geometric face normal in that case.
-    public List<Vector3D> Normals = new List<Vector3D>();
-    // Slice 3 optional native identity/palette/provenance copied from the verified NSBMD decode.
-    // Defaults mean "not provided"; contract export carries them unchanged.
-    public int NativeMaterialIndex = -1;
-    public uint NativeDiffuseAmbient, NativeSpecularEmission, NativePolygonAttr, NativeTextureParameters, NativeTextureMask;
-    public string NativePaletteName = "";
-    public int NativePaletteBase;
-    public int NativeDrawOrdinal = -1;
-    public int NativeShapeIndex = -1;
-    public int NativeNodeIndex = -1;
-    public int[] NativeDrawOrdinals = new int[0];
-    public int[] NativeShapeIndices = new int[0];
-    public int[] NativeNodeIndices = new int[0];
-    public int NativeTextureFormat = -1;
-    public uint NativeTextureRawParameters;
-    public int NativeTextureOriginalWidth, NativeTextureOriginalHeight;
-    public int NativeTexturePaletteIndex = -1, NativeTexturePaletteCount;
-    public string NativeTextureBank = "";
-    public string NativeTextureProvenance = "";
-}
-
-public sealed class DqixModelMesh
-{
-    public string ModelName;
-    public List<string> MaterialNames = new List<string>();
-    public List<DqixModelPart> Parts = new List<DqixModelPart>();
-    // Validated source-space attributes; renderer support is a separate contract.
-    public List<Vector3D> SourceNormals = new List<Vector3D>();
-    public List<Point3D> SourceColors = new List<Point3D>();
-    public int Vertices, Polygons, Joints, NonplanarQuads, ConcaveQuads, SelfIntersectingQuads;
-    public double BindResidual;
-    public Rect3D Bounds = Rect3D.Empty;
-    public int Triangles { get { return Parts.Sum(p => p.Indices.Count) / 3; } }
-    public List<DqixModelClip> Clips = new List<DqixModelClip>();
-    // Phase 3: material/UV SRT tracks (BTA0) and pattern (BTP0) clips, decoded natively.
-    public List<DqixModelMaterialTrack> MaterialTracks = new List<DqixModelMaterialTrack>();
-    public List<DqixModelPatternClip> PatternClips = new List<DqixModelPatternClip>();
-    // Phase 3: native texture resources for pattern frame resolution. Stored as object to keep this helper
-    // compilable without DqixTextureEvidence; cast where used.
-    public List<object> NativeResources = new List<object>();
-    public Matrix3D InstanceWorld;
-    public Point3D[] BindPositions;
-    // Native joint names in ordinal order (empty when the source has no skin).
-    public List<string> JointNames = new List<string>();
-    public int[] JointParent;
-    // Native render-script shape count per joint. A joint with shapes is a mesh node; a joint
-    // with none is a node only. Null when no native render script was mapped for this mesh.
-    public bool[] JointHasMesh;
-    public int[] JointShapeCount;
-    public Matrix3D[] JointRestLocal;
-    public Matrix3D[] JointStaticAbove;
-    public Matrix3D[] JointInverseBind;
-    public int[] InfluenceCount;
-    public int[] InfluenceJoint;
-    public double[] InfluenceWeight;
-    // Slice 3 optional native scene metadata (declared bounds, counts, palettes, provenance).
-    public float[] NativeBounds = new float[0];
-    public float NativeUpScale = 1f;
-    public int NativeVersion;
-    public int NativeVertexCount, NativePolygonCount, NativeQuadCount;
-    public bool NativeHasEmbeddedTextures;
-    public string NativeSiblingTexture = "";
-    public string[] NativePaletteNames = new string[0];
-    public int[][] NativePalettes = new int[0][];
-    public int NativeTexelBlock, NativePaletteBound, NativePaletteConflict;
-    public string NativeProvenance = "";
-}
-
-public sealed class DqixModelJointTrack
-{
-    public int Joint;              // joint ordinal, unique within its clip
-    public double[] Times;         // strictly increasing, Times[0] == 0
-    public Matrix3D[] Frames;      // Frames.Length == Times.Length, the converter's source samples
-}
-
-public sealed class DqixModelClip
-{
-    public string Name;            // from <animation_clip name="...">
-    public double Duration;        // max over tracks of Times[Times.Length - 1]
-    public List<DqixModelJointTrack> Tracks = new List<DqixModelJointTrack>();
-}
-
-// Phase 3: material/UV SRT animation (NSBTA/BTA0). Channels are the same 5-channel
-// fixed-point layout as DqixAreaScenes.MaterialTrack (scaleX, scaleY, rotation, translateX,
-// translateY); UV == true means a texture SRT track, false a colour track.
-public sealed class DqixModelMaterialTrack
-{
-    public string ClipName;
-    public string Material;
-    public int Frames;
-    public int[][] Channels;
-    public bool UV;
-}
-
-// Phase 3: pattern (texture flipbook) animation (NSBTP/BTP0).
-public sealed class DqixModelPatternKey
-{
-    public int Frame;
-    public string Texture;   // native texture name for this frame
-    public string Palette;   // native palette name for this frame
-    // Phase 3: resolved converted-PNG path + hash + UV for this frame's texture (null until resolved).
-    public string Path;
-    public string TextureSHA256;
-    public List<Point> UV;
-}
-
-public sealed class DqixModelPatternTrack
-{
-    public string Material;
-    public readonly List<DqixModelPatternKey> Keys = new List<DqixModelPatternKey>();
-    public DqixModelPatternKey Sample(int frame)
-    {
-        if (Keys.Count == 0) return null;
-        var key = Keys[0];
-        foreach (var next in Keys) { if (next.Frame > frame) break; key = next; }
-        return key;
-    }
-}
-
-public sealed class DqixModelPatternClip
-{
-    public string Name;
-    public int Frames;
-    public readonly List<DqixModelPatternTrack> Tracks = new List<DqixModelPatternTrack>();
-}
-
 // Restricted to the proven Apicula static dialect. This is not a general COLLADA importer.
 public static class DqixModelGeometry
 {
@@ -343,7 +160,7 @@ public static class DqixModelGeometry
             }
             double extent = p.Max(v => (v - p[0]).Length);
             Check(normal.LengthSquared > 0 && extent > 0, "Degenerate concave quad is unsupported.");
-            normal.Normalize();
+            normal = DqixModelWindowsGeometry.ToVector3D(System.Numerics.Vector3.Normalize(DqixModelWindowsGeometry.ToVector3(normal)));
             nonplanar = p.Any(v => Math.Abs(Vector3D.DotProduct(normal, v - p[0])) > Math.Max(1e-9, extent * 1e-7));
             // A warped quad has no unique planar interior. Use the same source-order fan as other
             // nonplanar quads, rather than inferring a diagonal from an arbitrary 2D projection.
@@ -457,14 +274,14 @@ public static class DqixModelGeometry
                 var colors = attributes["COLOR"];
                 Check(colors.All(v => v >= 0 && v <= 1), "Shared COLOR outside unit bounds.");
                 for (int i = 0; i < result.Vertices; i++)
-                    result.SourceColors.Add(new Point3D(colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]));
+                    result.SourceColors.Add(new System.Numerics.Vector3((float)colors[i * 3], (float)colors[i * 3 + 1], (float)colors[i * 3 + 2]));
             }
             if (attributes.ContainsKey("NORMAL"))
             {
                 var normals = attributes["NORMAL"];
                 Check(normals.All(v => v >= -1 && v <= 1), "Shared NORMAL outside signed unit bounds.");
                 for (int i = 0; i < result.Vertices; i++)
-                    result.SourceNormals.Add(new Vector3D(normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]));
+                    result.SourceNormals.Add(new System.Numerics.Vector3((float)normals[i * 3], (float)normals[i * 3 + 1], (float)normals[i * 3 + 2]));
             }
             var selectedScene = doc.Root.Element(N + "scene"); Check(selectedScene != null, "Missing active scene.");
             var scene = resolve(A(selectedScene.Element(N + "instance_visual_scene"), "url"));
@@ -473,10 +290,10 @@ public static class DqixModelGeometry
             var instances = scene.Descendants().Where(e => e.Name == N + "instance_geometry" || e.Name == N + "instance_controller").ToArray();
             Check(instances.Length == 1 && instances[0].Parent.Name == N + "node", "Only one static geometry instance is supported.");
             var instance = instances[0]; var world = World(instance.Parent); var target = resolve(A(instance, "url"));
-            result.InstanceWorld = world;
-            var bindPositions = new Point3D[result.Vertices];
+            result.InstanceWorld = DqixModelWindowsGeometry.ToMatrix4x4(world);
+            var bindPositions = new System.Numerics.Vector3[result.Vertices];
             for (int i = 0; i < result.Vertices; i++)
-                bindPositions[i] = new Point3D(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]);
+                bindPositions[i] = new System.Numerics.Vector3((float)positions[i * 3], (float)positions[i * 3 + 1], (float)positions[i * 3 + 2]);
             result.BindPositions = bindPositions;
             string[] jointNames = null;
             XElement[] jointNodes = null;
@@ -504,9 +321,9 @@ public static class DqixModelGeometry
                 result.JointNames.AddRange(names);
                 jointNodes = new XElement[names.Length];
                 result.JointParent = new int[names.Length];
-                result.JointRestLocal = new Matrix3D[names.Length];
-                result.JointStaticAbove = new Matrix3D[names.Length];
-                result.JointInverseBind = new Matrix3D[names.Length];
+                result.JointRestLocal = new System.Numerics.Matrix4x4[names.Length];
+                result.JointStaticAbove = new System.Numerics.Matrix4x4[names.Length];
+                result.JointInverseBind = new System.Numerics.Matrix4x4[names.Length];
                 result.InfluenceCount = new int[result.Vertices];
                 result.InfluenceJoint = new int[result.Vertices * 5];
                 result.InfluenceWeight = new double[result.Vertices * 5];
@@ -521,18 +338,18 @@ public static class DqixModelGeometry
                     jointNodes[j] = jointNode;
                     // Skeleton metadata can use reciprocal constant homogeneous factors.
                     // Multiply every coefficient; only a fully neutral pair is admitted.
-                    result.JointInverseBind[j] = Matrix(inverse.Skip(j * 16).Take(16).ToArray(), true);
+                    var inverseBind = Matrix(inverse.Skip(j * 16).Take(16).ToArray(), true); result.JointInverseBind[j] = DqixModelWindowsGeometry.ToMatrix4x4(inverseBind);
                     var jointWorld = World(jointNode, true);
-                    var m = result.JointInverseBind[j]; m.Append(jointWorld);
-                    var reverse = jointWorld; reverse.Append(result.JointInverseBind[j]);
+                    var m = inverseBind; m.Append(jointWorld);
+                    var reverse = jointWorld; reverse.Append(inverseBind);
                     reverseBindResidual = Math.Max(reverseBindResidual, Residual(reverse));
                     result.BindResidual = Math.Max(result.BindResidual, Residual(m));
-                    result.JointRestLocal[j] = Local(jointNode, true);
+                    result.JointRestLocal[j] = DqixModelWindowsGeometry.ToMatrix4x4(Local(jointNode, true));
                     // Parent transforms are already available in the scene tree. Recovering them by
                     // inverse(local) * world needlessly fails for tiny scales and singular locals.
                     // Keep the independent neutral-bind validation below; no inverse is fabricated.
                     result.JointStaticAbove[j] = jointNode.Parent != null && jointNode.Parent.Name == N + "node"
-                        ? World(jointNode.Parent, true) : Matrix3D.Identity;
+                        ? DqixModelWindowsGeometry.ToMatrix4x4(World(jointNode.Parent, true)) : System.Numerics.Matrix4x4.Identity;
                 }
                 for (int j = 0; j < names.Length; j++)
                 {
@@ -633,15 +450,15 @@ public static class DqixModelGeometry
                 double[] normalData = hasNormals ? attributes["NORMAL"] : null;
                 for (int i = 0; i < result.Vertices; i++)
                 {
-                    var p = world.Transform(new Point3D(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]));
+                    var p = DqixModelWindowsGeometry.ToVector3(world.Transform(new Point3D(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2])));
                     Check(new[] { p.X, p.Y, p.Z }.All(v => !Double.IsNaN(v) && !Double.IsInfinity(v) && Math.Abs(v) < 1e8),
                         "Transformed geometry exceeds finite coordinate bounds.");
                     part.Positions.Add(p); result.Bounds.Union(p);
-                    if (uv != null) part.UV.Add(new Point(uv[i * 2], 1 - uv[i * 2 + 1]));
+                    if (uv != null) part.UV.Add(new System.Numerics.Vector2((float)uv[i * 2], (float)(1 - uv[i * 2 + 1])));
                     if (hasNormals)
                     {
                         var n = world.Transform(new Vector3D(normalData[i * 3], normalData[i * 3 + 1], normalData[i * 3 + 2]));
-                        part.Normals.Add(n);
+                        part.Normals.Add(DqixModelWindowsGeometry.ToVector3(n));
                     }
                 }
                 int cursor = 0;
@@ -652,27 +469,27 @@ public static class DqixModelGeometry
                     int[] triangulation = null;
                     if (n == 4)
                     {
-                        Vector3D normal = Vector3D.CrossProduct(part.Positions[indexes[cursor + 1]] - part.Positions[indexes[cursor]],
+                        System.Numerics.Vector3 normal = System.Numerics.Vector3.Cross(part.Positions[indexes[cursor + 1]] - part.Positions[indexes[cursor]],
                             part.Positions[indexes[cursor + 2]] - part.Positions[indexes[cursor + 1]]);
                         bool concave = false;
                         for (int j = 1; j < 4; j++)
                         {
-                            Vector3D a = part.Positions[indexes[cursor + (j + 1) % 4]] - part.Positions[indexes[cursor + j]];
-                            Vector3D b = part.Positions[indexes[cursor + (j + 2) % 4]] - part.Positions[indexes[cursor + (j + 1) % 4]];
-                            if (Vector3D.DotProduct(normal, Vector3D.CrossProduct(a, b)) < -1e-7) concave = true;
+                            System.Numerics.Vector3 a = part.Positions[indexes[cursor + (j + 1) % 4]] - part.Positions[indexes[cursor + j]];
+                            System.Numerics.Vector3 b = part.Positions[indexes[cursor + (j + 2) % 4]] - part.Positions[indexes[cursor + (j + 1) % 4]];
+                            if (System.Numerics.Vector3.Dot(normal, System.Numerics.Vector3.Cross(a, b)) < -1e-7) concave = true;
                         }
                         bool nonplanarConcave = false, selfIntersectingConcave = false;
                         if (concave)
                         {
-                            triangulation = ConcaveTriangles(Enumerable.Range(0, 4).Select(j => part.Positions[indexes[cursor + j]]).ToArray(), out nonplanarConcave, out selfIntersectingConcave);
+                            triangulation = ConcaveTriangles(Enumerable.Range(0, 4).Select(j => DqixModelWindowsGeometry.ToPoint3D(part.Positions[indexes[cursor + j]])).ToArray(), out nonplanarConcave, out selfIntersectingConcave);
                             result.ConcaveQuads++;
                             if (selfIntersectingConcave) result.SelfIntersectingQuads++;
                         }
                         bool nonplanar = nonplanarConcave;
-                        if (normal.Length > 1e-8)
+                        if (normal.Length() > 1e-8)
                         {
-                            normal.Normalize();
-                            if (Math.Abs(Vector3D.DotProduct(normal, part.Positions[indexes[cursor + 3]] - part.Positions[indexes[cursor]])) > 0.02) nonplanar = true;
+                            normal = System.Numerics.Vector3.Normalize(normal);
+                            if (Math.Abs(System.Numerics.Vector3.Dot(normal, part.Positions[indexes[cursor + 3]] - part.Positions[indexes[cursor]])) > 0.02) nonplanar = true;
                         }
                         if (nonplanar) result.NonplanarQuads++;
                     }
@@ -742,9 +559,9 @@ public static class DqixModelGeometry
                         Check(times[k] > times[k - 1], "Animation times must be strictly increasing from zero.");
                     var numbers = Source(resolve(A(samplerInputs[1], "source")), 16);
                     Check((long)times.Length * 16 == numbers.Length, "Animation output count mismatch.");
-                    var frames = new Matrix3D[times.Length];
+                    var frames = new System.Numerics.Matrix4x4[times.Length];
                     for (int k = 0; k < times.Length; k++)
-                        frames[k] = Matrix(numbers.Skip(k * 16).Take(16).ToArray(), true);
+                        frames[k] = DqixModelWindowsGeometry.ToMatrix4x4(Matrix(numbers.Skip(k * 16).Take(16).ToArray(), true));
                     var interpolationSource = resolve(A(samplerInputs[2], "source"));
                     var interpolationArray = interpolationSource.Element(N + "Name_array");
                     Check(interpolationArray != null && I(A(interpolationArray, "count")) == times.Length,

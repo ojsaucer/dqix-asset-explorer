@@ -42,12 +42,14 @@ public static class DqixPlayerPreviewRenderAdapter
             {
                 DqixModelPart copy = CloneTransformed(source, binding);
                 parts.Add(copy);
-                foreach (Point3D point in copy.Positions) bounds.Union(point);
+                foreach (System.Numerics.Vector3 point in copy.Positions) bounds.Union(DqixModelWindowsGeometry.ToPoint3D(point));
             }
         }
         if (parts.Count == 0 || bounds.IsEmpty) throw new InvalidOperationException("Accepted player parts contain no geometry.");
         DqixModelCamera camera = new DqixModelCamera();
-        DqixModelCameraBounds.Fit(parts, out camera.Center, out camera.Radius);
+        System.Numerics.Vector3 fittedCenter;
+        DqixModelCameraBounds.Fit(parts, out fittedCenter, out camera.Radius);
+        camera.Center = fittedCenter;
         // Player-preview camera distance is a normalized viewer factor, matching
         // the model preview's multiplicative zoom controls. Convert it to the
         // current model radius before applying the bounded world-space clamp.
@@ -57,7 +59,7 @@ public static class DqixPlayerPreviewRenderAdapter
         camera.Distance = DqixModelCamera.ClampDistance(camera.Distance * distanceFactor, camera.Radius);
         if (sessionCamera != null && (sessionCamera.PanX != 0 || sessionCamera.PanY != 0))
         {
-            Vector3D forward = camera.Center - camera.Position;
+            Vector3D forward = DqixModelWindowsGeometry.ToPoint3D(camera.Center) - DqixModelWindowsGeometry.ToPoint3D(camera.Position);
             if (forward.LengthSquared > 1e-18)
             {
                 forward.Normalize();
@@ -67,10 +69,11 @@ public static class DqixPlayerPreviewRenderAdapter
                     right.Normalize();
                     Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
                     double panScale = camera.Radius * distanceFactor;
-                    camera.Center = new Point3D(
-                        camera.Center.X + right.X * sessionCamera.PanX * panScale + up.X * sessionCamera.PanY * panScale,
-                        camera.Center.Y + right.Y * sessionCamera.PanX * panScale + up.Y * sessionCamera.PanY * panScale,
-                        camera.Center.Z + right.Z * sessionCamera.PanX * panScale + up.Z * sessionCamera.PanY * panScale);
+                    Point3D center = DqixModelWindowsGeometry.ToPoint3D(camera.Center);
+                    camera.Center = DqixModelWindowsGeometry.ToVector3(new Point3D(
+                        center.X + right.X * sessionCamera.PanX * panScale + up.X * sessionCamera.PanY * panScale,
+                        center.Y + right.Y * sessionCamera.PanX * panScale + up.Y * sessionCamera.PanY * panScale,
+                        center.Z + right.Z * sessionCamera.PanX * panScale + up.Z * sessionCamera.PanY * panScale));
                 }
             }
         }
@@ -91,9 +94,9 @@ public static class DqixPlayerPreviewRenderAdapter
         DqixModelRasterizer.Render(frame, camera, parts, delegate(DqixModelPart part)
         {
             if (String.IsNullOrEmpty(part.TexturePath)) return null;
-            try { DqixModelTexture texture = DqixModelTexture.FromFile(part.TexturePath); texture.ApplyAddressing(part); return texture; } catch (Exception) { return null; }
+            try { DqixModelTexture texture = DqixModelWindowsGeometry.LoadTexture(part.TexturePath); DqixModelWindowsGeometry.ApplyAddressing(texture, part); return texture; } catch (Exception) { return null; }
         }, options, token);
-        return frame.ToBitmap();
+        return DqixModelWindowsGeometry.ToBitmap(frame);
     }
 
     private static DqixModelPart CloneTransformed(DqixModelPart source, DqixPlayerPreviewPartBinding binding)
@@ -124,7 +127,7 @@ public static class DqixPlayerPreviewRenderAdapter
         double sx = binding.ScaleX == 0 ? 1 : binding.ScaleX;
         double sy = binding.ScaleY == 0 ? 1 : binding.ScaleY;
         double sz = binding.ScaleZ == 0 ? 1 : binding.ScaleZ;
-        foreach (Point3D p in source.Positions) copy.Positions.Add(new Point3D(p.X * sx + binding.OffsetX, p.Y * sy + binding.OffsetY, p.Z * sz + binding.OffsetZ));
+        foreach (System.Numerics.Vector3 p in source.Positions) copy.Positions.Add(new System.Numerics.Vector3((float)(p.X * sx + binding.OffsetX), (float)(p.Y * sy + binding.OffsetY), (float)(p.Z * sz + binding.OffsetZ)));
         copy.UV.AddRange(source.UV);
         copy.Indices.AddRange(source.Indices);
         copy.Normals.AddRange(source.Normals);

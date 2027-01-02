@@ -20,6 +20,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 
 using System.Threading;
+using Dqix.ModelSession;
 
 using System.Windows;
 
@@ -217,8 +218,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     sealed class CachedClipPose
     {
         public double SampleRate;
-        public Point3D[][][] Positions;
-        public Vector3D[][][] Normals;
+        public System.Numerics.Vector3[][][] Positions;
+        public System.Numerics.Vector3[][][] Normals;
     }
 
     DqixModelMesh cachedAnimationMesh;
@@ -310,7 +311,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     int lastQuantizedFrame = -1;
 
-    Point3D[][] restPositions;
+    System.Numerics.Vector3[][] restPositions;
 
     CancellationTokenSource cancellation;
 
@@ -836,17 +837,24 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     PerspectiveCamera camera;
 
-    Point3D center, homeCenter;
-
-    double radius, homeRadius, distance, yaw = 0.5, pitch = 0.15;
-
-    // Aspect used for the last Fit(). Viewport resizes re-fit by the ratio between the new and
-
-    // old fit distance, so the model is never cropped by an aspect change while the user's
-
-    // relative zoom (and yaw/pitch/centre) is preserved.
-
-    double lastFitAspect = double.NaN;
+    readonly DqixModelPreviewSession session = new DqixModelPreviewSession();
+    DqixModelLoadRequest activeSessionLoad;
+    Point3D center
+    {
+        get { DqixModelSessionVector3 value = session.Camera.Center; return new Point3D(value.X, value.Y, value.Z); }
+        set { session.Camera.Center = new DqixModelSessionVector3(value.X, value.Y, value.Z); }
+    }
+    Point3D homeCenter
+    {
+        get { DqixModelSessionVector3 value = session.Camera.HomeCenter; return new Point3D(value.X, value.Y, value.Z); }
+        set { session.Camera.SetHomeBounds(new DqixModelSessionVector3(value.X, value.Y, value.Z), homeRadius); }
+    }
+    double radius { get { return session.Camera.Radius; } set { session.Camera.Radius = value; } }
+    double homeRadius { get { return session.Camera.HomeRadius; } set { session.Camera.SetHomeBounds(session.Camera.HomeCenter, value); } }
+    double distance { get { return session.Camera.Distance; } set { session.Camera.Distance = value; } }
+    double yaw { get { return session.Camera.Yaw; } set { session.Camera.Yaw = value; } }
+    double pitch { get { return session.Camera.Pitch; } set { session.Camera.Pitch = value; } }
+    double lastFitAspect { get { return session.Camera.LastFitAspect; } set { session.Camera.LastFitAspect = value; } }
 
     System.Windows.Point lastMouse;
 
@@ -986,9 +994,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
     bool gpuModeChecked, gpuRequested;
     string gpuLastError;
     string lastRenderBackend = "", lastRenderBackendReason = "";
-    readonly DqixModelRasterOptions raster = new DqixModelRasterOptions { TwoSided = false, HonorDoubleSided = true, FallbackTwoSidedWhenBlank = true, FallbackIgnoreAlphaWhenBlank = true };
     readonly Dqix.Rendering.DqixPreviewSession previewSession = new Dqix.Rendering.DqixPreviewSession();
     public Dqix.Rendering.IModelPreviewSession PreviewSession { get { return previewSession; } }
+    readonly DqixModelRasterOptions raster = new DqixModelRasterOptions { TwoSided = false, HonorDoubleSided = true, FallbackTwoSidedWhenBlank = true, FallbackIgnoreAlphaWhenBlank = true };
     bool gridFloorEnabled;
     System.Numerics.Vector3 gridFloorPoint;
     System.Numerics.Vector3 gridFloorUp = System.Numerics.Vector3.UnitY;
@@ -1071,6 +1079,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     public DqixModelIndex Index { get { return index; } }
 
+    public DqixModelPreviewSession Session { get { return session; } }
+
     public DqixModelResult CurrentResult { get; private set; }
 
     public DqixModelContext CurrentContext { get; private set; }
@@ -1140,7 +1150,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     // Renderer-neutral introspection so the validation harness no longer reflects WPF internals.
 
-    public Point3D CameraPosition { get { return BuildCamera().Position; } }
+    public Point3D CameraPosition { get { return DqixModelWindowsGeometry.ToPoint3D(BuildCamera().Position); } }
 
     // Current camera (centre, distance, radius, yaw, pitch) for headless checks and zoom maths.
     public DqixModelCamera CurrentCamera { get { return BuildCamera(); } }
@@ -1354,7 +1364,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
             lightAngleDegrees = ((value % 360) + 360) % 360;
             double radians = lightAngleDegrees * Math.PI / 180.0;
             double x = -1, z = -3;
-            raster.LightDirection = new Vector3D(x * Math.Cos(radians) - z * Math.Sin(radians), -2, x * Math.Sin(radians) + z * Math.Cos(radians));
+            raster.LightDirection = new System.Numerics.Vector3((float)(x * Math.Cos(radians) - z * Math.Sin(radians)), -2f, (float)(x * Math.Sin(radians) + z * Math.Cos(radians)));
             int rounded = (int)Math.Round(lightAngleDegrees);
             settingLightAngle = true;
             try { if (lightAngle.Value != rounded) lightAngle.Value = rounded; }
@@ -1418,12 +1428,21 @@ public sealed class DqixModelBrowser : Forms.UserControl
         DqixModelMesh mesh = CurrentResult.Mesh;
         int poseClip = clipIndex;
         double poseTime = clipTime;
-        Point3D[] joints = DqixModelSkin.JointWorldPositions(mesh, poseClip, poseTime, smoothMotion);
+        System.Numerics.Vector3[] joints = DqixModelSkin.JointWorldPositions(mesh, poseClip, poseTime, smoothMotion);
         // Keep the picker bounded by the current mesh even if a future pose provider returns
         // extra cached positions. A click with no valid marker clears the previous selection.
         int jointCount = Math.Min(joints.Length, mesh.JointParent.Length);
         if (jointCount <= 0) { SelectJoint(-1); return false; }
         DqixModelCamera view = BuildCamera();
+        Point3D eye = DqixModelWindowsGeometry.ToPoint3D(view.Position);
+        Vector3D forward = DqixModelWindowsGeometry.ToPoint3D(view.Center) - eye;
+        if (forward.LengthSquared < 1e-18) return false;
+        forward.Normalize();
+        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
+        if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
+        Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
+        double aspect = viewportWidth / viewportHeight;
+        double tanHalf = Math.Tan(view.FieldOfView * Math.PI / 360.0);
         double clickX = normalizedX * viewportWidth, clickY = normalizedY * viewportHeight;
         double best = Math.Max(1.0, radiusPixels) * Math.Max(1.0, radiusPixels);
         var screenX = new double[jointCount];
@@ -1432,10 +1451,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
         int selected = -1;
         for (int joint = 0; joint < jointCount; joint++)
         {
-            double x, y, depth;
-            if (!view.TryProjectPoint(joints[joint], viewportWidth, viewportHeight, out x, out y, out depth)) continue;
-            screenX[joint] = x;
-            screenY[joint] = y;
+            Vector3D delta = DqixModelWindowsGeometry.ToPoint3D(joints[joint]) - eye;
+            double depth = Vector3D.DotProduct(delta, forward);
+            if (!(depth > view.Near)) continue;
+            double ndcX = Vector3D.DotProduct(delta, right) / (depth * tanHalf * aspect);
+            double ndcY = Vector3D.DotProduct(delta, up) / (depth * tanHalf);
+            double x = screenX[joint] = (ndcX + 1.0) * 0.5 * viewportWidth;
+            double y = screenY[joint] = (1.0 - ndcY) * 0.5 * viewportHeight;
             visible[joint] = true;
             double dx = x - clickX, dy = y - clickY, distanceSquared = dx * dx + dy * dy;
             if (distanceSquared < best) { best = distanceSquared; selected = joint; }
@@ -1467,7 +1489,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (index < 0 || mesh.BindPositions == null || index >= mesh.BindPositions.Length || mesh.BindPositions[index] == null) return "No node selected.";
         string name = mesh.JointNames != null && index < mesh.JointNames.Count ? mesh.JointNames[index] : "";
         int parent = mesh.JointParent != null && index < mesh.JointParent.Length ? mesh.JointParent[index] : -1;
-        Point3D p = mesh.BindPositions[index];
+        System.Numerics.Vector3 p = mesh.BindPositions[index];
         return "Node " + index + (String.IsNullOrEmpty(name) ? "" : " (" + name + ")")
             + " type " + (JointHasMesh(mesh, index) ? "mesh node" : "node")
             + " parent " + JointParentLabel(mesh, parent)
@@ -1563,7 +1585,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         raster.MarkerR = 82; raster.MarkerG = 198; raster.MarkerB = 154;
         if (result == null || result.Mesh == null) return;
         DqixModelMesh mesh = result.Mesh;
-        Point3D[] jointPositions = null;
+        System.Numerics.Vector3[] jointPositions = null;
         bool needsJoints = skeletonToggle.Checked || selectedJointIndex >= 0;
         if (needsJoints && DqixModelSkin.Supported(mesh) && mesh.JointParent != null)
         {
@@ -1583,40 +1605,40 @@ public sealed class DqixModelBrowser : Forms.UserControl
             for (int joint = 0; joint < count; joint++)
             {
                 int parent = mesh.JointParent[joint];
-                Point3D p = jointPositions[joint];
+                System.Numerics.Vector3 p = jointPositions[joint];
                 if (parent >= 0 && parent < count && parent != joint)
-                    raster.OverlayLines.Add(new Point3D[] { jointPositions[parent], p });
-                raster.OverlayLines.Add(new Point3D[] { new Point3D(p.X - jointMark, p.Y, p.Z), new Point3D(p.X + jointMark, p.Y, p.Z) });
-                raster.OverlayLines.Add(new Point3D[] { new Point3D(p.X, p.Y - jointMark, p.Z), new Point3D(p.X, p.Y + jointMark, p.Z) });
-                raster.OverlayLines.Add(new Point3D[] { new Point3D(p.X, p.Y, p.Z - jointMark), new Point3D(p.X, p.Y, p.Z + jointMark) });
+                    raster.OverlayLines.Add(new System.Numerics.Vector3[] { jointPositions[parent], p });
+                raster.OverlayLines.Add(new System.Numerics.Vector3[] { new System.Numerics.Vector3(p.X - (float)jointMark, p.Y, p.Z), new System.Numerics.Vector3(p.X + (float)jointMark, p.Y, p.Z) });
+                raster.OverlayLines.Add(new System.Numerics.Vector3[] { new System.Numerics.Vector3(p.X, p.Y - (float)jointMark, p.Z), new System.Numerics.Vector3(p.X, p.Y + (float)jointMark, p.Z) });
+                raster.OverlayLines.Add(new System.Numerics.Vector3[] { new System.Numerics.Vector3(p.X, p.Y, p.Z - (float)jointMark), new System.Numerics.Vector3(p.X, p.Y, p.Z + (float)jointMark) });
             }
         }
         if (boundsToggle.Checked)
         {
-            Rect3D b = mesh.Bounds;
+            DqixModelBounds3 b = mesh.Bounds;
             if (!b.IsEmpty && b.SizeX > 0 && b.SizeY > 0 && b.SizeZ > 0)
             {
-                Point3D[] corners = new Point3D[8];
+                System.Numerics.Vector3[] corners = new System.Numerics.Vector3[8];
                 for (int i = 0; i < 8; i++)
-                    corners[i] = new Point3D(b.X + ((i & 1) != 0 ? b.SizeX : 0), b.Y + ((i & 2) != 0 ? b.SizeY : 0), b.Z + ((i & 4) != 0 ? b.SizeZ : 0));
+                    corners[i] = new System.Numerics.Vector3((float)(b.X + ((i & 1) != 0 ? b.SizeX : 0)), (float)(b.Y + ((i & 2) != 0 ? b.SizeY : 0)), (float)(b.Z + ((i & 4) != 0 ? b.SizeZ : 0)));
                 int[,] edges = new int[,] { {0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7} };
                 for (int e = 0; e < edges.GetLength(0); e++)
-                    raster.BoundsLines.Add(new Point3D[] { corners[edges[e, 0]], corners[edges[e, 1]] });
+                    raster.BoundsLines.Add(new System.Numerics.Vector3[] { corners[edges[e, 0]], corners[edges[e, 1]] });
             }
         }
         if (selectedJointIndex >= 0 && jointPositions != null && selectedJointIndex < jointPositions.Length)
         {
-            Point3D p = jointPositions[selectedJointIndex];
+            System.Numerics.Vector3 p = jointPositions[selectedJointIndex];
             double length = Math.Max(radius > 0 ? radius : 1.0, 0.01) * 0.11;
-            raster.MarkerLines.Add(new Point3D[] { new Point3D(p.X - length, p.Y, p.Z), new Point3D(p.X + length, p.Y, p.Z) });
-            raster.MarkerLines.Add(new Point3D[] { new Point3D(p.X, p.Y - length, p.Z), new Point3D(p.X, p.Y + length, p.Z) });
-            raster.MarkerLines.Add(new Point3D[] { new Point3D(p.X, p.Y, p.Z - length), new Point3D(p.X, p.Y, p.Z + length) });
+            raster.MarkerLines.Add(new System.Numerics.Vector3[] { new System.Numerics.Vector3(p.X - (float)length, p.Y, p.Z), new System.Numerics.Vector3(p.X + (float)length, p.Y, p.Z) });
+            raster.MarkerLines.Add(new System.Numerics.Vector3[] { new System.Numerics.Vector3(p.X, p.Y - (float)length, p.Z), new System.Numerics.Vector3(p.X, p.Y + (float)length, p.Z) });
+            raster.MarkerLines.Add(new System.Numerics.Vector3[] { new System.Numerics.Vector3(p.X, p.Y, p.Z - (float)length), new System.Numerics.Vector3(p.X, p.Y, p.Z + (float)length) });
         }
     }
     static string BoundsReportFor(DqixModelResult result)
     {
         if (result == null || result.Mesh == null) return "No model loaded.";
-        Rect3D b = result.Mesh.Bounds;
+        DqixModelBounds3 b = result.Mesh.Bounds;
         if (b.IsEmpty) return "Bounds: empty (no vertices).";
         return "Bounds min (" + b.X.ToString("0.###", CultureInfo.InvariantCulture) + ", " + b.Y.ToString("0.###", CultureInfo.InvariantCulture) + ", " + b.Z.ToString("0.###", CultureInfo.InvariantCulture)
             + ") max (" + (b.X + b.SizeX).ToString("0.###", CultureInfo.InvariantCulture) + ", " + (b.Y + b.SizeY).ToString("0.###", CultureInfo.InvariantCulture) + ", " + (b.Z + b.SizeZ).ToString("0.###", CultureInfo.InvariantCulture)
@@ -1877,7 +1899,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         if (CurrentResult == null) return;
         DqixModelCamera camera = BuildCamera();
-        Vector3D forward = camera.Center - camera.Position;
+        Vector3D forward = DqixModelWindowsGeometry.ToPoint3D(camera.Center) - DqixModelWindowsGeometry.ToPoint3D(camera.Position);
         if (forward.LengthSquared < 1e-18) return;
         forward.Normalize();
         Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
@@ -1944,15 +1966,14 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         raster.Sampling = DefaultSampling;
 
-        previewSession.SetBackgroundColor(raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
-        previewSession.SetProjection((Dqix.Rendering.RenderProjectionMode)(int)raster.ProjectionMode, raster.OrthographicSize);
-        previewSession.SetModelBounds(System.Numerics.Vector3.Zero, 1f);
-        previewSession.SetCameraState((float)yaw, (float)pitch, 2f);
-        previewSession.Changed += PreviewSessionChanged;
-
         raster.Supersample = DefaultSupersample;
 
         raster.HonorDoubleSided = true; raster.TwoSided = false;
+        previewSession.SetBackgroundColor(raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
+        previewSession.SetProjection(raster.ProjectionMode, raster.OrthographicSize);
+        previewSession.SetModelBounds(System.Numerics.Vector3.Zero, 1f);
+        previewSession.SetCameraState((float)yaw, (float)pitch, 2f);
+        previewSession.Changed += PreviewSessionChanged;
 
         resources = new DqixModelResources(library, options);
 
@@ -2771,7 +2792,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (schedulingPaused || shutdownStarted || disposed) return;
 
-        CancelPending(); index = null; indexFailed = false; Filter();
+        CancelPending(); index = null; indexFailed = false; session.BeginIndexLoad(); Filter();
 
         int request = version; var source = new CancellationTokenSource(); cancellation = source;
 
@@ -2794,15 +2815,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                     message => Ui(request, delegate { SetStatus(message); }), out note);
 
-                // The finished index is published where it is built. A completion posted to a window
-                // that has no handle yet is dropped by Ui, and the panel then waits for an index that
-                // already exists. The callback below still does its own job: refresh the list and say
-                // where the index came from on the UI thread.
-                if (request == version) { index = ready; indexFailed = false; IsBusy = false; indexing = false; }
-
                 Ui(request, delegate {
 
-                                        index = ready; IsBusy = false; indexing = false; cancel.Enabled = false; UpdateActionControls(); Filter();
+                    // Publish readiness only with the UI completion and its notification. A worker
+                    // must not make IndexReady true before host callbacks can observe that state.
+                    index = ready; session.CompleteIndexLoad(true); IsBusy = false; indexing = false; cancel.Enabled = false; UpdateActionControls(); Filter();
 
                     IndexSource = note.FromCache ? "cache" : "rebuilt"; IndexSeconds = note.Seconds;
 
@@ -2816,7 +2833,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                         catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; indexing = false; UpdateActionControls(); SetStatus("Model indexing cancelled."); }); }
 
-            catch (Exception error) { Ui(request, delegate { IsBusy = false; indexing = false; indexFailed = true; UpdateActionControls(); LastError = error.Message; SetStatus("Preview unavailable: model list could not load. " + error.Message); }); }
+            catch (Exception error) { Ui(request, delegate { session.CompleteIndexLoad(false); IsBusy = false; indexing = false; indexFailed = true; UpdateActionControls(); LastError = error.Message; SetStatus("Preview unavailable: model list could not load. " + error.Message); if (IndexReadyChanged != null) IndexReadyChanged(); }); }
 
             finally { source.Dispose(); Interlocked.Decrement(ref activeWorkers); }
 
@@ -3788,6 +3805,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (selected == null) throw new InvalidOperationException("Choose an explicit model source.");
 
+        activeSessionLoad = session.RequestModel(selected.Id);
+
         CancelPending(true); int request = version; var source = new CancellationTokenSource(); cancellation = source;
 
                 IsBusy = true;
@@ -3834,6 +3853,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
                         if (materialAnimationToggle.Checked != materialAnimation) materialAnimationToggle.Checked = materialAnimation;
 
                         Present(result); CurrentContext = selected; CurrentResult = result; selected.LastDisposition = result.Disposition;
+                        if (activeSessionLoad != null)
+                        {
+                            session.CompleteModelLoad(selected.Id, activeSessionLoad.Generation,
+                                new DqixModelSessionScene
+                                {
+                                    ContextId = selected.Id,
+                                    BoundsCenter = new DqixModelSessionVector3(homeCenter.X, homeCenter.Y, homeCenter.Z),
+                                    BoundsRadius = homeRadius,
+                                    PartCount = result.Mesh == null || result.Mesh.Parts == null ? 0 : result.Mesh.Parts.Count
+                                });
+                        }
 
                         Action changed = SelectionChanged;
 
@@ -3894,6 +3924,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 {
 
                     ClearScene(); selected.LastDisposition = "Unavailable: " + error.Message; LastError = error.Message;
+                    if (activeSessionLoad != null) session.CompleteModelLoad(selected.Id, activeSessionLoad.Generation, false);
                     if (stateLabel != null) { stateLabel.Text = "Preview unavailable: " + error.Message; stateLabel.Visible = true; stateLabel.BringToFront(); }
 
                     SetStatus("Preview unavailable — " + error.Message);
@@ -4034,44 +4065,39 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
-    void PreviewSessionChanged(object sender, EventArgs e)
-    {
-        Dqix.Rendering.DqixPreviewSession session = previewSession;
-        Dqix.Rendering.RenderFrameOptions sessionOptions = session.RenderOptions;
-        raster.BackgroundR = sessionOptions.BackgroundR;
-        raster.BackgroundG = sessionOptions.BackgroundG;
-        raster.BackgroundB = sessionOptions.BackgroundB;
-        raster.ProjectionMode = (DqixModelProjectionMode)(int)session.ProjectionMode;
-        raster.OrthographicSize = session.OrthographicSize;
-        center = new Point3D(session.ModelCenter.X, session.ModelCenter.Y, session.ModelCenter.Z);
-        radius = session.ModelRadius;
-        // Keep the browser's double-precision camera values when the session reports only the
-        // expected float conversion noise. Meaningful external camera changes still become the
-        // browser state, while a reset to pitch 0.15 remains 0.15 instead of 0.150000006.
-        if (Math.Abs(yaw - session.Yaw) > 0.000001) yaw = session.Yaw;
-        if (Math.Abs(pitch - session.Pitch) > 0.000001) pitch = session.Pitch;
-        if (Math.Abs(distance - session.Distance) > 0.000001) distance = session.Distance;
-        if (surface != null)
-        {
-            surface.BackColor = System.Drawing.Color.FromArgb(raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
-            surfaceBackgroundKey = -1; surfaceNeedsBackground = true;
-        }
-        if (CurrentResult != null) UpdateCamera();
-    }
-
-    static System.Numerics.Vector3 ToRenderVector(Point3D p)
-    {
-        return new System.Numerics.Vector3((float)p.X, (float)p.Y, (float)p.Z);
-    }
-
     DqixModelCamera BuildCamera()
 
     {
 
-        previewSession.SynchronizeCameraState((float)yaw, (float)pitch, (float)Math.Max(0.000001, distance));
-        return new DqixModelCamera { Center = center, Radius = radius, Distance = distance, Yaw = yaw, Pitch = pitch,
-            ProjectionMode = raster.ProjectionMode, OrthographicSize = raster.OrthographicSize };
+        return new DqixModelCamera { Center = DqixModelWindowsGeometry.ToVector3(center), Radius = radius, Distance = distance, Yaw = yaw, Pitch = pitch, FieldOfView = session.Camera.FieldOfView, NearFactor = session.Camera.NearFactor, FarFactor = session.Camera.FarFactor };
 
+    }
+
+    void PreviewSessionChanged(object sender, EventArgs e)
+    {
+        Dqix.Rendering.RenderFrameOptions sessionOptions = previewSession.RenderOptions;
+        raster.BackgroundR = sessionOptions.BackgroundR;
+        raster.BackgroundG = sessionOptions.BackgroundG;
+        raster.BackgroundB = sessionOptions.BackgroundB;
+        raster.ProjectionMode = previewSession.ProjectionMode;
+        raster.OrthographicSize = previewSession.OrthographicSize;
+        center = new Point3D(previewSession.ModelCenter.X, previewSession.ModelCenter.Y, previewSession.ModelCenter.Z);
+        radius = previewSession.ModelRadius;
+        yaw = previewSession.Yaw;
+        pitch = previewSession.Pitch;
+        distance = previewSession.Distance;
+        if (surface != null)
+        {
+            surface.BackColor = System.Drawing.Color.FromArgb(raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
+            surfaceBackgroundKey = -1;
+            surfaceNeedsBackground = true;
+        }
+        if (CurrentResult != null) UpdateCamera();
+    }
+
+    static System.Numerics.Vector3 ToRenderVector(Point3D point)
+    {
+        return new System.Numerics.Vector3((float)point.X, (float)point.Y, (float)point.Z);
     }
 
     double Aspect()
@@ -4103,7 +4129,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         // unreadable, return null so the rasterizer shows the missing-texture marker; never
         // substitute the rest/base texture for a different material frame.
         DqixModelTexture texture = LoadPartTexture(part, part.TexturePath, false);
-        if (texture != null) texture.ApplyAddressing(part);
+        if (texture != null) DqixModelWindowsGeometry.ApplyAddressing(texture, part);
         return texture;
     }
     DqixModelTexture LoadPartTexture(DqixModelPart part, string path, bool isBase)
@@ -4135,7 +4161,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                         catch { }
                     }
                 }
-                texture = DqixModelTexture.FromFile(path);
+                texture = DqixModelWindowsGeometry.LoadTexture(path);
                 textureByPath[path] = texture;
                 lastTextureError = null;
                 return texture;
@@ -4308,6 +4334,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
     void RenderSoftwareFrame(DqixModelResult result)
     {
         if (surface == null || result == null) return;
+        session.Invalidate();
+        bool sessionViewportReady = (externalRenderWidth > 0 && externalRenderHeight > 0) || dsScreen
+            || (surface.ClientSize.Width > 0 && surface.ClientSize.Height > 0);
+        if (session.DecideRender(sessionViewportReady) != DqixModelRenderDecision.Render) return;
         // Rebuild rig lines from the exact pose and instance transform used for this frame.
         BuildOverlay(result);
         Action<DqixModelFrame, string, string> rendered = FrameRendered;
@@ -4382,6 +4412,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 : backendSelectionReason;
             RecordRenderBackend("software", softwareReason);
         }
+        session.MarkFrameRendered();
         if (rendered != null)
         {
             try { rendered(renderFrame, lastRenderBackend, lastRenderBackendReason); }
@@ -4610,11 +4641,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         PinCurrentModelCache(result);
 
-        Point3D framedCenter; double framedRadius;
+        System.Numerics.Vector3 framedCenter; double framedRadius;
 
         DqixModelCameraBounds.Fit(result.Mesh, out framedCenter, out framedRadius);
 
-        center = homeCenter = framedCenter;
+        center = homeCenter = DqixModelWindowsGeometry.ToPoint3D(framedCenter);
 
         radius = homeRadius = framedRadius;
 
@@ -4664,11 +4695,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         {
 
-            var mesh = new MeshGeometry3D { Positions = new Point3DCollection(part.Positions),
+            var mesh = new MeshGeometry3D { Positions = new Point3DCollection(part.Positions.Select(DqixModelWindowsGeometry.ToPoint3D)),
 
                 TriangleIndices = new Int32Collection(part.Indices),
 
-                TextureCoordinates = part.HasTextureCoordinates ? new PointCollection(part.UV) : new PointCollection() };
+                TextureCoordinates = part.HasTextureCoordinates ? new PointCollection(part.UV.Select(DqixModelWindowsGeometry.ToPoint)) : new PointCollection() };
 
             System.Windows.Media.Brush brush = part.HasFlatColor
 
@@ -4781,7 +4812,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
-    public void Orbit(double horizontal, double vertical) { yaw += horizontal; pitch = Math.Max(-1.4, Math.Min(1.4, pitch + vertical)); UpdateCamera(); }
+    public void Orbit(double horizontal, double vertical) { session.Camera.Orbit(horizontal, vertical); UpdateCamera(); }
 
     // Wheel and +/- buttons zoom about the selected part when there is one, else the view centre.
     public void Zoom(double factor)
@@ -4789,7 +4820,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (!(radius > 0)) return;
         DqixModelCamera cam = BuildCamera();
         cam.ZoomAround(SelectedAnchor(cam.Center), factor);
-        center = cam.Center; distance = cam.Distance;
+        center = DqixModelWindowsGeometry.ToPoint3D(cam.Center); distance = cam.Distance;
         UpdateCamera();
     }
 
@@ -4808,17 +4839,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         if (!(radius > 0)) return;
         DqixModelCamera cam = BuildCamera();
-        Point3D anchor;
+        System.Numerics.Vector3 anchor;
         int hit = DqixModelPicker.PickPoint(CurrentResult == null || CurrentResult.Mesh == null ? null : CurrentResult.Mesh.Parts,
             cam, ndcX, ndcY, aspect, raster.TwoSided, out anchor);
-        if (hit < 0 || Double.IsNaN(anchor.X) || Double.IsInfinity(anchor.X)) anchor = CursorPlanePoint(cam, ndcX, ndcY, aspect);
+        if (hit < 0 || Double.IsNaN(anchor.X) || Double.IsInfinity(anchor.X)) anchor = DqixModelWindowsGeometry.ToVector3(CursorPlanePoint(cam, ndcX, ndcY, aspect));
         cam.ZoomAround(anchor, factor);
-        center = cam.Center; distance = cam.Distance;
+        center = DqixModelWindowsGeometry.ToPoint3D(cam.Center); distance = cam.Distance;
         UpdateCamera();
     }
 
     // Centre of the selected part in the current pose, the anchor for the zoom buttons.
-    Point3D SelectedAnchor(Point3D fallback)
+    System.Numerics.Vector3 SelectedAnchor(System.Numerics.Vector3 fallback)
     {
         if (SelectedPartIndex < 0 || CurrentResult == null || CurrentResult.Mesh == null) return fallback;
         if (SelectedPartIndex >= CurrentResult.Mesh.Parts.Count) return fallback;
@@ -4826,13 +4857,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (part == null || part.Positions == null || part.Positions.Count == 0) return fallback;
         double minX = double.MaxValue, minY = double.MaxValue, minZ = double.MaxValue;
         double maxX = double.MinValue, maxY = double.MinValue, maxZ = double.MinValue;
-        foreach (Point3D p in part.Positions)
+        foreach (System.Numerics.Vector3 p in part.Positions)
         {
             if (p.X < minX) minX = p.X; if (p.X > maxX) maxX = p.X;
             if (p.Y < minY) minY = p.Y; if (p.Y > maxY) maxY = p.Y;
             if (p.Z < minZ) minZ = p.Z; if (p.Z > maxZ) maxZ = p.Z;
         }
-        Point3D centre = new Point3D((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
+        System.Numerics.Vector3 centre = new System.Numerics.Vector3((float)((minX + maxX) * 0.5), (float)((minY + maxY) * 0.5), (float)((minZ + maxZ) * 0.5));
         return Double.IsNaN(centre.X) || Double.IsInfinity(centre.X) ? fallback : centre;
     }
 
@@ -4841,8 +4872,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     static Point3D CursorPlanePoint(DqixModelCamera cam, double ndcX, double ndcY, double aspect)
     {
         if (!(aspect > 0) || Double.IsNaN(aspect) || Double.IsInfinity(aspect)) aspect = 1;
-        Point3D eye = cam.Position;
-        Vector3D forward = cam.Center - eye;
+        Point3D eye = DqixModelWindowsGeometry.ToPoint3D(cam.Position);
+        Vector3D forward = DqixModelWindowsGeometry.ToPoint3D(cam.Center) - eye;
         if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, -1); else forward.Normalize();
         Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
         if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
@@ -4856,14 +4887,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
     // distance to the viewport aspect.
     public void Fit()
     {
-        if (homeRadius > 0) { center = homeCenter; radius = homeRadius; }
-        if (radius > 0 && !Double.IsNaN(radius) && !Double.IsInfinity(radius))
+        if (homeRadius > 0)
         {
-            previewSession.SetModelBounds(ToRenderVector(center), (float)radius);
+            previewSession.SetModelBounds(ToRenderVector(homeCenter), (float)homeRadius);
             previewSession.SetCameraState((float)yaw, (float)pitch, (float)Math.Max(0.000001, distance));
             double aspect = Aspect();
             if (previewSession.Fit((float)aspect)) lastFitAspect = aspect;
-            else RefitDistance();
+            else { session.Camera.Fit(aspect, true); UpdateCamera(); }
         }
         if (!legacyWpf && CurrentResult != null) FitVisibleRasterContent(CurrentResult);
     }
@@ -4900,7 +4930,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
             int visibleWidth = maxX - minX + 1, visibleHeight = maxY - minY + 1;
             if (visibleWidth <= 0 || visibleHeight <= 0) return;
             var currentCamera = BuildCamera();
-            Vector3D forward = currentCamera.Center - currentCamera.Position;
+            Vector3D forward = DqixModelWindowsGeometry.ToPoint3D(currentCamera.Center) - DqixModelWindowsGeometry.ToPoint3D(currentCamera.Position);
             if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, -1); else forward.Normalize();
             Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
             if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
@@ -4948,7 +4978,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (aspect <= 0 || Double.IsNaN(aspect) || Double.IsInfinity(aspect)) aspect = 1;
 
-        return Dqix.Rendering.PreviewCameraMath.FitDistance(radius, aspect);
+        return radius / Math.Sin(Math.Atan(Math.Tan(Math.PI / 8) * Math.Min(1, aspect))) * 1.1;
 
     }
 
@@ -4963,26 +4993,18 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
 
         if (legacyWpf || radius <= 0) return;
-
-        double aspect = Aspect();
-
-        if (aspect <= 0 || Double.IsNaN(aspect) || Double.IsInfinity(aspect)) return;
-
-        if (!(lastFitAspect > 0)) { lastFitAspect = aspect; return; }
-
-        if (Math.Abs(aspect - lastFitAspect) <= Math.Max(0.0001, lastFitAspect * 0.001)) return;
-
-        double ratio = FitDistance(aspect) / FitDistance(lastFitAspect);
-
-        if (ratio > 0 && !Double.IsNaN(ratio) && !Double.IsInfinity(ratio))
-
-            distance = DqixModelCamera.ClampDistance(distance * ratio, radius);
-
-        lastFitAspect = aspect;
+        session.Camera.RefitForAspect(Aspect());
+        UpdateCamera();
 
     }
 
-    public void ResetCamera() { if (homeRadius > 0) { center = homeCenter; radius = homeRadius; } yaw = Double.IsNaN(turnedFallbackYaw) ? 0.5 : turnedFallbackYaw; pitch = 0.15; Fit(); }
+    public void ResetCamera()
+    {
+        double resetYaw = Double.IsNaN(turnedFallbackYaw) ? 0.5 : turnedFallbackYaw;
+        session.ResetCamera(Aspect(), resetYaw);
+        UpdateCamera();
+        if (!legacyWpf && CurrentResult != null) FitVisibleRasterContent(CurrentResult);
+    }
 
     public string CapturePreview(string fileName)
 
@@ -5026,7 +5048,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         DqixModelResources.Check(LastRenderedTriangles >= 0, "Embedded render failed.");
 
-        using (var bitmap = target.ToBitmap()) bitmap.Save(path, ImageFormat.Png);
+        using (var bitmap = DqixModelWindowsGeometry.ToBitmap(target)) bitmap.Save(path, ImageFormat.Png);
 
         return path;
 
@@ -5096,7 +5118,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             LastRenderedTriangles = RenderCurrent(target, BuildCamera(), CurrentResult.Mesh.Parts);
 
-            return target.ToBitmap();
+            return DqixModelWindowsGeometry.ToBitmap(target);
 
         }, parent, PreviewRoots(protectedRoots));
 
@@ -5200,7 +5222,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                 LastRenderedTriangles = DqixModelRasterizer.Render(target, BuildCamera(), CurrentResult.Mesh.Parts, PartTexture, raster, CancellationToken.None);
 
-                return target.ToBitmap();
+                return DqixModelWindowsGeometry.ToBitmap(target);
 
             }, parent, PreviewRoots(protectedRoots));
 
@@ -6131,8 +6153,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
             return false;
         }
 
-        var originalPositions = new Point3D[mesh.Parts.Count][];
-        var originalNormals = new Vector3D[mesh.Parts.Count][];
+        var originalPositions = new System.Numerics.Vector3[mesh.Parts.Count][];
+        var originalNormals = new System.Numerics.Vector3[mesh.Parts.Count][];
         long bytesPerFrame = 0;
         for (int p = 0; p < mesh.Parts.Count; p++)
         {
@@ -6171,15 +6193,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 var cached = new CachedClipPose
                 {
                     SampleRate = DqixModelSkin.SampleRate(clip),
-                    Positions = new Point3D[frames][][],
-                    Normals = new Vector3D[frames][][]
+                    Positions = new System.Numerics.Vector3[frames][][],
+                    Normals = new System.Numerics.Vector3[frames][][]
                 };
                 for (int frame = 0; frame < frames; frame++)
                 {
                     double seconds = cached.SampleRate > 0 ? frame / cached.SampleRate : 0;
                     DqixModelSkin.Pose(mesh, clipIndex, seconds, smoothMotion);
-                    var framePositions = new Point3D[mesh.Parts.Count][];
-                    var frameNormals = new Vector3D[mesh.Parts.Count][];
+                    var framePositions = new System.Numerics.Vector3[mesh.Parts.Count][];
+                    var frameNormals = new System.Numerics.Vector3[mesh.Parts.Count][];
                     for (int p = 0; p < mesh.Parts.Count; p++)
                     {
                         var part = mesh.Parts[p];
@@ -6396,7 +6418,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (mesh == null || mesh.Parts == null) { restPositions = null; return; }
 
-        restPositions = new Point3D[mesh.Parts.Count][];
+        restPositions = new System.Numerics.Vector3[mesh.Parts.Count][];
 
         for (int i = 0; i < mesh.Parts.Count; i++)
 
@@ -6404,9 +6426,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             var positions = mesh.Parts[i] == null ? null : mesh.Parts[i].Positions;
 
-            if (positions == null) { restPositions[i] = new Point3D[0]; continue; }
+            if (positions == null) { restPositions[i] = new System.Numerics.Vector3[0]; continue; }
 
-            var copy = new Point3D[positions.Count];
+            var copy = new System.Numerics.Vector3[positions.Count];
 
             for (int j = 0; j < positions.Count; j++) copy[j] = positions[j];
 
@@ -6432,9 +6454,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
             if (renderFrame.HasVisibleGeometry)
             {
                 restFallbackClipTime = seconds;
-                Point3D posedCenter; double posedRadius;
+                System.Numerics.Vector3 posedCenter; double posedRadius;
                 DqixModelCameraBounds.Fit(mesh, out posedCenter, out posedRadius);
-                homeCenter = posedCenter; homeRadius = posedRadius; Fit();
+                homeCenter = DqixModelWindowsGeometry.ToPoint3D(posedCenter); homeRadius = posedRadius; Fit();
                 return;
             }
             RestoreRestPose(mesh);
@@ -7191,7 +7213,7 @@ public static class DqixModelIndexCache
 
 {
 
-    const string Header = "dqix-model-index 2";
+    const string Header = "dqix-model-index 3";
 
     const string Footer = "sha256 ";
 
@@ -7264,9 +7286,11 @@ public static class DqixModelIndexCache
 
         string reason = "";
 
+        string catalogIdentity = CatalogIdentityFor(library, options.Workspace, token);
+
         DqixModelIndex cached = null;
 
-        try { cached = Read(note.CachePath, options, library, token, out reason); }
+        try { cached = Read(note.CachePath, options, library, catalogIdentity, token, out reason); }
 
         catch (OperationCanceledException) { throw; }
 
@@ -7294,7 +7318,7 @@ public static class DqixModelIndexCache
 
         string saved = " and saved";
 
-        try { Write(note.CachePath, options, index); }
+        try { Write(note.CachePath, options, index, catalogIdentity); }
 
         catch (Exception error) { saved = "; the list could not be saved (" + error.Message + ")"; }
 
@@ -7428,7 +7452,39 @@ public static class DqixModelIndexCache
 
     static string Flag(bool value) { return value ? "1" : "0"; }
 
-    static void Write(string path, DqixModelOptions options, DqixModelIndex index)
+    // Bind a saved model index to the exact occurrence catalog identity. The verified startup
+    // catalog supplies a content hash that is independent of the workspace's absolute location.
+    // In-memory test libraries derive the same identity from the fields BuildIndex consumes.
+    public static string CatalogIdentityFor(DqixViewerLibrary library, string workspace, CancellationToken token)
+    {
+        if (library == null) throw new ArgumentNullException("library");
+        if (library.Catalog != null && library.Catalog.Inputs != null)
+        {
+            DqixStartupInput[] inputs = library.Catalog.Inputs.Where(input =>
+                String.Equals(Path.GetFileName(input.Path), "occurrences.csv", StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (inputs.Length != 1 || String.IsNullOrEmpty(inputs[0].SHA256))
+                throw new InvalidDataException("The verified catalog does not identify one occurrences.csv input.");
+            return "occurrences-sha256:" + inputs[0].SHA256.ToLowerInvariant();
+        }
+
+        var groups = DqixModelResources.AdmittedGroups(library.OccurrenceRecords, token, workspace);
+        var canonical = new System.Text.StringBuilder();
+        foreach (var pair in groups.OrderBy(item => item.Key, StringComparer.Ordinal))
+        {
+            token.ThrowIfCancellationRequested();
+            DqixCatalogRow first = pair.Value[0];
+            string relativeSource = DqixAnimationIdentity.Relative(workspace, DqixModelResources.InventoryPath(workspace, first.Field("SourcePath")));
+            canonical.Append(first.Field("OriginalId")).Append('\0').Append(first.Field("Source")).Append('\0')
+                .Append(first.Field("SourceSHA256")).Append('\0').Append(relativeSource).Append('\n')
+                .Append(first.Field("ReplacementMetadata")).Append('\n');
+            foreach (string asset in pair.Value.Select(row => row.Field("AssetId")).OrderBy(value => value, StringComparer.Ordinal))
+                canonical.Append(asset).Append('\n');
+            canonical.Append("--group--\n");
+        }
+        return "occurrences-derived-sha256:" + Digest(Utf8.GetBytes(canonical.ToString()));
+    }
+
+    static void Write(string path, DqixModelOptions options, DqixModelIndex index, string catalogIdentity)
 
     {
 
@@ -7443,6 +7499,8 @@ public static class DqixModelIndexCache
             .Append('\t').Append(Number(index.InventoryRows)).Append('\n');
 
         text.Append("inventory\t").Append(Esc(index.InventorySHA256 ?? "")).Append('\n');
+
+        text.Append("catalog\t").Append(Esc(catalogIdentity)).Append('\n');
 
         // The files this list was built from: every model source and decoded member, plus the inventory
 
@@ -7606,7 +7664,7 @@ public static class DqixModelIndexCache
 
     // Returns the saved index only when every check passes; otherwise null and a short reason why.
 
-    static DqixModelIndex Read(string path, DqixModelOptions options, DqixViewerLibrary library, CancellationToken token, out string reason)
+    static DqixModelIndex Read(string path, DqixModelOptions options, DqixViewerLibrary library, string catalogIdentity, CancellationToken token, out string reason)
 
     {
 
@@ -7631,7 +7689,7 @@ public static class DqixModelIndexCache
 
         string[] lines = body.Split(new string[] { "\n" }, StringSplitOptions.RemoveEmptyEntries);
 
-        if (lines.Length < 4 || lines[0] != Header) { reason = "the saved index is not a model index"; return null; }
+        if (lines.Length < 5 || lines[0] != Header) { reason = "the saved index is not a current model index"; return null; }
 
         string[] head = lines[1].Split('\t');
 
@@ -7657,6 +7715,8 @@ public static class DqixModelIndexCache
 
         var hadRecords = new List<bool>();
 
+        string savedCatalogIdentity = null;
+
         index.Contexts.Clear();
 
         for (int i = 2; i < lines.Length; i++)
@@ -7680,6 +7740,8 @@ public static class DqixModelIndexCache
             }
 
             else if (cells[0] == "inventory" && cells.Length == 2) index.InventorySHA256 = Unesc(cells[1]);
+
+            else if (cells[0] == "catalog" && cells.Length == 2) savedCatalogIdentity = Unesc(cells[1]);
 
             else if (cells[0] == "file" && cells.Length == 4) files.Add(cells);
 
@@ -7765,6 +7827,9 @@ public static class DqixModelIndexCache
 
         index.AnimationLibraries.AddRange(libraries);
 
+        if (String.IsNullOrEmpty(savedCatalogIdentity) || !String.Equals(savedCatalogIdentity, catalogIdentity, StringComparison.Ordinal))
+        { reason = "the occurrence catalog changed since the saved index"; return null; }
+
         // Older indexes can contain catalog rows whose decode never produced a native file.
         // Drop those rows before catalog reattachment; keep the record flags aligned by object.
         var recordsByContext = new Dictionary<DqixModelContext, bool>();
@@ -7819,7 +7884,7 @@ public static class DqixModelIndexCache
 
             var context = index.Contexts[i];
 
-            string key = context.OriginalId + "\0" + context.Source + "\0" + context.SourceSHA256 + "\0" + FullPath(options.Workspace, context.SourcePath);
+            string key = context.OriginalId + "\0" + context.Source + "\0" + context.SourceSHA256 + "\0" + DqixModelResources.InventoryPath(options.Workspace, context.SourcePath);
 
             List<DqixCatalogRow> rows;
 
@@ -8092,13 +8157,15 @@ public sealed class DqixGpuViewport : IDisposable
 
     static System.Numerics.Vector3 ToVector3(Point3D p) { return new System.Numerics.Vector3((float)p.X, (float)p.Y, (float)p.Z); }
     static System.Numerics.Vector3 ToVector3(Vector3D v) { return new System.Numerics.Vector3((float)v.X, (float)v.Y, (float)v.Z); }
+    static System.Numerics.Vector3 ToVector3(System.Numerics.Vector3 v) { return v; }
+    static System.Numerics.Matrix4x4 ToMatrix4(System.Numerics.Matrix4x4 m) { return m; }
 
     sealed class BuildPart
     {
         public DqixModelPart Part;
-        public List<Point3D> SourcePositions;
-        public List<Vector3D> SourceNormals;
-        public List<System.Windows.Point> SourceUV;
+        public List<System.Numerics.Vector3> SourcePositions;
+        public List<System.Numerics.Vector3> SourceNormals;
+        public List<System.Numerics.Vector2> SourceUV;
         public List<int> SourceIndices;
         public DqixModelTexture Texture;
         public bool Flat, Missing, AnyAlpha, PartialAlpha, ZeroAlpha, Evidence;
@@ -8196,8 +8263,8 @@ public sealed class DqixGpuViewport : IDisposable
         camera.Near = (float)Math.Max(1e-5, view.Near);
         camera.Far = (float)Math.Max(view.Near + 1e-4, view.Far);
         camera.Aspect = aspect;
-        camera.ProjectionMode = (Dqix.Rendering.RenderProjectionMode)(int)view.ProjectionMode;
-        camera.OrthographicSize = view.OrthographicSize;
+        camera.ProjectionMode = raster.ProjectionMode;
+        camera.OrthographicSize = raster.OrthographicSize;
 
         Dqix.Rendering.RenderPose framePose = null;
         if (sceneSkinned && jointCount > 0)
@@ -8303,10 +8370,10 @@ public sealed class DqixGpuViewport : IDisposable
                 if (part == null || part.Positions == null) continue;
                 for (int i = 0; i < part.Positions.Count; i++)
                 {
-                    Point3D point = part.Positions[i];
-                    hash ^= BitConverter.DoubleToInt64Bits(point.X); hash *= 1099511628211L;
-                    hash ^= BitConverter.DoubleToInt64Bits(point.Y); hash *= 1099511628211L;
-                    hash ^= BitConverter.DoubleToInt64Bits(point.Z); hash *= 1099511628211L;
+                    System.Numerics.Vector3 point = part.Positions[i];
+                    hash ^= BitConverter.SingleToInt32Bits(point.X); hash *= 1099511628211L;
+                    hash ^= BitConverter.SingleToInt32Bits(point.Y); hash *= 1099511628211L;
+                    hash ^= BitConverter.SingleToInt32Bits(point.Z); hash *= 1099511628211L;
                 }
             }
         }
@@ -8414,7 +8481,7 @@ public sealed class DqixGpuViewport : IDisposable
     {
         var result = new Dqix.Rendering.RenderScene();
         result.Name = mesh.ModelName ?? "";
-        Point3D boundsCenter; double boundsRadius;
+        System.Numerics.Vector3 boundsCenter; double boundsRadius;
         DqixModelCameraBounds.Fit(mesh, out boundsCenter, out boundsRadius);
         result.BoundsCenter = ToVector3(boundsCenter);
         result.BoundsRadius = (float)boundsRadius;
@@ -8569,7 +8636,7 @@ public sealed class DqixGpuViewport : IDisposable
                 if (skinUsable) v.Position = ToVector3(mesh.BindPositions[i]);
                 else v.Position = ToVector3(part.Positions[i]);
                 if (hasNormals) v.Normal = ToVector3(part.Normals[i]);
-                if (hasUv) { System.Windows.Point uv = part.UV[i]; v.Uv = new System.Numerics.Vector2((float)uv.X, (float)uv.Y); }
+                if (hasUv) v.Uv = part.UV[i];
                 v.Color = new System.Numerics.Vector4(1f, 1f, 1f, 1f);
                 rp.Vertices[i] = v;
             }
@@ -8627,8 +8694,8 @@ public sealed class DqixGpuViewport : IDisposable
             {
                 skeleton.Parent[j] = mesh.JointParent[j];
                 skeleton.InverseBind[j] = ToMatrix4(mesh.JointInverseBind[j]);
-                Matrix3D local = mesh.JointRestLocal[j];
-                if (mesh.JointParent[j] < 0 && mesh.JointStaticAbove != null && j < mesh.JointStaticAbove.Length) local.Append(mesh.JointStaticAbove[j]);
+                System.Numerics.Matrix4x4 local = mesh.JointRestLocal[j];
+                if (mesh.JointParent[j] < 0 && mesh.JointStaticAbove != null && j < mesh.JointStaticAbove.Length) local = System.Numerics.Matrix4x4.Multiply(local, mesh.JointStaticAbove[j]);
                 skeleton.RestLocal[j] = ToMatrix4(local);
             }
             result.Skeleton = skeleton;
@@ -8702,8 +8769,7 @@ public sealed class DqixGpuViewport : IDisposable
             {
                 for (int k = 0; k < rp.Vertices.Length; k++)
                 {
-                    System.Windows.Point uv = part.UV[k];
-                    rp.Vertices[k].Uv = new System.Numerics.Vector2((float)uv.X, (float)uv.Y);
+                    rp.Vertices[k].Uv = part.UV[k];
                 }
             }
         }

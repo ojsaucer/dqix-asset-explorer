@@ -267,7 +267,7 @@ public static class DqixMapGeometryExport
             foreach (var part in placed)
             {
                 if (part == null || part.Positions == null) continue;
-                foreach (Point3D p in part.Positions)
+                foreach (System.Numerics.Vector3 p in part.Positions)
                 {
                     if (!anyModel) { minX = maxX = p.X; minY = maxY = p.Y; minZ = maxZ = p.Z; anyModel = true; }
                     else { if (p.X < minX) minX = p.X; if (p.X > maxX) maxX = p.X; if (p.Y < minY) minY = p.Y; if (p.Y > maxY) maxY = p.Y; if (p.Z < minZ) minZ = p.Z; if (p.Z > maxZ) maxZ = p.Z; }
@@ -466,14 +466,14 @@ public static class DqixMapGeometryExport
             return view;
         }
 
-        int AddPositions(List<Point3D> positions, out Point3D min, out Point3D max)
+        int AddPositions(List<System.Numerics.Vector3> positions, out Point3D min, out Point3D max)
         {
             int count = positions.Count;
             byte[] data = new byte[count * 12];
             float minX = Single.MaxValue, minY = Single.MaxValue, minZ = Single.MaxValue, maxX = Single.MinValue, maxY = Single.MinValue, maxZ = Single.MinValue;
             for (int i = 0; i < count; i++)
             {
-                Point3D p = positions[i];
+                System.Numerics.Vector3 p = positions[i];
                 if (Double.IsNaN(p.X) || Double.IsNaN(p.Y) || Double.IsNaN(p.Z) || Double.IsInfinity(p.X) || Double.IsInfinity(p.Y) || Double.IsInfinity(p.Z)) throw new InvalidDataException("A scene position is not finite.");
                 float x = (float)p.X, y = (float)p.Y, z = (float)p.Z;
                 PutFloat(data, i * 12, x); PutFloat(data, i * 12 + 4, y); PutFloat(data, i * 12 + 8, z);
@@ -487,12 +487,12 @@ public static class DqixMapGeometryExport
             return acc;
         }
 
-        int AddNormals(List<Vector3D> normals)
+        int AddNormals(List<System.Numerics.Vector3> normals)
         {
             int count = normals.Count; byte[] data = new byte[count * 12];
             for (int i = 0; i < count; i++)
             {
-                Vector3D n = normals[i]; double len = Math.Sqrt(n.X * n.X + n.Y * n.Y + n.Z * n.Z);
+                System.Numerics.Vector3 n = normals[i]; double len = Math.Sqrt(n.X * n.X + n.Y * n.Y + n.Z * n.Z);
                 float x, y, z;
                 if (len < 1e-9 || Double.IsNaN(len) || Double.IsInfinity(len)) { x = 0; y = 1; z = 0; }
                 else { x = (float)(n.X / len); y = (float)(n.Y / len); z = (float)(n.Z / len); }
@@ -504,12 +504,12 @@ public static class DqixMapGeometryExport
             return acc;
         }
 
-        int AddUVs(List<Point> uvs)
+        int AddUVs(List<System.Numerics.Vector2> uvs)
         {
             int count = uvs.Count; byte[] data = new byte[count * 8];
             for (int i = 0; i < count; i++)
             {
-                Point p = uvs[i];
+                System.Numerics.Vector2 p = uvs[i];
                 if (Double.IsNaN(p.X) || Double.IsNaN(p.Y) || Double.IsInfinity(p.X) || Double.IsInfinity(p.Y)) throw new InvalidDataException("A scene UV is not finite.");
                 PutFloat(data, i * 8, (float)p.X); PutFloat(data, i * 8 + 4, (float)p.Y);
             }
@@ -649,7 +649,7 @@ public static class DqixMapGeometryExport
                 prim.VertexCount = local.Positions.Count; prim.IndexCount = indices.Count;
                 prim.Positions = AddPositions(local.Positions, out prim.Min, out prim.Max);
                 if (local.Normals != null && local.Normals.Count == local.Positions.Count) prim.Normals = AddNormals(local.Normals);
-                List<Point> uv = state.Part.UV;
+                List<System.Numerics.Vector2> uv = state.Part.UV;
                 if (uv != null && uv.Count == local.Positions.Count) prim.UVs = AddUVs(uv);
                 prim.Indices = AddIndices(indices, indices.Count);
                 prim.Material = BuildMaterial(state);
@@ -661,7 +661,7 @@ public static class DqixMapGeometryExport
 
         int BuildMarkerMesh(int material)
         {
-            var positions = new List<Point3D> { new Point3D(1, 0, 0), new Point3D(-1, 0, 0), new Point3D(0, 1, 0), new Point3D(0, -1, 0), new Point3D(0, 0, 1), new Point3D(0, 0, -1) };
+            var positions = new List<System.Numerics.Vector3> { new System.Numerics.Vector3(1, 0, 0), new System.Numerics.Vector3(-1, 0, 0), new System.Numerics.Vector3(0, 1, 0), new System.Numerics.Vector3(0, -1, 0), new System.Numerics.Vector3(0, 0, 1), new System.Numerics.Vector3(0, 0, -1) };
             var indices = new List<int> { 0, 2, 4, 2, 1, 4, 1, 3, 4, 3, 0, 4, 2, 0, 5, 1, 2, 5, 3, 1, 5, 0, 3, 5 };
             GltfMesh mesh = new GltfMesh { Name = "missing_marker_octahedron" };
             GltfPrimitive prim = new GltfPrimitive { VertexCount = positions.Count, IndexCount = indices.Count, Material = material };
@@ -673,13 +673,13 @@ public static class DqixMapGeometryExport
 
         int BuildCollisionMesh(DqixCollision collision, string memberName)
         {
-            var positions = new List<Point3D>();
+            var positions = new List<System.Numerics.Vector3>();
             foreach (DqixCollisionTriangle triangle in collision.Triangles)
             {
                 bool finite = true;
                 for (int i = 0; i < 9; i++) if (Double.IsNaN(triangle.World[i]) || Double.IsInfinity(triangle.World[i])) finite = false;
                 if (!finite) continue;
-                for (int i = 0; i < 3; i++) positions.Add(new Point3D(triangle.World[i * 3], triangle.World[i * 3 + 1], triangle.World[i * 3 + 2]));
+                for (int i = 0; i < 3; i++) positions.Add(new System.Numerics.Vector3((float)triangle.World[i * 3], (float)triangle.World[i * 3 + 1], (float)triangle.World[i * 3 + 2]));
             }
             if (positions.Count < 3) return -1;
             var indices = new List<int>(); for (int i = 0; i < positions.Count; i++) indices.Add(i);
@@ -897,7 +897,7 @@ public static class DqixMapGeometryExport
             int count = part.Positions.Count;
             text.Append("o ").Append(Safe(part.ModelName)).Append('_').Append(writtenParts.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
             string materialName; if (materialNames != null && part != null && materialNames.TryGetValue(part, out materialName)) text.Append("usemtl ").Append(materialName).Append("\r\n");
-            foreach (Point3D p in part.Positions)
+            foreach (System.Numerics.Vector3 p in part.Positions)
             {
                 text.Append("v ").Append(N(p.X)).Append(' ').Append(N(p.Y)).Append(' ').Append(N(p.Z)).Append("\r\n");
                 if (!any) { minX = maxX = p.X; minY = maxY = p.Y; minZ = maxZ = p.Z; any = true; }
@@ -909,7 +909,7 @@ public static class DqixMapGeometryExport
                 }
             }
             bool uv = part.UV != null && part.UV.Count == count;
-            if (uv) foreach (Point t in part.UV) text.Append("vt ").Append(N(t.X)).Append(' ').Append(N(1 - t.Y)).Append("\r\n");
+            if (uv) foreach (System.Numerics.Vector2 t in part.UV) text.Append("vt ").Append(N(t.X)).Append(' ').Append(N(1 - t.Y)).Append("\r\n");
             for (int i = 0; i + 2 < part.Indices.Count; i += 3)
             {
                 int a = part.Indices[i], b = part.Indices[i + 1], c = part.Indices[i + 2];

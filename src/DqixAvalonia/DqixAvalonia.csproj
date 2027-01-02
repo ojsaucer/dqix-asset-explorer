@@ -1,23 +1,28 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType Condition="'$(TargetFramework)' == 'net10.0'">Exe</OutputType>
+    <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <AssemblyName>DQIXAssetExplorer.Avalonia</AssemblyName>
     <RootNamespace>DqixAvalonia</RootNamespace>
-    <ApplicationManifest>..\DqixDesktop\app.manifest</ApplicationManifest>
+    <ApplicationManifest Condition="'$(TargetFramework)' == 'net10.0-windows'">..\DqixDesktop\app.manifest</ApplicationManifest>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <Version>0.8.0</Version>
-    <ApplicationIcon>Assets\Icons\dqix-app.ico</ApplicationIcon>
+    <ApplicationIcon Condition="'$(TargetFramework)' == 'net10.0-windows'">Assets\Icons\dqix-app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="SkiaSharp" Version="2.88.9" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\DqixDesktop\DqixDesktop.csproj" />
+    <ProjectReference Include="..\DqixDesktop\DqixDesktop.csproj" Condition="'$(TargetFramework)' == 'net10.0-windows'" />
+    <ProjectReference Include="..\DqixModelSession\DqixModelSession.csproj" />
+    <ProjectReference Include="..\DqixCore\DqixCore.csproj" />
+    <ProjectReference Include="..\DqixRendering.OpenGL\DqixRendering.OpenGL.csproj" />
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />

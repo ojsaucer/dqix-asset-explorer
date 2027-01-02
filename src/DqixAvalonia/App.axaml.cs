@@ -1,7 +1,9 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+#if WINDOWS
 using Dqix.Preparation;
+#endif
 using DqixAvalonia.Models;
 using DqixAvalonia.Services;
 using DqixAvalonia.ViewModels;
@@ -20,6 +22,7 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+#if WINDOWS
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var options = AppLaunchOptions.Parse(desktop.Args ?? Array.Empty<string>());
@@ -72,6 +75,15 @@ public partial class App : Application
             desktop.MainWindow = new MainWindow(viewModel);
             desktop.Exit += (_, _) => _thumbnails?.Dispose();
         }
+#else
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            var startup = PortableAppStartup.Create(desktop.Args ?? Array.Empty<string>());
+            _thumbnails = startup.Thumbnails;
+            desktop.MainWindow = startup.Window;
+            desktop.Exit += (_, _) => _thumbnails?.Dispose();
+        }
+#endif
 
         base.OnFrameworkInitializationCompleted();
     }
