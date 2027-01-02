@@ -27,6 +27,7 @@ if (!('DqixUniversalInventory' -as [type])) {
         @{ Type = 'DqixAssetContainers'; File = 'DqixAssetContainers.cs' },
         @{ Type = 'DqixGpcVerifier'; File = 'DqixGpcVerifier.cs' },
         @{ Type = 'DqixGp2Extractor'; File = 'DqixGp2Extractor.cs' },
+        @{ Type = 'DqixExportRules'; File = 'DqixExportRules.cs' },
         @{ Type = 'DqixLzDecompressor'; File = 'DqixLzDecompressor.cs' },
         @{ Type = 'NarcReader'; File = 'DqixNarc.cs' },
         @{ Type = 'DqixGraphics'; File = 'DqixGraphics.cs' },
@@ -34,8 +35,9 @@ if (!('DqixUniversalInventory' -as [type])) {
         @{ Type = 'DqixUniversalInventory'; File = 'DqixUniversalInventory.cs' }
     )
     $repoRoot = Split-Path -Parent $PSScriptRoot
-    $missing = @($helpers | Where-Object { !($_.Type -as [type]) } | ForEach-Object { $fileName = $_.File; $hit = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src\DqixDesktop') -Recurse -File -Filter $fileName -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1); if ($hit.Count -gt 0) { $hit[0].FullName } else { Join-Path $repoRoot $fileName } })
-    if ($missing.Count -gt 0) { Add-Type -Path $missing -ReferencedAssemblies System.Drawing, System.Core }
+    # Compile the complete helper source set because prior Add-Type assemblies are not compiler references.
+    $compileSources = @($helpers | ForEach-Object { $fileName = $_.File; $hit = @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src\DqixDesktop') -Recurse -File -Filter $fileName -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1); if ($hit.Count -gt 0) { $hit[0].FullName } else { Join-Path $repoRoot $fileName } })
+    if ($compileSources.Count -gt 0) { Add-Type -Path $compileSources -ReferencedAssemblies System.Drawing, System.Core }
 }
 $CancellationToken.ThrowIfCancellationRequested()
 $result = [DqixUniversalInventory]::Build($RomPath, $Workspace)
