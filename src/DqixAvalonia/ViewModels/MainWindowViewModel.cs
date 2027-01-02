@@ -1867,11 +1867,15 @@ public sealed class MainWindowViewModel : ObservableObject
                 BuildTexturesSections(record, sections);
                 break;
             case TabKind.Statistics:
+                var statisticsRows = record.Statistics.ToList();
+                AddRelationshipDetails(record, statisticsRows, "drop", "Drop relationship");
+                AddRelationshipDetails(record, statisticsRows, "icon", "Icon relationship");
+                AddRelationshipDetails(record, statisticsRows, "equipment", "Equipment relationship");
                 sections.Add(new TabSectionViewModel
                 {
                     Title = "Statistics",
                     Subtitle = "Verified facts from the semantic index, grouped by resource detail.",
-                    Rows = record.Statistics.ToList(),
+                    Rows = statisticsRows,
                     StatisticGroups = record.StatisticsGroups.ToList(),
                     EmptyMessage = "No statistics are recorded for this resource."
                 });
@@ -1894,11 +1898,11 @@ public sealed class MainWindowViewModel : ObservableObject
     {
         var animationRelations = record.Relations
             .Where(r => r.Role.Contains("animation", StringComparison.OrdinalIgnoreCase))
-            .GroupBy(r => r.Role + "|" + r.RelativePath, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(r => r.Role + "|" + RelationshipTargetKey(r), StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
             .ToList();
         var rows = animationRelations.Take(120)
-            .Select(r => new DetailRow(PrettifyRole(r.Role), r.RelativePath))
+            .Select(r => new DetailRow(PrettifyRole(r.Role), r.RelativePath + ConfidenceSuffix(r.Confidence)))
             .ToList();
         if (animationRelations.Count > 120)
         {
@@ -1913,6 +1917,39 @@ public sealed class MainWindowViewModel : ObservableObject
             EmptyMessage = "No animation resources are recorded for this entity."
         });
     }
+
+    private static void AddRelationshipDetails(ResourceRecord record, List<DetailRow> rows, string role, string label)
+    {
+        rows.AddRange(GetRelationshipRows(record, role, label));
+    }
+
+    private static List<DetailRow> GetRelationshipRows(ResourceRecord record, string role, string label)
+    {
+        var relationships = record.Relations
+            .Where(r => r.Role.Equals(role, StringComparison.OrdinalIgnoreCase))
+            .GroupBy(r => r.Role + "|" + RelationshipTargetKey(r), StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First());
+        var rows = new List<DetailRow>();
+        foreach (var relation in relationships)
+        {
+            var target = string.IsNullOrWhiteSpace(relation.TargetEntityId)
+                ? relation.RelativePath
+                : relation.TargetEntityId;
+            if (string.IsNullOrWhiteSpace(target)) continue;
+            rows.Add(new DetailRow(label + ConfidenceSuffix(relation.Confidence), target));
+        }
+        return rows;
+    }
+
+    private static string ConfidenceSuffix(string? confidence)
+        => string.IsNullOrWhiteSpace(confidence) ? "" : $" [{confidence}]";
+
+    private static string RelationshipTargetKey(ResourceRelation relation)
+        => !string.IsNullOrWhiteSpace(relation.ResourceId)
+            ? relation.ResourceId
+            : !string.IsNullOrWhiteSpace(relation.TargetEntityId)
+                ? relation.TargetEntityId
+                : relation.RelativePath;
 
     private static void BuildRecipesSections(ResourceRecord record, List<TabSectionViewModel> sections)
     {
@@ -2027,6 +2064,17 @@ public sealed class MainWindowViewModel : ObservableObject
             Related = related,
             EmptyMessage = "No cached texture parts are mapped to this resource yet."
         });
+
+        var iconRows = GetRelationshipRows(record, "icon", "Icon resource");
+        if (iconRows.Count > 0)
+        {
+            sections.Add(new TabSectionViewModel
+            {
+                Title = "Icon resource links",
+                Subtitle = "Resource links recorded by the semantic index, with their recorded confidence.",
+                Rows = iconRows
+            });
+        }
     }
 
     private void BuildPaletteSection(ResourceRecord record, List<TabSectionViewModel> sections)

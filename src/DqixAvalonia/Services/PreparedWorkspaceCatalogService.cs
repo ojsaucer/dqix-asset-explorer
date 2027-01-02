@@ -314,17 +314,42 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
                 : default;
             var name = ExtractEnglishName(names) ?? entityId;
             var relations = new List<ResourceRelation>();
+            var resourcePathsById = new Dictionary<string, string>(StringComparer.Ordinal);
             if (entity.TryGetProperty("Resources", out var resources) && resources.ValueKind == JsonValueKind.Array)
             {
                 foreach (var resource in resources.EnumerateArray())
                 {
                     var role = GetString(resource, "Role") ?? "resource";
                     var relativePath = GetString(resource, "RelativePath") ?? "";
+                    var resourceId = GetString(resource, "ResourceId") ?? "";
                     var confidence = GetString(resource, "Confidence");
+                    if (!string.IsNullOrWhiteSpace(resourceId)) resourcePathsById[resourceId] = relativePath;
                     if (!string.IsNullOrWhiteSpace(relativePath))
                     {
-                        relations.Add(new ResourceRelation(role, relativePath, confidence));
+                        relations.Add(new ResourceRelation(role, relativePath, confidence, resourceId));
                     }
+                }
+            }
+            if (entity.TryGetProperty("Relationships", out var relationships) && relationships.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var relationship in relationships.EnumerateArray())
+                {
+                    var role = GetString(relationship, "Type") ?? "";
+                    var resourceId = GetString(relationship, "TargetResourceId") ?? "";
+                    var targetEntityId = GetString(relationship, "TargetEntityId") ?? "";
+                    if (role.Length == 0 || (resourceId.Length == 0 && targetEntityId.Length == 0)) continue;
+
+                    var relativePath = resourceId.Length > 0 && resourcePathsById.TryGetValue(resourceId, out var knownPath)
+                        ? knownPath
+                        : resourceId.Length > 0 ? resourceId : targetEntityId;
+                    var relationshipConfidence = GetString(relationship, "Confidence");
+                    var existingIndex = resourceId.Length == 0
+                        ? -1
+                        : relations.FindIndex(r => r.Role.Equals(role, StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(r.ResourceId, resourceId, StringComparison.Ordinal));
+                    var relation = new ResourceRelation(role, relativePath, relationshipConfidence, resourceId, targetEntityId);
+                    if (existingIndex >= 0) relations[existingIndex] = relation;
+                    else relations.Add(relation);
                 }
             }
 

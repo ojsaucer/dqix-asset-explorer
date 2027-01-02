@@ -13,7 +13,12 @@ public enum ResourceType
     InventoryFile
 }
 
-public sealed record ResourceRelation(string Role, string RelativePath, string? Confidence);
+public sealed record ResourceRelation(
+    string Role,
+    string RelativePath,
+    string? Confidence,
+    string? ResourceId = null,
+    string? TargetEntityId = null);
 
 public sealed record DetailRow(string Label, string Value);
 public sealed record StatisticRow(string Label, string Value, string Unit, string Status, string Source, string Offset, string Note)

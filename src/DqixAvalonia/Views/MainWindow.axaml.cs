@@ -20,11 +20,15 @@ public partial class MainWindow : Window
     private const double MinNavWidth = 140;
     private const double MaxNavWidth = 420;
     private const double MinBrowserWidth = 180;
-    private const double MaxBrowserWidth = 560;
+    private const double MaxBrowserWidth = 800;
+    private const double MinDetailWidth = 450;
 
     private readonly MainWindowViewModel _vm;
     private double _navWidth = 220;
     private double _browserWidth = 300;
+    private double _navWidthShare = 0.15;
+    private double _browserWidthShare = 0.36;
+    private double _layoutReferenceWidth;
     private bool _navCollapsed;
     private bool _browserCollapsed;
     private bool _syncingSelection;
@@ -92,6 +96,7 @@ public partial class MainWindow : Window
         DetailSectionsScrollViewer.ScrollChanged += OnDetailSectionsScrollChanged;
         _lastDetailScrollAssetId = _vm.SelectedAsset?.Id ?? "";
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+        SizeChanged += OnWindowSizeChanged;
         Opened += OnOpened;
         Closing += OnClosing;
     }
@@ -163,20 +168,49 @@ public partial class MainWindow : Window
         Height = targetHeight;
         if (!_hasSavedPreferences)
         {
-            _navWidth = Math.Clamp(targetWidth * 0.15, MinNavWidth, 220);
-            _browserWidth = Math.Clamp(targetWidth * 0.20, MinBrowserWidth, 300);
+            _navWidthShare = 0.15;
+            _browserWidthShare = 0.36;
         }
         else
         {
-            var maxLeft = Math.Max(MinNavWidth + MinBrowserWidth, targetWidth - 300);
-            if (_navWidth + _browserWidth > maxLeft)
-            {
-                var ratio = maxLeft / (_navWidth + _browserWidth);
-                _navWidth = Math.Clamp(_navWidth * ratio, MinNavWidth, 260);
-                _browserWidth = Math.Clamp(_browserWidth * ratio, MinBrowserWidth, 360);
-            }
+            _navWidthShare = Math.Clamp(_navWidth / Math.Max(targetWidth, 1), 0.10, 0.30);
+            _browserWidthShare = Math.Clamp(_browserWidth / Math.Max(targetWidth, 1), 0.12, 0.40);
         }
 
+        ApplyProportionalPanelWidths(targetWidth);
+    }
+
+    private void OnWindowSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (!_layoutReady || _layoutReferenceWidth <= 0 || _draggingNav || _draggingBrowser || e.NewSize.Width <= 0)
+        {
+            return;
+        }
+
+        ApplyProportionalPanelWidths(e.NewSize.Width);
+    }
+
+    private void ApplyProportionalPanelWidths(double width)
+    {
+        if (width <= 0 || _draggingNav || _draggingBrowser)
+        {
+            return;
+        }
+
+        _navWidth = Math.Clamp(width * _navWidthShare, MinNavWidth, Math.Max(MinNavWidth, width * 0.30));
+        _browserWidth = Math.Clamp(width * _browserWidthShare, MinBrowserWidth, Math.Max(MinBrowserWidth, width * 0.40));
+        var leftPanelBudget = Math.Max(MinNavWidth + MinBrowserWidth, width - MinDetailWidth);
+        var extraNav = _navWidth - MinNavWidth;
+        var extraBrowser = _browserWidth - MinBrowserWidth;
+        var extraBudget = Math.Max(0, leftPanelBudget - MinNavWidth - MinBrowserWidth);
+        var extras = extraNav + extraBrowser;
+        if (extras > extraBudget && extras > 0)
+        {
+            var scale = extraBudget / extras;
+            _navWidth = MinNavWidth + extraNav * scale;
+            _browserWidth = MinBrowserWidth + extraBrowser * scale;
+        }
+        _layoutReferenceWidth = width;
         ApplyLayout();
     }
 
@@ -1205,6 +1239,10 @@ public partial class MainWindow : Window
         _draggingNav = false;
         _draggingBrowser = false;
         pointer.Capture(null);
+        var width = Math.Max(Width, 1);
+        _navWidthShare = Math.Clamp(_navWidth / width, 0.10, 0.30);
+        _browserWidthShare = Math.Clamp(_browserWidth / width, 0.12, 0.40);
+        _layoutReferenceWidth = width;
         PersistLayout();
     }
 
