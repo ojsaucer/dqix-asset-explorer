@@ -510,7 +510,12 @@ internal static class Program
     private static void GenerateWorkspace(string scriptPath, string outputPath)
     {
         using var shell = PowerShell.Create();
-        shell.AddScript("Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force; . $args[0] -OutputPath $args[1] -Seed 20270102 -Force")
+        // Set-ExecutionPolicy is a Windows-only cmdlet in PowerShell 7 and throws
+        // PlatformNotSupportedException on Linux, where script policy is not enforced.
+        var bypassPolicy = OperatingSystem.IsWindows()
+            ? "Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force; "
+            : "";
+        shell.AddScript(bypassPolicy + ". $args[0] -OutputPath $args[1] -Seed 20270102 -Force")
             .AddArgument(scriptPath)
             .AddArgument(outputPath);
         shell.Invoke();
