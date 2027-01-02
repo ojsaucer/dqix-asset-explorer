@@ -166,8 +166,16 @@ if (Test-Path -LiteralPath $project -PathType Leaf) {
 
 # Every full-gate run gets its own short test output root, so two runs on one machine (the CI
 # runner and a local gate, or two local gates) cannot clear each other's same-tag run folders.
+$configuredTestOutputBase = [string]$env:DQIX_GATE_TEST_OUTPUT_BASE
 $localAppDataPath = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
-$gateOutputBase = if ([string]::IsNullOrWhiteSpace($localAppDataPath)) { [IO.Path]::GetTempPath().TrimEnd('\', '/') } else { Join-Path $localAppDataPath 'Temp' }
+$gateOutputBase = if (![string]::IsNullOrWhiteSpace($configuredTestOutputBase)) {
+    [IO.Path]::GetFullPath($configuredTestOutputBase)
+} elseif ([string]::IsNullOrWhiteSpace($localAppDataPath)) {
+    [IO.Path]::GetTempPath().TrimEnd('\', '/')
+} else {
+    Join-Path $localAppDataPath 'Temp'
+}
+New-Item -ItemType Directory -Path $gateOutputBase -Force | Out-Null
 $testOutputRoot = Join-Path $gateOutputBase ('dqix-g-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
 New-Item -ItemType Directory -Path $testOutputRoot -Force | Out-Null
 $previousTestOutputRoot = $env:DQIX_TEST_OUTPUT_ROOT
