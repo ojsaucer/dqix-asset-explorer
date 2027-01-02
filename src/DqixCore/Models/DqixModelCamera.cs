@@ -9,9 +9,15 @@ public sealed class DqixModelCamera
     public double FieldOfView = 45;
     public double NearFactor = 0.01, FarFactor = 100;
     const double PitchLimit = 1.4;
-    Vector3 Offset() => new Vector3((float)(Math.Sin(Yaw) * Math.Cos(Pitch) * Distance),
-        (float)(Math.Sin(Pitch) * Distance), (float)(Math.Cos(Yaw) * Math.Cos(Pitch) * Distance));
-    public Vector3 Position => Center + Offset();
+    Vector3 Offset()
+    {
+        return new Vector3((float)(Math.Sin(Yaw) * Math.Cos(Pitch) * Distance),
+            (float)(Math.Sin(Pitch) * Distance), (float)(Math.Cos(Yaw) * Math.Cos(Pitch) * Distance));
+    }
+    public Vector3 Position
+    {
+        get { return Center + Offset(); }
+    }
     public void Orbit(double horizontal, double vertical) { Yaw += horizontal; Pitch = Math.Max(-PitchLimit, Math.Min(PitchLimit, Pitch + vertical)); }
     public const double MinDistanceFactor = 0.02;
     public const double MaxDistanceFactor = 20.0;
@@ -44,5 +50,8 @@ public sealed class DqixModelCamera
             if (!(Distance > 0) || Distance >= Radius) return baseNear;
             return Math.Max(floor, Math.Min(baseNear, Distance * CloseNearFraction)); }
     }
-    public double Far => Math.Max(Near * 2, Radius * FarFactor);
+    public double Far
+    {
+        get { return Math.Max(Near * 2, Radius * FarFactor); }
+    }
 }

@@ -65,14 +65,14 @@ $instance<bind_material><technique_common><instance_material symbol="symbol" tar
 function Render($mesh,$name){
     $bounds=$mesh.Bounds
     $camera=[DqixModelCamera]::new()
-    $camera.Center=[Windows.Media.Media3D.Point3D]::new($bounds.X+$bounds.SizeX/2,$bounds.Y+$bounds.SizeY/2,$bounds.Z+$bounds.SizeZ/2)
+    $camera.Center=[System.Numerics.Vector3]::new([single]($bounds.X+$bounds.SizeX/2),[single]($bounds.Y+$bounds.SizeY/2),[single]($bounds.Z+$bounds.SizeZ/2))
     $camera.Radius=[Math]::Sqrt($bounds.SizeX*$bounds.SizeX+$bounds.SizeY*$bounds.SizeY+$bounds.SizeZ*$bounds.SizeZ)/2
     $camera.Reset(256.0/192)
     $options=[DqixModelRasterOptions]::new()
     $frame=[DqixModelFrame]::new(256,192,$options.BackgroundR,$options.BackgroundG,$options.BackgroundB)
     $textures=[Collections.Generic.Dictionary[string,DqixModelTexture]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach($part in $mesh.Parts){
-        if($part.TexturePath -and !$textures.ContainsKey($part.TexturePath)){$textures.Add($part.TexturePath,[DqixModelTexture]::FromFile($part.TexturePath))}
+        if($part.TexturePath -and !$textures.ContainsKey($part.TexturePath)){$textures.Add($part.TexturePath,[DqixModelWindowsGeometry]::LoadTexture($part.TexturePath))}
     }
     $lookup=[Func[DqixModelPart,DqixModelTexture]]{param($part) if($part.TexturePath -and $textures.ContainsKey($part.TexturePath)){return $textures[$part.TexturePath]};return $null}
     $triangles=[DqixModelRasterizer]::Render($frame,$camera,$mesh.Parts,$lookup,$options,$token)
@@ -84,7 +84,7 @@ function Render($mesh,$name){
     $session=[Dqix.ModelSession.DqixModelPreviewSession]::new()
     $session.Fit([Dqix.ModelSession.DqixModelSessionVector3]::new($camera.Center.X,$camera.Center.Y,$camera.Center.Z),$camera.Radius,256.0/192)
     $sharedCamera=[DqixModelCamera]::new()
-    $sharedCamera.Center=[Windows.Media.Media3D.Point3D]::new($session.Camera.Center.X,$session.Camera.Center.Y,$session.Camera.Center.Z)
+    $sharedCamera.Center=[System.Numerics.Vector3]::new([single]$session.Camera.Center.X,[single]$session.Camera.Center.Y,[single]$session.Camera.Center.Z)
     $sharedCamera.Radius=$session.Camera.Radius;$sharedCamera.Distance=$session.Camera.Distance
     $sharedCamera.Yaw=$session.Camera.Yaw;$sharedCamera.Pitch=$session.Camera.Pitch
     $sharedCamera.FieldOfView=$session.Camera.FieldOfView;$sharedCamera.NearFactor=$session.Camera.NearFactor;$sharedCamera.FarFactor=$session.Camera.FarFactor
@@ -94,7 +94,10 @@ function Render($mesh,$name){
     for($pixelOffset=0;$pixelOffset -lt $frame.Pixels.Length;$pixelOffset++){if($frame.Pixels[$pixelOffset] -ne $sharedFrame.Pixels[$pixelOffset]){$pixelDifferences++}}
     Assert ($name+' shared session fixed-scene pixels are identical') ($pixelDifferences -eq 0)
     Write-Host ("PIXEL PARITY {0}: differingBytes={1}; pixels={2}" -f $name,$pixelDifferences,($frame.Width*$frame.Height))
-    $bitmap=$frame.ToBitmap()
+    $bitmap=[Drawing.Bitmap]::new($frame.Width,$frame.Height,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $bitmapRect=[Drawing.Rectangle]::new(0,0,$frame.Width,$frame.Height)
+    $bitmapData=$bitmap.LockBits($bitmapRect,[Drawing.Imaging.ImageLockMode]::WriteOnly,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    try{[Runtime.InteropServices.Marshal]::Copy($frame.Pixels,0,$bitmapData.Scan0,$frame.Pixels.Length)}finally{$bitmap.UnlockBits($bitmapData)}
     try{$bitmap.Save((Join-Path $run ($name+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$bitmap.Dispose()}
 }
 $square='0 0 0 2 0 0 2 2 0 0 2 0'
@@ -112,7 +115,7 @@ foreach($axis in 0..2){foreach($reverse in @($false,$true)){foreach($rotation in
     $part=$m.Parts[0];$area=0.0
     for($i=0;$i -lt 6;$i+=3){
         $a=$part.Positions[$part.Indices[$i]];$b=$part.Positions[$part.Indices[$i+1]];$c=$part.Positions[$part.Indices[$i+2]]
-        $area+=[Windows.Media.Media3D.Vector3D]::CrossProduct(($b-$a),($c-$a)).Length/2
+        $area+=[System.Numerics.Vector3]::Cross(($b-$a),($c-$a)).Length()/2
     }
     Assert "Planar interior diagonal preserved $axis/$reverse/$rotation" ($m.ConcaveQuads -eq 1 -and $m.NonplanarQuads -eq 0 -and [Math]::Abs($area-1) -lt 1e-12)
 }}}
@@ -162,7 +165,7 @@ Reject 'Larger number bound is not applied to geometry positions' (Fixture '0 0 
 $parent='1 0 0 3 0 1 0 4 0 0 1 5 0 0 0 1'
 $inverseParent='1 0 0 -3 0 1 0 -4 0 0 1 -5 0 0 0 1'
 $m=Read 'static-parent' (Fixture $square $identity $inverseParent $parent)
-Assert 'Parent transforms are read directly from ancestry' ($m.JointStaticAbove[0].OffsetX -eq 3 -and $m.JointStaticAbove[0].OffsetY -eq 4 -and $m.JointStaticAbove[0].OffsetZ -eq 5)
+Assert 'Parent transforms are read directly from ancestry' ($m.JointStaticAbove[0].M41 -eq 3 -and $m.JointStaticAbove[0].M42 -eq 4 -and $m.JointStaticAbove[0].M43 -eq 5)
 # Single-frame clips are accepted: one sample at time zero parses, poses, and carries no rate.
 $singleLibrary=@"
 <library_animations><animation id="anim0">
@@ -227,7 +230,7 @@ Assert 'Restoring rest with a missing base texture never adopts the pattern path
 # Non-extension material (flag bit 0 clear) still applies BTA0 scale/translation: native sbc.c/nsbta.c
 # writes the animated texture matrix and sets TEXMTX_SET for every material named by the BTA0.
 $btaPart=[DqixModelPart]::new();$btaPart.MaterialIndex=0;$btaPart.MaterialName='nonext';$btaPart.HasFlatColor=$true;$btaPart.FlatR=10;$btaPart.FlatG=20;$btaPart.FlatB=30
-foreach($uv in @(@(0.25,0.5),@(0.75,0.5),@(0.5,0.75))){$btaPart.UV.Add([Windows.Point]::new($uv[0],$uv[1]))}
+foreach($uv in @(@(0.25,0.5),@(0.75,0.5),@(0.5,0.75))){$btaPart.UV.Add([System.Numerics.Vector2]::new([single]$uv[0],[single]$uv[1]))}
 $btaAddr=[DqixModelResources+Addressing]::new();$btaAddr.Width=32;$btaAddr.Height=16;$btaAddr.Flags=0;$btaAddr.TransformResolved=$true;$btaPart.Address=$btaAddr
 $btaMesh=[DqixModelMesh]::new();$btaMesh.Parts.Add($btaPart)
 $btaTrack=[DqixModelMaterialTrack]::new();$btaTrack.Material='nonext';$btaTrack.Frames=2;$btaTrack.UV=$true

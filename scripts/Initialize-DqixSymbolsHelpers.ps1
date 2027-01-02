@@ -15,7 +15,7 @@ function Get-DqixSymbolsHelperFingerprint([string[]]$Paths){
 $helpers=@('DqixMovieTools.cs','DqixMobiclip.cs','DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixExportRules.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixAllFilesBrowser.cs','DqixResourceAccess.cs','DqixWork.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
      'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixNarc.cs','DqixLzDecompressor.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixAreaModelManifest.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelPreviewSession.cs','DqixModelPreview.cs','DqixEmptyGeometryLabelCatalog.cs','DqixThumbnailIdentity.cs','DqixThumbnailGenerator.cs','DqixThumbnailMasterStore.cs','DqixThumbnailCache.cs','DqixThumbnailScheduler.cs','DqixModelRaster.cs','DqixPlayerAnimationSampler.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixNestedMemberData.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs',
      'DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixPlayerStage0.cs','DqixPlayerStage0Panel.cs','DqixPlayerStage1.cs','DqixAudioBrowser.cs','DqixAudioInventory.cs','DqixPlayerPreview.cs','DqixPlayerAssemblyEvidence.cs','DqixAssetCoverage.cs')
-$helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs','DqixGameplayData.cs','DqixCovGapExports.cs','DqixPreparationFiles.cs','DqixModelOptions.cs','DqixModelGeometryTypes.cs','DqixPackageZip.cs','DqixDecompReference.cs','DqixMonsterRelationshipProvider.cs','DqixPreparationCache.cs','DqixDatabaseSchema.cs','DqixResearchWindow.cs','DqixMovieResource.cs','DqixCollisionView.cs')
+$helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs','DqixGameplayData.cs','DqixCovGapExports.cs','DqixPreparationFiles.cs','DqixModelOptions.cs','DqixModelBounds3.cs','DqixModelGeometryTypes.cs','DqixModelCamera.cs','DqixModelFrame.cs','DqixModelMaterialTrack.cs','DqixModelTexture.cs','DqixModelWindowsGeometry.cs','DqixNsbtxBanks.cs','DqixThumbnailPolicies.cs','DqixRelationMemberData.cs','DqixNsbmdModel.cs','DqixNsbmdReader.cs','DqixPackageZip.cs','DqixDecompReference.cs','DqixMonsterRelationshipProvider.cs','DqixPreparationCache.cs','DqixDatabaseSchema.cs','DqixResearchWindow.cs','DqixMovieResource.cs','DqixCollisionView.cs')
 $csSourcePaths = @{
     'DqixAdditiveCohort.cs' = 'src\DqixDesktop\Analysis\DqixAdditiveCohort.cs';
     'DqixAllFilesBrowser.cs' = 'src\DqixDesktop\Shell\DqixAllFilesBrowser.cs';
@@ -62,7 +62,18 @@ $csSourcePaths = @{
     'DqixModelGeometry.cs' = 'src\DqixDesktop\Models\DqixModelGeometry.cs';
     'DqixModelPreviewSession.cs' = 'src\DqixModelSession\DqixModelPreviewSession.cs';
     'DqixModelOptions.cs' = 'src\DqixCore\Models\DqixModelOptions.cs';
+    'DqixModelBounds3.cs' = 'src\DqixCore\Models\DqixModelBounds3.cs';
+    'DqixModelWindowsGeometry.cs' = 'src\DqixDesktop\Models\DqixModelWindowsGeometry.cs';
     'DqixModelGeometryTypes.cs' = 'src\DqixCore\Models\DqixModelGeometryTypes.cs';
+    'DqixModelCamera.cs' = 'src\DqixCore\Models\DqixModelCamera.cs';
+    'DqixModelFrame.cs' = 'src\DqixCore\Models\DqixModelFrame.cs';
+    'DqixModelMaterialTrack.cs' = 'src\DqixCore\Models\DqixModelMaterialTrack.cs';
+    'DqixModelTexture.cs' = 'src\DqixCore\Models\DqixModelTexture.cs';
+    'DqixThumbnailPolicies.cs' = 'src\DqixCore\Models\DqixThumbnailPolicies.cs';
+    'DqixRelationMemberData.cs' = 'src\DqixCore\Data\DqixRelationMemberData.cs';
+    'DqixNsbmdModel.cs' = 'src\DqixCore\Models\DqixNsbmdModel.cs';
+    'DqixNsbmdReader.cs' = 'src\DqixCore\Models\DqixNsbmdReader.cs';
+    'DqixNsbtxBanks.cs' = 'src\DqixCore\Models\DqixNsbtxBanks.cs';
     'DqixPackageZip.cs' = 'src\DqixDesktop\Containers\DqixPackageZip.cs';
     'DqixModelPreview.cs' = 'src\DqixDesktop\Models\DqixModelPreview.cs';
     'DqixEmptyGeometryLabelCatalog.cs' = 'src\DqixDesktop\Models\DqixEmptyGeometryLabelCatalog.cs';

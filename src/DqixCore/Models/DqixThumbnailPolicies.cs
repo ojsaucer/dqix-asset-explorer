@@ -52,7 +52,10 @@ public sealed class DqixThumbnailRenderOptions
     public bool HonorDoubleSided = true;
     public bool DrawTextured = true;
 
-    public static DqixThumbnailRenderOptions CanonicalMaster() => new();
+    public static DqixThumbnailRenderOptions CanonicalMaster()
+    {
+        return new DqixThumbnailRenderOptions();
+    }
 
     public string CanonicalText()
     {

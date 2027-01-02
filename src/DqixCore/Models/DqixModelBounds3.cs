@@ -6,10 +6,14 @@ public struct DqixModelBounds3
 {
     double x, y, z, sx, sy, sz;
     bool empty;
-    public double X => x; public double Y => y; public double Z => z;
-    public double SizeX => sx; public double SizeY => sy; public double SizeZ => sz;
-    public bool IsEmpty => empty;
-    public static DqixModelBounds3 Empty => new DqixModelBounds3 { empty = true };
+    public double X { get { return x; } }
+    public double Y { get { return y; } }
+    public double Z { get { return z; } }
+    public double SizeX { get { return sx; } }
+    public double SizeY { get { return sy; } }
+    public double SizeZ { get { return sz; } }
+    public bool IsEmpty { get { return empty; } }
+    public static DqixModelBounds3 Empty { get { return new DqixModelBounds3 { empty = true }; } }
     public DqixModelBounds3(double x, double y, double z, double sizeX, double sizeY, double sizeZ)
     { this.x=x; this.y=y; this.z=z; sx=sizeX; sy=sizeY; sz=sizeZ; empty=false; }
     public void Union(Vector3 point)

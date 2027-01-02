@@ -11,18 +11,22 @@ using System.Windows.Media.Media3D;
 // System.Numerics; WPF presenter calls are converted only at their call boundary.
 internal static class DqixModelWindowsGeometry
 {
-    internal static Vector3 ToVector3(Point3D value) => new Vector3((float)value.X, (float)value.Y, (float)value.Z);
-    internal static Point3D ToPoint3D(Vector3 value) => new Point3D(value.X, value.Y, value.Z);
-    internal static Vector3 ToVector3(Vector3D value) => new Vector3((float)value.X, (float)value.Y, (float)value.Z);
-    internal static Vector3D ToVector3D(Vector3 value) => new Vector3D(value.X, value.Y, value.Z);
-    internal static Vector2 ToVector2(System.Windows.Point value) => new Vector2((float)value.X, (float)value.Y);
-    internal static System.Windows.Point ToPoint(Vector2 value) => new System.Windows.Point(value.X, value.Y);
-    internal static Matrix4x4 ToMatrix4x4(Matrix3D m) => new Matrix4x4(
-        (float)m.M11,(float)m.M12,(float)m.M13,(float)m.M14,(float)m.M21,(float)m.M22,(float)m.M23,(float)m.M24,
-        (float)m.M31,(float)m.M32,(float)m.M33,(float)m.M34,(float)m.OffsetX,(float)m.OffsetY,(float)m.OffsetZ,(float)m.M44);
-    internal static Matrix3D ToMatrix3D(Matrix4x4 m) => new Matrix3D(
-        m.M11,m.M12,m.M13,m.M14,m.M21,m.M22,m.M23,m.M24,m.M31,m.M32,m.M33,m.M34,m.M41,m.M42,m.M43,m.M44);
-    internal static Rect3D ToRect3D(DqixModelBounds3 b) => b.IsEmpty ? Rect3D.Empty : new Rect3D(b.X,b.Y,b.Z,b.SizeX,b.SizeY,b.SizeZ);
+    internal static Vector3 ToVector3(Point3D value) { return new Vector3((float)value.X, (float)value.Y, (float)value.Z); }
+    internal static Point3D ToPoint3D(Vector3 value) { return new Point3D(value.X, value.Y, value.Z); }
+    internal static Vector3 ToVector3(Vector3D value) { return new Vector3((float)value.X, (float)value.Y, (float)value.Z); }
+    internal static Vector3D ToVector3D(Vector3 value) { return new Vector3D(value.X, value.Y, value.Z); }
+    internal static Vector2 ToVector2(System.Windows.Point value) { return new Vector2((float)value.X, (float)value.Y); }
+    internal static System.Windows.Point ToPoint(Vector2 value) { return new System.Windows.Point(value.X, value.Y); }
+    internal static Matrix4x4 ToMatrix4x4(Matrix3D m)
+    {
+        return new Matrix4x4((float)m.M11,(float)m.M12,(float)m.M13,(float)m.M14,(float)m.M21,(float)m.M22,(float)m.M23,(float)m.M24,
+            (float)m.M31,(float)m.M32,(float)m.M33,(float)m.M34,(float)m.OffsetX,(float)m.OffsetY,(float)m.OffsetZ,(float)m.M44);
+    }
+    internal static Matrix3D ToMatrix3D(Matrix4x4 m)
+    {
+        return new Matrix3D(m.M11,m.M12,m.M13,m.M14,m.M21,m.M22,m.M23,m.M24,m.M31,m.M32,m.M33,m.M34,m.M41,m.M42,m.M43,m.M44);
+    }
+    internal static Rect3D ToRect3D(DqixModelBounds3 b) { return b.IsEmpty ? Rect3D.Empty : new Rect3D(b.X,b.Y,b.Z,b.SizeX,b.SizeY,b.SizeZ); }
     internal static DqixModelTexture LoadTexture(string path)
     {
         using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
@@ -30,7 +34,7 @@ internal static class DqixModelWindowsGeometry
     }
     internal static DqixModelTexture LoadTextureFromBitmap(Bitmap source)
     {
-        if (source == null) throw new ArgumentNullException(nameof(source));
+        if (source == null) throw new ArgumentNullException("source");
         Bitmap copy = null;
         try
         {
@@ -61,7 +65,7 @@ internal static class DqixModelWindowsGeometry
     }
     internal static Bitmap ToBitmap(DqixModelFrame frame)
     {
-        if (frame == null) throw new ArgumentNullException(nameof(frame));
+        if (frame == null) throw new ArgumentNullException("frame");
         var bitmap = new Bitmap(frame.Width, frame.Height, PixelFormat.Format32bppArgb);
         var rect = new Rectangle(0, 0, frame.Width, frame.Height);
         var data = bitmap.LockBits(rect, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);

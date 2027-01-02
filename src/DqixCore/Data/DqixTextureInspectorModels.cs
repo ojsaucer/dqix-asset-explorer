@@ -58,6 +58,9 @@ public sealed class DqixTextureInspectorPalette
     public byte[] NativeNameBytes = Array.Empty<byte>();
     public byte[] NativeData = Array.Empty<byte>();
     public int NativeOffset;
+    // Packed display colours used by the Avalonia inspector. Kept on the verified palette facts
+    // so the view does not need to decode stored palette bytes independently.
+    public uint[] RgbaEntries = Array.Empty<uint>();
 }
 
 public sealed class DqixTextureInspectorTexture

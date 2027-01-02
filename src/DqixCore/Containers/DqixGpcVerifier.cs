@@ -9,7 +9,15 @@ public static class DqixGpcVerifier
 {
     static DqixGpcVerifier()
     {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        // .NET Core needs the optional code-pages provider; .NET Framework already includes
+        // the legacy code pages and does not reference that provider assembly.
+        Type providerType = Type.GetType("System.Text.CodePagesEncodingProvider, System.Text.Encoding.CodePages", false);
+        if (providerType != null)
+        {
+            object provider = providerType.GetProperty("Instance").GetValue(null, null);
+            System.Reflection.MethodInfo register = typeof(Encoding).GetMethod("RegisterProvider");
+            if (provider != null && register != null) register.Invoke(null, new object[] { provider });
+        }
     }
 
     public sealed class Member
