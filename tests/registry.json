@@ -31,22 +31,42 @@
                   "validation",
                   "general"
               ],
-    "Tests":  [                    {
-                      "Name": "tests/agent1/Test-DqixEglContracts.ps1",
-                      "Area": "graphics",
-                      "Classification": "rom-free",
-                      "Gate": true,
-                      "Prerequisites": [],
-                      "Params": { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
-                      "Evidence": { "Command": "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixEglContracts.ps1", "Result": "PASS", "Date": "2027-01-01" },
-                      "Note": "Tests platform context selection, fake-context proc loading and named missing symbols, plus nonzero VAO create/use/delete ordering without opening a native context."
-                    },                  {
+    "Tests":  [
+                  {
+                      "Name":  "tests/agent1/Test-DqixEglContracts.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixEglContracts.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2027-01-01"
+                                   },
+                      "Note":  "Tests platform context selection, fake-context proc loading and named missing symbols, plus nonzero VAO create/use/delete ordering without opening a native context."
+                  },
+                  {
                       "Name":  "tests/Test-DqixNestedMemberData.ps1",
                       "Area":  "archive",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": true, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  true,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "OptionalInputs":  true,
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixNestedMemberData.ps1",
@@ -54,13 +74,21 @@
                                        "Date":  "2026-12-31"
                                    },
                       "Note":  "Checks plain and packed nested-member ranges, exact stored bytes and explicit unavailable state. Optional RomPath runs six real monster-asset relations and writes evidence; no ROM is required by the gate run."
-                  }, {
+                  },
+                  {
                       "Name":  "tests/agent2/Test-DqixPortablePayload.ps1",
                       "Area":  "release",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixPortablePayload.ps1",
                                        "Result":  "PASS",
@@ -68,14 +96,26 @@
                                        "DurationSeconds":  180
                                    },
                       "Note":  "The suite inspects the launcher PE payload and exercises its fresh, stale and corrupt-folder extraction plus the Avalonia FFmpeg payload probe without a UI. Normal product-window rendering remains a manual check."
-                  }, {
+                  },
+                  {
                       "Name":  "tests/agent1/Test-DqixCandidateBatchSelector.ps1",
                       "Area":  "preparation",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Evidence":  { "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixCandidateBatchSelector.ps1", "Result":  "PASS", "Date":  "2026-12-31" },
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixCandidateBatchSelector.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31"
+                                   },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Note":  "Checks absolute and relative prepared-workspace manifest paths and requires a loud requested-versus-selected count error when the candidate batch selector returns zero contexts."
                   },
                   {
@@ -99,7 +139,11 @@
                       "Area":  "export",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Evidence":  { "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixConvertedExportHashCheck.ps1", "Result":  "PASS", "Date":  "2026-12-31" },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixConvertedExportHashCheck.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31"
+                                   },
                       "Prerequisites":  [
 
                                         ],
@@ -116,7 +160,11 @@
                       "Area":  "shell",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Evidence":  { "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixViewerOffThreadDispose.ps1", "Result":  "PASS", "Date":  "2026-12-31" },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixViewerOffThreadDispose.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31"
+                                   },
                       "Prerequisites":  [
 
                                         ],
@@ -939,8 +987,15 @@
                       "Area":  "maps",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixMapConversionCache.ps1",
                                        "Result":  "PASS",
@@ -2113,7 +2168,9 @@
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
+                      "Prerequisites":  [
+
+                                        ],
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
@@ -2154,7 +2211,9 @@
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
+                      "Prerequisites":  [
+
+                                        ],
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
@@ -2173,7 +2232,9 @@
                       "Area":  "graphics",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
+                      "Prerequisites":  [
+
+                                        ],
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
@@ -2283,13 +2344,15 @@
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
+                      "Prerequisites":  [
+
+                                        ],
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
                                      "Workspace":  false,
                                      "UiSwitch":  false
-                                  },
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixEmptyGeometryLabels.ps1",
                                        "Result":  "PASS",
@@ -2340,32 +2403,41 @@
                                    },
                       "Note":  "Headless Phase 4 shared thumbnail scheduler contract check with a fake generator probe: five-level priority order and FIFO, identity deduplication and multi-subscriber sharing, reprioritization, cache-first hits and CacheOnly misses, unavailable records with fingerprint retry, cancellation without failure sentinels, pause/resume, ClearQueued, bounded queue drop order, graceful shutdown, worker defaults/configuration, and the shared host lease."
                   },
-                   {
-                       "Name":  "tests/agent3/Test-DqixMaterialAnimationClipIdentity.ps1",
-                       "Area":  "model",
-                       "Classification":  "rom-free",
-                       "Gate":  true,
-                       "Prerequisites":  [],
-                       "Params":  {
-                                      "RomPath":  false,
-                                      "Checkpoint":  false,
-                                      "Workspace":  false,
-                                      "UiSwitch":  false
-                                  },
-                       "Evidence":  {
-                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixMaterialAnimationClipIdentity.ps1",
-                                        "Result":  "PASS",
-                                        "Date":  "2026-12-31"
-                                    },
-                       "Note":  "Checks clip-specific material track selection, verified Admire Stand channel values, action-track selection, missing-clip refusal, and the legacy no-clip overload."
-                   },
+                  {
+                      "Name":  "tests/agent3/Test-DqixMaterialAnimationClipIdentity.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixMaterialAnimationClipIdentity.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31"
+                                   },
+                      "Note":  "Checks clip-specific material track selection, verified Admire Stand channel values, action-track selection, missing-clip refusal, and the legacy no-clip overload."
+                  },
                   {
                       "Name":  "tests/agent3/Test-DqixMonsterTextureTabWiring.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixMonsterTextureTabWiring.ps1",
                                        "Result":  "PASS",
@@ -2378,8 +2450,15 @@
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixMonsterExportPackage.ps1",
                                        "Result":  "PASS",
@@ -2392,8 +2471,15 @@
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixTextureInspectorShell.ps1",
                                        "Result":  "PASS",
@@ -2406,8 +2492,15 @@
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixTextureSelectionZoom.ps1",
                                        "Result":  "PASS",
@@ -2421,8 +2514,15 @@
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixMonsterGridDensity.ps1",
                                        "Result":  "PASS",
@@ -3359,7 +3459,9 @@
                       "Area":  "preparation",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
+                      "Prerequisites":  [
+
+                                        ],
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
@@ -3437,26 +3539,9 @@
                       "Area":  "graphics",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
-                      "Params":  {
-                                     "RomPath":  false,
-                                     "Checkpoint":  false,
-                                     "Workspace":  false,
-                                     "UiSwitch":  false
-                                 },
-                      "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\tests\\Test-DqixPreviewSession.ps1",
-                                       "Result":  "PASS",
-                                       "Date":  "2027-01-01"
-                                   },
-                      "Note":  "ROM-free shared preview-session contract test; verifies input rejection, settings propagation, framing, and perspective projection/pixel parity."
-                  },
-                  {
-                      "Name":  "tests/Test-DqixPreviewSession.ps1",
-                      "Area":  "graphics",
-                      "Classification":  "rom-free",
-                      "Gate":  true,
-                      "Prerequisites":  [],
+                      "Prerequisites":  [
+
+                                        ],
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
@@ -4687,7 +4772,7 @@
                                      "BatchReport":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixNativeCandidateBindings.ps1 -PatternPaths <10-real-nsbtp> -BatchReport <200-context-json>",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixNativeCandidateBindings.ps1 -PatternPaths \u003c10-real-nsbtp\u003e -BatchReport \u003c200-context-json\u003e",
                                        "Result":  "PASS: 10 real BTP0 contexts / 933 references; 200/200 contexts exact, 566/566 PNGs pixel-equal; a001449 five outputs exact and pixel-equal.",
                                        "Date":  "2026-12-29",
                                        "DurationSeconds":  4.0
@@ -4804,32 +4889,36 @@
                       "Area":  "shell",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
+                      "Prerequisites":  [
+
+                                        ],
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
                                      "Workspace":  false,
                                      "UiSwitch":  false
-                                  },
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixFirstRunHandoff.ps1",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-31"
                                    },
-                      "Note":  "Offscreen synthetic prepared build exercises the same WorkspaceDiscovery handoff used after RomPicker, loads the build's Monster and texture catalogs into the main-window view model, verifies LastWorkspace points to the build, and checks returning-workspace resolution."
+                      "Note":  "Offscreen synthetic prepared build exercises the same WorkspaceDiscovery handoff used after RomPicker, loads the build\u0027s Monster and texture catalogs into the main-window view model, verifies LastWorkspace points to the build, and checks returning-workspace resolution."
                   },
                   {
                       "Name":  "tests/agent2/Test-DqixPrepareDialogLayout.ps1",
                       "Area":  "shell",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
+                      "Prerequisites":  [
+
+                                        ],
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
                                      "Workspace":  false,
                                      "UiSwitch":  false
-                                  },
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixPrepareDialogLayout.ps1",
                                        "Result":  "PASS",
@@ -4851,8 +4940,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Evidence":  { "Command": "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixStartScreen.ps1", "Result": "PASS", "Date": "2026-12-31" },
-                      "Note":  "Compiles the real RomPicker source with stubs and checks the ROM/workspace fields, supported-ROM refusal, Prepare/Start, protected-path refusals, prepared workspace reuse, and Avalonia's first-run handoff to this existing preparation flow. No window is shown."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\scripts\\Test-DqixStartScreen.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-31"
+                                   },
+                      "Note":  "Compiles the real RomPicker source with stubs and checks the ROM/workspace fields, supported-ROM refusal, Prepare/Start, protected-path refusals, prepared workspace reuse, and Avalonia\u0027s first-run handoff to this existing preparation flow. No window is shown."
                   },
                   {
                       "Name":  "Test-DqixTextureViewer.ps1",
@@ -6318,7 +6411,11 @@
                       "Area":  "coverage",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Evidence":  { "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixCoverageCapabilityEvidence.ps1", "Result":  "PASS", "Date":  "2026-12-31" },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixCoverageCapabilityEvidence.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-26"
+                                   },
                       "Prerequisites":  [
 
                                         ],
@@ -6328,11 +6425,6 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixCoverageCapabilityEvidence.ps1",
-                                       "Result":  "PASS",
-                                       "Date":  "2026-12-26"
-                                   },
                       "Note":  "Self-test for Verify-DqixCoverageCapabilityEvidence.ps1. Builds synthetic ledgers and PNG files, checks each missing-evidence refusal and blank-PNG detection, and edits no real ledger. Measured 2026-12-26: SELF-TEST PASS checks=12. Not a gate suite (not listed in Test-DqixPublicReadiness.ps1)."
                   },
                   {
@@ -6451,8 +6543,15 @@
                       "Area":  "coverage",
                       "Classification":  "rom-free",
                       "Gate":  false,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Note":  "Validates the checked-in Apicula/native audit JSON aggregates and confirms unmeasured stage timing and non-comparable area timing remain explicit."
                   },
                   {
@@ -6460,8 +6559,15 @@
                       "Area":  "graphics",
                       "Classification":  "rom-free",
                       "Gate":  false,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Note":  "Synthetic matrix-equivalence regression for Avalonia System.Numerics camera view and projection math; kept outside the gate pending routine suite scheduling."
                   },
                   {
@@ -6643,8 +6749,15 @@
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixModelViewportSwitching.ps1",
                                        "Result":  "PASS",
@@ -6658,8 +6771,15 @@
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  false,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Evidence":  null,
                       "Note":  "Exercises repeated animated model swaps through the real DqixModelBrowser WGL viewport with the GPU grid enabled, covering the native grid draw and resource transition seen in the crash dump."
                   },
@@ -6686,7 +6806,9 @@
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
+                      "Prerequisites":  [
+
+                                        ],
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
@@ -6707,8 +6829,15 @@
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixRigOverlayContract.ps1",
                                        "Result":  "PASS",
@@ -6722,8 +6851,15 @@
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixBoneSelectionContract.ps1",
                                        "Result":  "PASS",
@@ -6737,8 +6873,15 @@
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent3\\Test-DqixRigPointerBounds.ps1",
                                        "Result":  "PASS",
@@ -6752,8 +6895,15 @@
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixMonsterIdentityContract.ps1",
                                        "Result":  "PASS",
@@ -6767,8 +6917,15 @@
                       "Area":  "model",
                       "Classification":  "rom-free",
                       "Gate":  true,
-                      "Prerequisites":  [],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\Test-DqixMonsterStatisticsContract.ps1",
                                        "Result":  "PASS",
@@ -6782,8 +6939,17 @@
                       "Area":  "model",
                       "Classification":  "real-checkpoint",
                       "Gate":  false,
-                      "Prerequisites":  [ "verified semantic-index.json from a prepared workspace" ],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false, "SemanticIndexPath": true, "EvidenceDirectory": true },
+                      "Prerequisites":  [
+                                            "verified semantic-index.json from a prepared workspace"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false,
+                                     "SemanticIndexPath":  true,
+                                     "EvidenceDirectory":  true
+                                 },
                       "Evidence":  null,
                       "Note":  "Prepared-semantic-index evidence run for 438 monster identity rows and duplicate explanations; writes four 1350x850 data-backed stills under the supplied evidence directory."
                   },
@@ -6792,8 +6958,17 @@
                       "Area":  "model",
                       "Classification":  "real-checkpoint",
                       "Gate":  false,
-                      "Prerequisites":  [ "verified semantic-index.json from a prepared workspace" ],
-                      "Params":  { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false, "SemanticIndexPath": true, "EvidenceDirectory": true },
+                      "Prerequisites":  [
+                                            "verified semantic-index.json from a prepared workspace"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false,
+                                     "SemanticIndexPath":  true,
+                                     "EvidenceDirectory":  true
+                                 },
                       "Evidence":  null,
                       "Note":  "Prepared-semantic-index evidence run for Slime, Dracky, and Atlas statistics groups, provenance, and unknown handling; writes 1350x850 cards and source values to the supplied evidence directory."
                   },
@@ -6813,6 +6988,22 @@
                                  },
                       "Evidence":  null,
                       "Note":  "GPU/software routed pixel parity on real prepared models and maps; kept outside the gate because it requires a prepared checkpoint and GPU."
+                  },
+                  {
+                      "Name":  "tests/agent1/Test-DqixPreviewCloseTeardown.ps1",
+                      "Area":  "model",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Prepared-workspace regression for closing the Avalonia preview: opens a loaded monster preview, closes it with the Files tab, and requires the old browser renderer to be cancelled, drained and disposed, the old host unsubscribed and detached, and a fresh host and browser to work after reopening."
                   }
               ],
     "Drivers":  [

@@ -151,6 +151,15 @@ public sealed class ModelViewport : Control
         return TryRenderGpu(_nativeModelScene, camera, options);
     }
 
+    public void ClearFrame()
+    {
+        _frame?.Dispose();
+        _frame = null;
+        _backend = "unavailable";
+        _reason = "No renderer frame has been presented.";
+        InvalidateVisual();
+    }
+
     public void PresentFrame(int width, int height, ReadOnlyMemory<byte> bgraPixels, string backend, string reason)
     {
         if (width <= 0 || height <= 0 || width > 8192 || height > 8192)

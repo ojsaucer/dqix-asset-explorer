@@ -606,6 +606,29 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         if (model is not null) SelectModelCode(Path.GetFileNameWithoutExtension(DqixSemanticEntity.FileNameOf(model.RelativePath)));
     }
 
+    public void ResetForClose()
+    {
+        if (_disposed) return;
+        CancelPlaybackForSelectionChange();
+        _viewport.ClearFrame();
+        _surfaceHighlightOverlay.Update(null, null, new HashSet<int>());
+        _pendingFrameClock = null;
+        _pendingFrameContextId = "";
+        _pendingClipSwitchClock = null;
+        _pendingClipSwitchName = "";
+        _pendingClipSwitchContextId = "";
+        _selectedContextId = "";
+        _clipsContextId = "";
+        _selectedEntity = null;
+        _pendingEntityId = "";
+        _pendingModelCode = "";
+        _animationList.Items.Clear();
+        RebuildClipButtons(Array.Empty<ClipChoice>());
+        _modelBaseNote = "";
+        _textureInspectorResult = null;
+        _rendererStatus.Text = "Renderer: unavailable";
+    }
+
     public void DisposeWorkflow()
     {
         if (_disposed) return;

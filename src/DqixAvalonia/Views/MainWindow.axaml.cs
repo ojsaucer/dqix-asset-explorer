@@ -187,20 +187,18 @@ public partial class MainWindow : Window
             _modelBrowser.ModelLoaded -= OnModelBrowserStateChanged;
             _modelBrowser.SelectionChanged -= OnModelBrowserStateChanged;
             _modelBrowser.IndexReadyChanged -= OnModelBrowserStateChanged;
-            _modelBrowser.Dispose();
-            _modelBrowser = null;
         }
+#endif
+        DisposeModelPreview();
+#if WINDOWS
         _modelStartup?.Dispose();
         _modelStartup = null;
 #endif
-        _monsterWorkflowHost?.DisposeWorkflow();
-        _monsterWorkflowHost = null;
         _mapSceneView?.Dispose();
         _mapSceneView = null;
         PersistLayout();
         _vm.FlushPreferences();
     }
-
     private void ApplyLayout()
     {
         _navColumn.Width = new GridLength(_navCollapsed ? 0 : _navWidth);
@@ -651,6 +649,53 @@ public partial class MainWindow : Window
         catch { }
     }
 
+    private void CloseModelPreview()
+    {
+#if WINDOWS
+        var browser = _modelBrowser;
+        if (browser is null) return;
+        browser.CancelPending();
+        browser.BeginCloseDrain();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!browser.IsQuiescent && clock.ElapsedMilliseconds < 5000)
+            Thread.Sleep(5);
+        browser.ClearRenderTarget();
+        _monsterWorkflowHost?.ResetForClose();
+        ModelWorkflowContainer.IsVisible = false;
+#else
+        _monsterWorkflowHost?.ResetForClose();
+        ModelWorkflowContainer.IsVisible = false;
+#endif
+    }
+
+    private void DisposeModelPreview()
+    {
+#if WINDOWS
+        var browser = _modelBrowser;
+        var host = _monsterWorkflowHost;
+        _modelBrowser = null;
+        _monsterWorkflowHost = null;
+        _modelBrowserInitializationStarted = false;
+        ModelWorkflowContainer.IsVisible = false;
+        if (browser is not null)
+        {
+            browser.CancelPending();
+            browser.BeginCloseDrain();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (!browser.IsQuiescent && clock.ElapsedMilliseconds < 5000)
+                Thread.Sleep(5);
+        }
+        host?.DisposeWorkflow();
+        ModelWorkflowContainer.Children.Clear();
+        browser?.Dispose();
+#else
+        var host = _monsterWorkflowHost;
+        _monsterWorkflowHost = null;
+        ModelWorkflowContainer.IsVisible = false;
+        host?.DisposeWorkflow();
+        ModelWorkflowContainer.Children.Clear();
+#endif
+    }
     private string SelectedModelCode()
     {
         var record = _vm.SelectedAsset?.Record;
@@ -717,7 +762,7 @@ public partial class MainWindow : Window
             MapViewSummaryText.Text = "Select a verified .amdj area to load its interactive scene.";
             return;
         }
-        MapViewSummaryText.Text = "Loading interactive map scene · " + requested;
+        MapViewSummaryText.Text = "Loading interactive map scene Â· " + requested;
         _ = _mapSceneView.SelectAreaAsync(requested);
     }
 
@@ -992,7 +1037,7 @@ public partial class MainWindow : Window
         {
             var captured = option;
             var isCurrent = ReferenceEquals(captured, _vm.SelectedSort);
-            var item = new MenuItem { Header = (isCurrent ? "✓  " : "    ") + captured.Label };
+            var item = new MenuItem { Header = (isCurrent ? "âœ“  " : "    ") + captured.Label };
             item.Click += (_, _) => _vm.SetSortCommand.Execute(captured.Key);
             flyout.Items.Add(item);
         }
@@ -1084,7 +1129,7 @@ public partial class MainWindow : Window
         try
         {
             var result = _modelBrowser.ExportGlb(destination);
-            _monsterWorkflowHost?.ShowStatusMessage($"Exported textured GLB: {Path.GetFileName(result.GlbPath)} · {result.GlbBytes:N0} bytes · {result.TexturedMaterials:N0} textured materials");
+            _monsterWorkflowHost?.ShowStatusMessage($"Exported textured GLB: {Path.GetFileName(result.GlbPath)} Â· {result.GlbBytes:N0} bytes Â· {result.TexturedMaterials:N0} textured materials");
             UiPerformance.Record(_vm.Title, _vm.IsSearchView ? "search" : _vm.CurrentCategoryId, "export", "model", ".glb",
                 "export", UiPerformance.ElapsedMs(exportClock), exportCold, result.TexturedMaterials, "exported", result.GlbPath);
         }
@@ -1107,8 +1152,8 @@ public partial class MainWindow : Window
         }
 
         var flyout = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
-        flyout.Items.Add(new MenuItem { Header = "DQIX · USA (prepared workspace)", IsEnabled = false });
-        var settings = new MenuItem { Header = "Workspace settings…" };
+        flyout.Items.Add(new MenuItem { Header = "DQIX Â· USA (prepared workspace)", IsEnabled = false });
+        var settings = new MenuItem { Header = "Workspace settingsâ€¦" };
         settings.Click += (_, _) =>
         {
             if (_vm.ShowSettingsCommand.CanExecute(null))

@@ -1,4 +1,4 @@
-﻿# DQIX modding workspace -- default-deny version control.
+# DQIX modding workspace -- default-deny version control.
 #
 # The workspace is ~53 GB / ~695k files, almost all of it derived output:
 # startup caches, test receipts, extracted libraries and the game ROM itself.
@@ -92,6 +92,8 @@
 /tests/agent2/DqixFirstRunHandoffOffscreen/obj/
 /tests/agent1/egl-contracts/bin/
 /tests/agent1/egl-contracts/obj/
+/tests/agent1/DqixPreviewCloseTeardown/bin/
+/tests/agent1/DqixPreviewCloseTeardown/obj/
 !/data/
 !/data/**
 
