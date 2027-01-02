@@ -112,6 +112,10 @@ public sealed class CatalogSnapshot
     public List<ResourceRecord> SearchPool { get; init; } = new();
     public Dictionary<string, ResourceRecord> RecordsById { get; init; } = new();
     public Dictionary<string, List<ResourceRecord>> ReferencesByRecordId { get; init; } = new();
+    /// <summary>Verified relation paths mapped to assets that use them, built once per catalog.</summary>
+    public Dictionary<string, List<ResourceRecord>> VerifiedRelationOwnersByPath { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Normalized inventory paths mapped to their first catalog record, preserving catalog order.</summary>
+    public Dictionary<string, ResourceRecord> InventoryRecordsByPath { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, double> TimingsMs { get; init; } = new();
     public List<string> Warnings { get; init; } = new();
     public int TextureCount { get; init; }
