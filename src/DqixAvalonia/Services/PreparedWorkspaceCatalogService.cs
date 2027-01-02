@@ -1116,7 +1116,9 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
                 ? "Verified"
                 : confidence.Equals("corroborated", StringComparison.OrdinalIgnoreCase)
                     ? "Corroborated"
-                    : confidence.Equals("inferred", StringComparison.OrdinalIgnoreCase) ? "Inferred" : "Unknown";
+                    : confidence.Equals("inferred", StringComparison.OrdinalIgnoreCase) ? "Inferred"
+                    : confidence.Equals("missing", StringComparison.OrdinalIgnoreCase) ? "Missing"
+                    : confidence.Equals("unsupported", StringComparison.OrdinalIgnoreCase) ? "Unsupported" : "Unknown";
             return (GetString(resource, "RelativePath") ?? "", GetString(evidence, "Source") ?? "Unknown (not recorded in semantic index)",
                 offset.Success ? offset.Groups[1].Value : "Unknown (not recorded in semantic index)", status,
                 string.Join("; ", new[] { record, GetString(evidence, "Note") }.Where(value => !string.IsNullOrWhiteSpace(value))));
@@ -1233,12 +1235,28 @@ public sealed class PreparedWorkspaceCatalogService : IAssetCatalogService
             }
 
             var iconBase = ExtractFileBase(iconPath);
-            if (string.IsNullOrEmpty(iconBase) || !spriteMap.TryGetValue(iconBase, out var parts) || parts.Count == 0)
+            List<ResourceRecord> ordered;
+            if (!string.IsNullOrEmpty(iconBase) && spriteMap.TryGetValue(iconBase, out var parts) && parts.Count > 0)
             {
-                continue;
+                ordered = OrderIconParts(parts);
+            }
+            else
+            {
+                // An ItemIcon may name the cached texture image directly; match that exact
+                // workspace path or asset ID when no sprite-bank part shares its file base.
+                var normalizedIcon = NormalizeRelative(iconPath);
+                var direct = textures.FirstOrDefault(texture =>
+                    string.Equals(NormalizeRelative(texture.PreviewPath), normalizedIcon, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(NormalizeRelative(texture.ThumbnailPath), normalizedIcon, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(texture.Id, "texture:" + iconBase, StringComparison.OrdinalIgnoreCase));
+                if (direct is null)
+                {
+                    continue;
+                }
+
+                ordered = new List<ResourceRecord> { direct };
             }
 
-            var ordered = OrderIconParts(parts);
             var best = ordered[0];
             entity.RelatedTextures.AddRange(ordered);
             entity.ThumbnailPath = best.ThumbnailPath;
