@@ -31,7 +31,17 @@
                   "validation",
                   "general"
               ],
-    "Tests":  [                    {
+    "Tests":  [
+                    {
+                      "Name": "tests/agent2/Test-DqixNestedStageDirectoryPromotion.ps1",
+                      "Area": "preparation",
+                      "Classification": "rom-free",
+                      "Gate": true,
+                      "Prerequisites": [],
+                      "Params": { "RomPath": false, "Checkpoint": false, "Workspace": false, "UiSwitch": false },
+                      "Evidence": { "Command": "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent2\\Test-DqixNestedStageDirectoryPromotion.ps1", "Result": "PASS", "Date": "2027-01-02", "DurationSeconds": 16 },
+                      "Note": "Proves nested staged outputs create their missing destination parent before promotion and that an unsatisfiable parent error remains visible without publishing partial output."
+                    }, {
                       "Name": "tests/agent1/Test-DqixEglContracts.ps1",
                       "Area": "graphics",
                       "Classification": "rom-free",

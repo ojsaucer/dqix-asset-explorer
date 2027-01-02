@@ -138,6 +138,19 @@ namespace Dqix.Preparation
             Directory.Move(TargetPath, PreviousPath);
         }
 
+        /// <summary>Promotes a complete staged directory, creating its destination parent when needed.</summary>
+        public static void PromoteStagedDirectory(string stagingPath, string targetPath)
+        {
+            if (String.IsNullOrWhiteSpace(stagingPath)) throw new ArgumentException("A staging directory is required.", "stagingPath");
+            if (String.IsNullOrWhiteSpace(targetPath)) throw new ArgumentException("A target directory is required.", "targetPath");
+
+            string staging = Path.GetFullPath(stagingPath);
+            string target = Path.GetFullPath(targetPath);
+            string parent = Path.GetDirectoryName(target);
+            if (!String.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+            Directory.Move(staging, target);
+        }
+
         /// <summary>The output is complete and recorded. The journal is removed; the kept output is not needed.</summary>
         public void Complete()
         {

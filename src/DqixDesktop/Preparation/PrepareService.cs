@@ -385,7 +385,7 @@ namespace Dqix.Preparation
                     // older one is kept aside until the record below is written.
                     transaction.KeepPrevious();
                     token.ThrowIfCancellationRequested();
-                    Directory.Move(staging, target);
+                    PreparationTransaction.PromoteStagedDirectory(staging, target);
                     targetIsOurs = true;
                 }
                 // The record is written last and in one step. It is the point where the output counts: a
