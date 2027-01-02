@@ -40,6 +40,7 @@ if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) { throw "Gate suite he
 . $helper
 . (Join-Path $Root 'ci\Invoke-DqixExclusive.ps1')
 $gateLock = Enter-DqixExclusive -Name 'gate' -Operation 'Run-DqixFullGate' -TimeoutSeconds $LockTimeoutSeconds
+try {
 $gatePlan = Get-DqixGateSuitePlan -RepoRoot $Root
 $suites = New-Object System.Collections.ArrayList
 foreach ($planSuite in @($gatePlan.Suites)) {
@@ -119,6 +120,65 @@ function Remove-DqixGateTestOutput([string]$Path, [string]$Base) {
     return $true
 }
 
+function ConvertTo-DqixProcessArgument([string]$Value) {
+    if ($Value.Length -gt 0 -and $Value -notmatch '[\s"]') { return $Value }
+    $quoted = New-Object Text.StringBuilder
+    [void]$quoted.Append([char]34)
+    $slashes = 0
+    foreach ($character in $Value.ToCharArray()) {
+        if ($character -eq [char]92) { $slashes++; continue }
+        if ($character -eq [char]34) {
+            for ($index = 0; $index -lt (2 * $slashes + 1); $index++) { [void]$quoted.Append([char]92) }
+            [void]$quoted.Append([char]34)
+            $slashes = 0
+            continue
+        }
+        for ($index = 0; $index -lt $slashes; $index++) { [void]$quoted.Append([char]92) }
+        [void]$quoted.Append($character)
+        $slashes = 0
+    }
+    for ($index = 0; $index -lt (2 * $slashes); $index++) { [void]$quoted.Append([char]92) }
+    [void]$quoted.Append([char]34)
+    return $quoted.ToString()
+}
+
+function Invoke-DqixCapturedProcess([string]$FilePath, [string[]]$ArgumentList, [string]$WorkingDirectory, [string]$Label) {
+    $startInfo = New-Object Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $FilePath
+    $startInfo.Arguments = (@($ArgumentList | ForEach-Object { ConvertTo-DqixProcessArgument ([string]$_) }) -join ' ')
+    $startInfo.WorkingDirectory = $WorkingDirectory
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $process = New-Object Diagnostics.Process
+    $process.StartInfo = $startInfo
+    try {
+        if (!$process.Start()) { throw "Could not start '$FilePath' for $Label." }
+        # Drain both redirected streams concurrently so a full pipe cannot block the child.
+        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+        $stderrTask = $process.StandardError.ReadToEndAsync()
+        $process.WaitForExit()
+        $stdoutText = $stdoutTask.GetAwaiter().GetResult()
+        $stderrText = $stderrTask.GetAwaiter().GetResult()
+        $exitCode = $process.ExitCode
+    } catch {
+        "GATE-BUILD launch/capture failure label=$Label file=$FilePath error=$($_.Exception.ToString())" |
+            Out-File -LiteralPath $Log -Append -Encoding utf8
+        throw
+    } finally {
+        $process.Dispose()
+    }
+    foreach ($line in ($stdoutText -split '\r?\n')) {
+        if ($line.Length -gt 0) { "  $Label $line" | Out-File -LiteralPath $Log -Append -Encoding utf8 }
+    }
+    foreach ($line in ($stderrText -split '\r?\n')) {
+        if ($line.Length -gt 0) { "  $Label STDERR: $line" | Out-File -LiteralPath $Log -Append -Encoding utf8 }
+    }
+    if ($exitCode -ne 0) { "GATE-BUILD child-exit label=$Label exit=$exitCode" | Out-File -LiteralPath $Log -Append -Encoding utf8 }
+    return [pscustomobject]@{ ExitCode = $exitCode; StandardOutput = $stdoutText; StandardError = $stderrText }
+}
+
 # Build the desktop app before the suites, for both Release output folders the suites read.
 $project = Join-Path $Root 'src\DqixDesktop\DqixDesktop.csproj'
 if (Test-Path -LiteralPath $project -PathType Leaf) {
@@ -126,18 +186,18 @@ if (Test-Path -LiteralPath $project -PathType Leaf) {
         elseif (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe')) { Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe' }
         else { $command = Get-Command 'dotnet' -ErrorAction SilentlyContinue; if ($command) { $command.Source } else { $null } }
     if (!$dotnet) { throw 'gate build: no dotnet SDK found. Install .NET SDK 10.0.405 or set DQIX_DOTNET.' }
-    $sdk = (& $dotnet --version 2>&1) -join ' '
-    if ($LASTEXITCODE -ne 0) { throw ('gate build: dotnet --version failed: ' + $sdk) }
+    $sdkResult = Invoke-DqixCapturedProcess -FilePath $dotnet -ArgumentList @('--version') -WorkingDirectory $Root -Label 'sdk-version'
+    $sdk = [string]$sdkResult.StandardOutput
+    if ($sdkResult.ExitCode -ne 0) { throw ('gate build: dotnet --version failed (exit ' + $sdkResult.ExitCode + '); captured output is above.') }
     "GATE-BUILD start sdk=$($sdk.Trim()) dotnet=$dotnet" | Out-File -LiteralPath $Log -Append -Encoding utf8
     # Build both Release outputs: helper suites may prefer the RID-specific DLL,
     # while the rest of the suite reads the plain Release output. Keep the test
     # RID build apphost-free so it does not produce a second launcher.
     $buildArgs = @('build', $project, '-c', 'Release', '--nologo', '-v', 'minimal')
     $buildClock = [Diagnostics.Stopwatch]::StartNew()
-    $buildText = @(& $dotnet @buildArgs 2>&1 | ForEach-Object { [string]$_ })
-    $buildCode = $LASTEXITCODE
-    foreach ($line in $buildText) { "  build $line" | Out-File -LiteralPath $Log -Append -Encoding utf8 }
-    if ($buildCode -ne 0) { throw ("gate build failed for net10.0-windows (exit $buildCode).") }
+    $buildResult = Invoke-DqixCapturedProcess -FilePath $dotnet -ArgumentList $buildArgs -WorkingDirectory $Root -Label 'build'
+    $buildCode = $buildResult.ExitCode
+    if ($buildCode -ne 0) { throw ("gate build failed for net10.0-windows (exit $buildCode); captured output is above.") }
     "GATE-BUILD done net10.0-windows ms=$([int][Math]::Round($buildClock.Elapsed.TotalMilliseconds))" |
         Out-File -LiteralPath $Log -Append -Encoding utf8
     foreach ($relative in @('src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.dll', 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.exe')) {
@@ -149,10 +209,9 @@ if (Test-Path -LiteralPath $project -PathType Leaf) {
     }
     $ridBuildArgs = @('build', $project, '-c', 'Release', '-r', 'win-x64', '--nologo', '-v', 'minimal', '-p:UseAppHost=false')
     $ridBuildClock = [Diagnostics.Stopwatch]::StartNew()
-    $ridBuildText = @(& $dotnet @ridBuildArgs 2>&1 | ForEach-Object { [string]$_ })
-    $ridBuildCode = $LASTEXITCODE
-    foreach ($line in $ridBuildText) { "  rid-build $line" | Out-File -LiteralPath $Log -Append -Encoding utf8 }
-    if ($ridBuildCode -ne 0) { throw ("gate win-x64 test build failed (exit $ridBuildCode).") }
+    $ridBuildResult = Invoke-DqixCapturedProcess -FilePath $dotnet -ArgumentList $ridBuildArgs -WorkingDirectory $Root -Label 'rid-build'
+    $ridBuildCode = $ridBuildResult.ExitCode
+    if ($ridBuildCode -ne 0) { throw ("gate win-x64 test build failed (exit $ridBuildCode); captured output is above.") }
     "GATE-BUILD done win-x64 ms=$([int][Math]::Round($ridBuildClock.Elapsed.TotalMilliseconds))" |
         Out-File -LiteralPath $Log -Append -Encoding utf8
     $ridAssembly = Join-Path $Root 'src\DqixDesktop\bin\Release\net10.0-windows\win-x64\DQIXAssetExplorer.dll'
@@ -292,6 +351,8 @@ foreach ($suite in $suites) {
     if ($null -eq $previousDqixDotnet) { Remove-Item Env:DQIX_DOTNET -ErrorAction SilentlyContinue } else { $env:DQIX_DOTNET = $previousDqixDotnet }
     $env:PATH = $previousPath
     [void](Remove-DqixGateTestOutput $testOutputRoot $gateOutputBase)
+}
+} finally {
     Exit-DqixExclusive -Lease $gateLock
 }
 if ($fail -gt 0) { exit 1 }
