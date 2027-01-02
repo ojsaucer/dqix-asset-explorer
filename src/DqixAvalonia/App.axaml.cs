@@ -44,22 +44,6 @@ public partial class App : Application
                 if (picker.ShowDialog() == System.Windows.Forms.DialogResult.OK)
                 {
                     location = WorkspaceDiscovery.LocateAfterPreparation(picker.WorkspacePath, picker.PreparedBuildDirectory);
-                    if (!string.IsNullOrWhiteSpace(picker.PreparedBuildDirectory))
-                    {
-                        try
-                        {
-                            Dqix.Working.DqixSemanticIndexService.Ensure(picker.PreparedBuildDirectory, false);
-                        }
-                        catch (Exception error)
-                        {
-                            location = new WorkspaceLocation
-                            {
-                                AttemptedPath = picker.WorkspacePath,
-                                Source = "first-run preparation",
-                                Error = "The workspace was prepared, but its Monster and Equipment catalog could not be finished: " + error.Message
-                            };
-                        }
-                    }
                 }
             }
 

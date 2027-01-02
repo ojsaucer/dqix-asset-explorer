@@ -67,6 +67,16 @@ namespace Dqix.Preparation
             if (name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0) return direct;
             string ported = Path.Combine(root, "src", "DqixDesktop", name);
             if (File.Exists(ported)) return ported;
+            string core = Path.Combine(root, "src", "DqixCore");
+            if (Directory.Exists(core))
+            {
+                string[] foundCore = Directory.GetFiles(core, name, SearchOption.AllDirectories);
+                foreach (string candidate in foundCore)
+                {
+                    if (candidate.IndexOf("\\bin\\", StringComparison.OrdinalIgnoreCase) >= 0 || candidate.IndexOf("\\obj\\", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    return candidate;
+                }
+            }
             string data = Path.Combine(root, "data", name);
             if (File.Exists(data)) return data;
             string desktop = Path.Combine(root, "src", "DqixDesktop");

@@ -23,32 +23,24 @@ namespace Dqix.Preparation
             if (String.IsNullOrWhiteSpace(buildDirectory)) throw new InvalidDataException("The equipment index stage needs the prepared build directory.");
             if (String.IsNullOrWhiteSpace(stagingDirectory)) throw new InvalidDataException("The equipment index stage needs a staging directory.");
             token.ThrowIfCancellationRequested();
-            string inventoryPath = Path.Combine(buildDirectory, "UNIVERSAL_INVENTORY", "universal-inventory.json");
             string checkpointPath = Path.Combine(buildDirectory, "checkpoint", "viewer-checkpoint.json");
-            if (!File.Exists(inventoryPath)) throw new FileNotFoundException("The equipment index stage needs the ROM-built universal inventory.", inventoryPath);
             if (!File.Exists(checkpointPath)) throw new FileNotFoundException("The equipment index stage needs the prepared checkpoint.", checkpointPath);
 
-            string semanticDirectory = Path.Combine(stagingDirectory, ".semantic-index");
+            string semanticDirectory = Path.Combine(buildDirectory, "SEMANTIC_INDEX");
             string semanticPath = Path.Combine(semanticDirectory, "semantic-index.json");
             string outputPath = Path.Combine(stagingDirectory, FileName);
             DateTime start = DateTime.UtcNow;
-            try
-            {
-                if (log != null) log("Building equipment inventory from verified ROM semantic records");
-                DqixSemanticIndexGenerator.Run(buildDirectory, semanticDirectory, inventoryPath, true);
-                token.ThrowIfCancellationRequested();
-                int count = DqixEquipmentInventoryIndexBuilder.Write(semanticPath, outputPath);
-                token.ThrowIfCancellationRequested();
-                if (!File.Exists(outputPath) || new FileInfo(outputPath).Length == 0)
-                    throw new InvalidDataException("The equipment index stage wrote no equipment-inventory-index.json.");
-                Summary summary = new Summary { Rows = count, IndexSHA256 = HashFile(outputPath), GenerationMilliseconds = (DateTime.UtcNow - start).TotalMilliseconds };
-                if (log != null) log("Equipment inventory: " + count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " rows, sha256 " + summary.IndexSHA256);
-                return summary;
-            }
-            finally
-            {
-                if (Directory.Exists(semanticDirectory)) Directory.Delete(semanticDirectory, true);
-            }
+            Dqix.Working.DqixSemanticIndex semantic = Dqix.Working.DqixSemanticIndex.Load(buildDirectory, "");
+            if (!semantic.IsLoaded) throw new InvalidDataException("The equipment index stage needs the receipt-backed semantic index: " + semantic.StatusMessage);
+            if (log != null) log("Building equipment inventory from the receipt-backed semantic index");
+            token.ThrowIfCancellationRequested();
+            int count = DqixEquipmentInventoryIndexBuilder.Write(semanticPath, outputPath);
+            token.ThrowIfCancellationRequested();
+            if (!File.Exists(outputPath) || new FileInfo(outputPath).Length == 0)
+                throw new InvalidDataException("The equipment index stage wrote no equipment-inventory-index.json.");
+            Summary summary = new Summary { Rows = count, IndexSHA256 = HashFile(outputPath), GenerationMilliseconds = (DateTime.UtcNow - start).TotalMilliseconds };
+            if (log != null) log("Equipment inventory: " + count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " rows, sha256 " + summary.IndexSHA256);
+            return summary;
         }
 
         private static string HashFile(string path)

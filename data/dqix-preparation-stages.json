@@ -311,28 +311,36 @@
       "Tools": []
     },
     {
+      "Name": "semantic-index",
+      "Directory": "SEMANTIC_INDEX",
+      "Upstream": ["extraction", "checkpoint", "inventory"],
+      "Files": [
+        "DqixGpcVerifier.cs", "DqixExportRules.cs", "DqixGp2Extractor.cs", "DqixAssetContainers.cs",
+        "DqixLzDecompressor.cs", "DqixTextureEvidence.cs", "DqixSemanticIndexGenerator.cs",
+        "DqixSemanticEquipmentItems.cs", "dqix-preparation-stages.json"
+      ],
+      "Bodies": ["src/DqixDesktop/Preparation/SemanticIndexStage.cs"],
+      "Scripts": ["scripts/DqixPreparationStages.ps1", "scripts/Build-DqixSemanticIndex.ps1"],
+      "Tools": []
+    },
+    {
       "Name": "equipment-index",
       "Directory": "evidence/index",
       "Upstream": [
         "checkpoint",
-        "inventory"
+        "inventory",
+        "semantic-index"
       ],
       "Files": [
-        "DqixGpcVerifier.cs",
-        "DqixGp2Extractor.cs",
-        "DqixAssetContainers.cs",
-        "DqixTextureEvidence.cs",
-        "DqixSemanticIndexGenerator.cs",
-        "DqixSemanticEquipmentItems.cs",
         "DqixEquipmentInventoryIndexBuilder.cs",
+        "DqixSemanticIndex.cs",
         "PlayerPreviewInventoryIndexStage.cs",
         "dqix-preparation-stages.json"
       ],
       "Bodies": [],
       "Scripts": [
         "scripts/DqixPreparationStages.ps1",
-        "scripts/Build-DqixPlayerPreviewInventoryIndex.ps1",
-        "scripts/Build-DqixSemanticIndex.ps1"
+        "scripts/Build-DqixPlayerPreviewInventoryIndex.ps1"
       ],
       "Tools": []
     }

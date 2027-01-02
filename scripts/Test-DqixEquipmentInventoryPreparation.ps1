@@ -51,12 +51,18 @@ try {
     $stages=@($table.Stages)
     $indexStage=@($stages|Where-Object {$_.Name -eq 'equipment-index'})
     Assert ($indexStage.Count -eq 1 -and $indexStage[0].Directory -eq 'evidence/index') 'the output is a registered preparation stage at the workspace evidence path'
+    $semanticStage=@($stages|Where-Object {$_.Name -eq 'semantic-index'})
+    Assert ($semanticStage.Count -eq 1 -and $semanticStage[0].Directory -eq 'SEMANTIC_INDEX') 'the verified semantic index is a registered preparation stage'
     $indexPosition=[Array]::IndexOf([object[]]($stages|ForEach-Object {$_.Name}),'equipment-index')
     $inventoryPosition=[Array]::IndexOf([object[]]($stages|ForEach-Object {$_.Name}),'inventory')
-    Assert ($inventoryPosition -ge 0 -and $indexPosition -gt $inventoryPosition -and @($indexStage[0].Upstream) -contains 'inventory' -and @($indexStage[0].Upstream) -contains 'checkpoint') 'index stage follows and consumes ROM inventory plus checkpoint'
+    $semanticPosition=[Array]::IndexOf([object[]]($stages|ForEach-Object {$_.Name}),'semantic-index')
+    Assert ($inventoryPosition -ge 0 -and $semanticPosition -gt $inventoryPosition -and $indexPosition -gt $semanticPosition -and @($semanticStage[0].Upstream) -contains 'inventory' -and @($semanticStage[0].Upstream) -contains 'checkpoint' -and @($semanticStage[0].Upstream) -contains 'extraction') 'semantic index follows and consumes extracted ROM data, inventory and checkpoint'
+    Assert (@($indexStage[0].Upstream) -contains 'semantic-index') 'equipment index consumes the receipt-backed semantic index'
     $invoke=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Invoke-DqixRomPreparation.ps1'))
     $prepare=[IO.File]::ReadAllText((Join-Path $repo 'src\DqixDesktop\Preparation\PrepareService.cs'))
+    Assert ($invoke -match "Stage 'semantic-index' 'SEMANTIC_INDEX'") 'legacy PowerShell preparation invokes the semantic index stage'
     Assert ($invoke -match "Stage 'equipment-index' 'evidence\\index'") 'locked PowerShell preparation invokes the index stage'
+    Assert ($prepare -match 'SemanticIndexStage\.Run\(data, staging') 'locked C# preparation invokes the transactional semantic index stage'
     Assert ($prepare -match 'PlayerPreviewInventoryIndexStage\.Run\(data, staging') 'locked C# preparation invokes the transactional index stage'
     Write-Output "PASS: $checks equipment index preparation checks"
 } finally {Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue}

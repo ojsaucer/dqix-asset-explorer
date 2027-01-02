@@ -3938,19 +3938,6 @@ namespace Dqix
                 Console.Out.WriteLine("Preparation is incomplete: the build keeps its INCOMPLETE.txt and will not open as a workspace.");
                 return 4;
             }
-            // The verified semantic index is produced by the generator compiled into this
-            // executable, so a prepared workspace opens with Monsters and Equipment populated
-            // without a repository script. A failure here does not hide the prepared build: the
-            // viewer can retry the same step from its rebuild action.
-            try
-            {
-                string semanticSummary = Dqix.Working.DqixSemanticIndexService.Ensure(run.BuildDirectory, false);
-                Console.Out.WriteLine("Semantic index: " + semanticSummary);
-            }
-            catch (Exception semanticError)
-            {
-                Console.Out.WriteLine("Semantic index not generated: " + semanticError.Message);
-            }
             return 0;
         }
 

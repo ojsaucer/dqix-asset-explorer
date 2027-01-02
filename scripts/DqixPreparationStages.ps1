@@ -122,14 +122,14 @@ function Get-DqixPreparationApplicationFiles {
         'DqixRuntimeResourceRoles.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs', 'DqixNestedMemberData.cs', 'DqixTextureInspectorModels.cs', 'DqixTextureInspector.cs', 'DqixThumbnailMasterStore.cs', 'DqixThumbnailCache.cs', 'DqixAreaModelManifest.cs',
         'DqixModelPreview.cs', 'DqixEmptyGeometryLabelCatalog.cs', 'DqixThumbnailIdentity.cs','DqixThumbnailGenerator.cs','DqixThumbnailScheduler.cs', 'DqixModelRaster.cs', 'DqixPlayerAnimationSampler.cs',
         'DqixPreviewExport.cs', 'DqixMonsterExportPackage.cs', 'DqixAnimatedExport.cs', 'DqixPaletteContexts.cs', 'DqixAssetLinks.cs',
-        'DqixAreaScenes.cs','DqixMapGeometryExport.cs', 'DqixExportRules.cs', 'DqixDiagnostics.cs', 'DqixAssetCapability.cs',
+        'DqixAreaScenes.cs','DqixMapGeometryExport.cs', 'DqixDiagnostics.cs', 'DqixAssetCapability.cs',
         'DqixAssetCapabilityAdapter.cs', 'DqixAudioInventory.cs', 'DqixMovieTools.cs', 'DqixMovieResource.cs', 'DqixMobiclip.cs', 'DqixNitroCell.cs', 'DqixNitroCellView.cs', 'DqixCollision.cs', 'DqixCollisionView.cs', 'DqixPlayerAssemblyEvidence.cs',
         'DqixPlayerPreview.cs', 'DqixAssetCoverage.cs', 'DqixEquipmentInventoryModel.cs',
         'DqixScriptStrings.cs',
         'DqixEquipmentInventoryJson.cs', 'DqixPlayerPreviewSession.cs', 'DqixPlayerCompatibilityReport.cs',
         'DqixPlayerAnimationCapture.cs', 'DqixPlayerPreviewRenderAdapter.cs', 'DqixPlayerPreviewMeshProvider.cs',
         'DqixIndexedPlayerMeshProvider.cs', 'DqixPlayerModelContextResolver.cs', 'DqixExplicitMeshProvider.cs',
-        'DqixExplicitMeshManifest.cs', 'DqixPlayerStage0.cs', 'DqixPlayerStage0Panel.cs', 'DqixPlayerStage1.cs', 'DqixPlayerPreviewBrowser.cs', 'DqixAudioBrowser.cs', 'DqixAllFilesBrowser.cs', 'DqixResourceAccess.cs', 'DqixGameplayData.cs', 'DqixCovGapExports.cs', 'DqixWork.cs', 'DqixSemanticIndex.cs', 'DqixSemanticIndexService.cs', 'DqixMonsterPage.cs', 'DqixEquipmentItemPage.cs',
+        'DqixExplicitMeshManifest.cs', 'DqixPlayerStage0.cs', 'DqixPlayerStage0Panel.cs', 'DqixPlayerStage1.cs', 'DqixPlayerPreviewBrowser.cs', 'DqixAudioBrowser.cs', 'DqixAllFilesBrowser.cs', 'DqixResourceAccess.cs', 'DqixGameplayData.cs', 'DqixCovGapExports.cs', 'DqixWork.cs', 'DqixSemanticIndexService.cs', 'DqixMonsterPage.cs', 'DqixEquipmentItemPage.cs',
         'DqixDurableJson.cs', 'DqixPortableProject.cs', 'DqixDecompReference.cs', 'DqixResearchStore.cs',
         'DqixMonsterRelationshipProvider.cs', 'DqixBrowserShellModel.cs', 'DqixPreparationCache.cs', 'DqixDatabaseSchema.cs',
         'DqixResearchWorkflow.cs', 'DqixResearchSession.cs', 'DqixResearchPanel.cs', 'DqixResearchWindow.cs',
@@ -152,11 +152,21 @@ function Resolve-DqixSourcePath {
     $rootPath = [IO.Path]::GetFullPath($Root)
     $direct = Join-Path $rootPath ($Name -replace '/', '\\')
     if (Test-Path -LiteralPath $direct -PathType Leaf) { return $direct }
+    if ($Name -match '^src/DqixDesktop/(.+)$') {
+        $coreRelative = 'src/DqixCore/' + $Matches[1]
+        $coreMapped = Join-Path $rootPath ($coreRelative -replace '/', '\\')
+        if (Test-Path -LiteralPath $coreMapped -PathType Leaf) { return $coreMapped }
+    }
     if ($Name -notmatch '[\\/]') {
         $desktop = Join-Path $rootPath 'src\DqixDesktop'
         if (Test-Path -LiteralPath $desktop -PathType Container) {
             $found = @(Get-ChildItem -LiteralPath $desktop -Recurse -File -Filter $Name | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1)
             if ($found.Count -gt 0) { return $found[0].FullName }
+        }
+        $core = Join-Path $rootPath 'src\DqixCore'
+        if (Test-Path -LiteralPath $core -PathType Container) {
+            $foundCore = @(Get-ChildItem -LiteralPath $core -Recurse -File -Filter $Name | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | Sort-Object FullName | Select-Object -First 1)
+            if ($foundCore.Count -gt 0) { return $foundCore[0].FullName }
         }
         $candidate = Join-Path (Join-Path $rootPath 'data') $Name
         if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }

@@ -21,10 +21,11 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 if (-not ('DqixSemanticIndexGenerator' -as [type])) {
     $files = @(
-        'src/DqixDesktop/Containers/DqixGpcVerifier.cs',
-        'src/DqixDesktop/Export/DqixExportRules.cs',
-        'src/DqixDesktop/Containers/DqixGp2Extractor.cs',
-        'src/DqixDesktop/Containers/DqixAssetContainers.cs',
+        'src/DqixCore/Containers/DqixGpcVerifier.cs',
+        'src/DqixCore/Export/DqixExportRules.cs',
+        'src/DqixCore/Containers/DqixGp2Extractor.cs',
+        'src/DqixCore/Containers/DqixAssetContainers.cs',
+        'src/DqixCore/Containers/DqixLzDecompressor.cs',
         'src/DqixDesktop/Graphics/DqixTextureEvidence.cs',
         'src/DqixDesktop/Semantic/DqixSemanticIndexGenerator.cs',
         'src/DqixDesktop/Semantic/DqixSemanticEquipmentItems.cs'

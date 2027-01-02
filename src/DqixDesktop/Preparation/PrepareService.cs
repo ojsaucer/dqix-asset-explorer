@@ -182,7 +182,7 @@ namespace Dqix.Preparation
         static bool Staged(string stage)
         {
             return stage == "2d" || stage == "maps" || stage == "candidates" || stage == "context" ||
-                stage == "metadata" || stage == "library" || stage == "checkpoint" || stage == "inventory" || stage == "equipment-index";
+                stage == "metadata" || stage == "library" || stage == "checkpoint" || stage == "inventory" || stage == "semantic-index" || stage == "equipment-index";
         }
 
         /// <summary>
@@ -368,6 +368,11 @@ namespace Dqix.Preparation
                 {
                     PlayerPreviewInventoryIndexStage.Summary result = PlayerPreviewInventoryIndexStage.Run(data, staging, logger, token);
                     summary = result.Rows.ToString(CultureInfo.InvariantCulture) + " named equipment rows, sha256 " + result.IndexSHA256 + ".";
+                }
+                else if (stage.Name == "semantic-index")
+                {
+                    SemanticIndexStage.Summary result = SemanticIndexStage.Run(data, staging, identity.RomSHA256, logger, token);
+                    summary = result.EntityCount.ToString(CultureInfo.InvariantCulture) + " verified semantic entities, " + result.GeneratorSummary + ".";
                 }
                 else if (stage.Name == "candidates")
                 {

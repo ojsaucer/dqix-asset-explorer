@@ -95,10 +95,13 @@ internal static class Program
         {
             var host = Host(window);
             var browser = Browser(window);
+            var container = window.FindControl<Panel>("ModelWorkflowContainer");
+            var hostStatus = container is null ? "" : string.Join(" | ", container.Children.OfType<TextBlock>().Select(block => block.Text));
             return "selected=" + (viewModel.SelectedAsset?.Record.Id ?? "null")
                 + ";host=" + (host is not null) + ";code=" + (host?.SelectedModelCode ?? "")
                 + ";browser=" + (browser is not null) + ";indexReady=" + (browser is not null && ReadBool(browser, "IndexReady"))
-                + ";error=" + (browser is null ? "" : ReadString(browser, "LastError"));
+                + ";error=" + (browser is null ? "" : ReadString(browser, "LastError"))
+                + ";hostStatus=" + hostStatus;
         });
         return Host(window);
     }
