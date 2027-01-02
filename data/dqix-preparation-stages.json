@@ -323,11 +323,10 @@
         "DqixSemanticIndexGenerator.cs",
         "DqixSemanticEquipmentItems.cs",
         "DqixEquipmentInventoryIndexBuilder.cs",
+        "PlayerPreviewInventoryIndexStage.cs",
         "dqix-preparation-stages.json"
       ],
-      "Bodies": [
-        "src/DqixDesktop/Preparation/PlayerPreviewInventoryIndexStage.cs"
-      ],
+      "Bodies": [],
       "Scripts": [
         "scripts/DqixPreparationStages.ps1",
         "scripts/Build-DqixPlayerPreviewInventoryIndex.ps1",
