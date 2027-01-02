@@ -147,6 +147,133 @@ try {
         $foreignProcess.Dispose()
     }
 
+    # A short-lived helper may exit while a delegated work process is still running. The
+    # operation record must name that work PID so a new caller cannot take its lock.
+    $orphanDir = Join-Path $root 'orphaned-helper'
+    [void][IO.Directory]::CreateDirectory($orphanDir)
+    $orphanReady = Join-Path $orphanDir 'ready.txt'
+    $orphanStop = Join-Path $orphanDir 'stop.txt'
+    $orphanWorker = Join-Path $orphanDir 'worker.ps1'
+    @'
+param([string]$Ready, [string]$Stop)
+$ErrorActionPreference = 'Stop'
+[IO.File]::WriteAllText($Ready, 'ready')
+while (!(Test-Path -LiteralPath $Stop)) { Start-Sleep -Milliseconds 100 }
+'@ | Set-Content -LiteralPath $orphanWorker -Encoding UTF8
+    $orphanInfo = [Diagnostics.ProcessStartInfo]::new()
+    $orphanInfo.FileName = Join-Path $PSHOME 'powershell.exe'
+    $orphanInfo.Arguments = '-NoProfile -STA -ExecutionPolicy Bypass -File "' + $orphanWorker + '" -Ready "' + $orphanReady + '" -Stop "' + $orphanStop + '"'
+    $orphanInfo.UseShellExecute = $false
+    $orphanInfo.CreateNoWindow = $true
+    $orphanProcess = [Diagnostics.Process]::new()
+    $orphanProcess.StartInfo = $orphanInfo
+    try {
+        [void]$orphanProcess.Start()
+        $orphanWait = [Diagnostics.Stopwatch]::StartNew()
+        while (!(Test-Path -LiteralPath $orphanReady) -and $orphanWait.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 100 }
+        Assert (Test-Path -LiteralPath $orphanReady) 'the delegated work process started'
+        $apiDir = Join-Path $orphanDir 'work-pid-api'
+        [void][IO.Directory]::CreateDirectory($apiDir)
+        $apiLease = Enter-DqixExclusive -Name 'benchmark' -Operation 'delegated work process' -Directory $apiDir -WorkProcessId $orphanProcess.Id
+        try {
+            $apiRecord = Get-Record $apiLease.LockPath
+            Assert ($null -ne $apiRecord -and [int]$apiRecord.processId -eq $orphanProcess.Id -and [int]$apiRecord.workProcessId -eq $orphanProcess.Id) 'the lock record names the delegated work process as its live holder'
+        } finally { Exit-DqixExclusive -Lease $apiLease }
+        $orphanPath = Get-DqixExclusiveLockPath -Directory $orphanDir
+        $orphanToken = [guid]::NewGuid().ToString('N')
+        $orphanStart = [DateTime]::UtcNow
+        $orphanRecord = [ordered]@{
+            schemaVersion = 1; kind = 'dqix-exclusive-lock'; name = 'benchmark'; owner = 'short-lived-helper';
+            processId = 2147483000; workProcessId = $orphanProcess.Id; lockOwnerProcessId = 2147483001;
+            machine = $env:COMPUTERNAME; startTimeUtc = $orphanStart.ToString('o'); staleAfterSeconds = 3600;
+            expiresAtUtc = $orphanStart.AddHours(1).ToString('o'); operation = 'delegated memory probe'; token = $orphanToken
+        }
+        [IO.File]::WriteAllText($orphanPath, ($orphanRecord | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding($false)))
+        $orphanReject = ''
+        try {
+            $unexpected = Enter-DqixExclusive -Name 'coverage' -Operation 'competing coverage run' -Directory $orphanDir -TimeoutSeconds 0
+            Exit-DqixExclusive -Lease $unexpected
+        } catch { $orphanReject = $_.Exception.Message }
+        $orphanAfter = Get-Record $orphanPath
+        Assert ($orphanReject -match "DQIX exclusive operation 'coverage' refused" -and $null -ne $orphanAfter -and [string]$orphanAfter.token -ceq $orphanToken) 'a job with an exited lock PID but live work is not treated as free'
+
+        $treeDir = Join-Path $orphanDir 'helper-exited'
+        [void][IO.Directory]::CreateDirectory($treeDir)
+        $treeReady = Join-Path $treeDir 'ready.txt'
+        $treeStop = Join-Path $treeDir 'stop.txt'
+        $treeWorkerScript = Join-Path $treeDir 'work.ps1'
+        $shortHelperScript = Join-Path $treeDir 'helper.ps1'
+        $treePidPath = Join-Path $treeDir 'work-pid.txt'
+        @'
+param([string]$Ready, [string]$Stop)
+$ErrorActionPreference = 'Stop'
+[IO.File]::WriteAllText($Ready, 'ready')
+while (!(Test-Path -LiteralPath $Stop)) { Start-Sleep -Milliseconds 100 }
+'@ | Set-Content -LiteralPath $treeWorkerScript -Encoding UTF8
+        @'
+param([string]$Worker, [string]$Ready, [string]$Stop, [string]$PidFile)
+$ErrorActionPreference = 'Stop'
+$info = [Diagnostics.ProcessStartInfo]::new()
+$info.FileName = Join-Path $PSHOME 'powershell.exe'
+$info.Arguments = '-NoProfile -STA -ExecutionPolicy Bypass -File "' + $Worker + '" -Ready "' + $Ready + '" -Stop "' + $Stop + '"'
+$info.UseShellExecute = $false
+$info.CreateNoWindow = $true
+$child = [Diagnostics.Process]::new()
+$child.StartInfo = $info
+[void]$child.Start()
+$wait = [Diagnostics.Stopwatch]::StartNew()
+while (!(Test-Path -LiteralPath $Ready) -and $wait.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 100 }
+[IO.File]::WriteAllText($PidFile, [string]$child.Id)
+$child.Dispose()
+'@ | Set-Content -LiteralPath $shortHelperScript -Encoding UTF8
+        $helperInfo = [Diagnostics.ProcessStartInfo]::new()
+        $helperInfo.FileName = Join-Path $PSHOME 'powershell.exe'
+        $helperInfo.Arguments = '-NoProfile -STA -ExecutionPolicy Bypass -File "' + $shortHelperScript + '" -Worker "' + $treeWorkerScript + '" -Ready "' + $treeReady + '" -Stop "' + $treeStop + '" -PidFile "' + $treePidPath + '"'
+        $helperInfo.UseShellExecute = $false
+        $helperInfo.CreateNoWindow = $true
+        $helperProcess = [Diagnostics.Process]::new()
+        $helperProcess.StartInfo = $helperInfo
+        [void]$helperProcess.Start()
+        $helperExited = $helperProcess.WaitForExit(10000)
+        $deadHelperId = $helperProcess.Id
+        Assert ($helperExited -and $helperProcess.HasExited) 'the lock helper exited while its work process stayed alive'
+        $helperProcess.Dispose()
+        $treeWait = [Diagnostics.Stopwatch]::StartNew()
+        while (!(Test-Path -LiteralPath $treePidPath) -and $treeWait.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 100 }
+        $treeWorkerId = if (Test-Path -LiteralPath $treePidPath) { [int][IO.File]::ReadAllText($treePidPath) } else { 0 }
+        $treeReject = ''
+        if ($treeWorkerId -gt 0) {
+            $expiredStart = [DateTime]::UtcNow.AddHours(-2)
+            $treeRecord = [ordered]@{
+                schemaVersion = 1; kind = 'dqix-exclusive-lock'; name = 'benchmark'; owner = 'exited-helper';
+                processId = $deadHelperId; machine = $env:COMPUTERNAME; startTimeUtc = $expiredStart.ToString('o');
+                staleAfterSeconds = 60; expiresAtUtc = $expiredStart.AddSeconds(60).ToString('o');
+                operation = 'probe worker after helper exit'; token = [guid]::NewGuid().ToString('N')
+            }
+            $treeLockPath = Get-DqixExclusiveLockPath -Directory $treeDir
+            [IO.File]::WriteAllText($treeLockPath, ($treeRecord | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding($false)))
+            try {
+                $unexpected = Enter-DqixExclusive -Name 'coverage' -Operation 'helper-exit takeover' -Directory $treeDir -TimeoutSeconds 0
+                Exit-DqixExclusive -Lease $unexpected
+            } catch { $treeReject = $_.Exception.Message }
+            $treeAfter = Get-Record $treeLockPath
+            Assert ($treeReject -match "DQIX exclusive operation 'coverage' refused" -and $null -ne $treeAfter -and [string]$treeAfter.token -ceq [string]$treeRecord.token) 'a live delegated probe keeps its lock after the helper PID exits'
+        } else {
+            Assert $false 'a live delegated probe keeps its lock after the helper PID exits'
+        }
+        [IO.File]::WriteAllText($treeStop, 'stop')
+        try { $treeProcess = [Diagnostics.Process]::GetProcessById($treeWorkerId); [void]$treeProcess.WaitForExit(10000); $treeProcess.Dispose() } catch { }
+        $treeLockPath = Get-DqixExclusiveLockPath -Directory $treeDir
+        if (Test-Path -LiteralPath $treeLockPath) { Remove-Item -LiteralPath $treeLockPath -Force }
+    } finally {
+        [IO.File]::WriteAllText($orphanStop, 'stop')
+        [void]$orphanProcess.WaitForExit(10000)
+        try { if (!$orphanProcess.HasExited) { $orphanProcess.Kill() } } catch { }
+        $orphanProcess.Dispose()
+        $orphanLock = Get-DqixExclusiveLockPath -Directory $orphanDir
+        if (Test-Path -LiteralPath $orphanLock) { Remove-Item -LiteralPath $orphanLock -Force }
+    }
+
     # 3. Release deletes the lock file and a later operation can take it.
     Exit-DqixExclusive -Lease $lease
     $lease = $null

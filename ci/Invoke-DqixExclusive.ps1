@@ -107,22 +107,54 @@ function Test-DqixProcessIsAncestor {
 function Test-DqixExclusiveHolderProcessLive {
     param([Parameter(Mandatory = $true)]$Record)
     $machine = Get-DqixExclusiveRecordField -Record $Record -Field 'machine'
-    $pidText = Get-DqixExclusiveRecordField -Record $Record -Field 'processId'
-    $processId = 0
-    # Unknown/remote ownership is treated as live: this host cannot safely prove it dead.
-    if ([string]::IsNullOrWhiteSpace($machine) -or $machine -ine $env:COMPUTERNAME -or
-        ![int]::TryParse($pidText, [ref]$processId) -or $processId -le 0) { return $true }
-    $process = $null
-    try {
-        $process = [Diagnostics.Process]::GetProcessById($processId)
-        try { return !$process.HasExited } catch { return $true }
-    } catch [ArgumentException] {
-        return $false
-    } catch {
-        return $true
-    } finally {
-        if ($null -ne $process) { $process.Dispose() }
+    # A delegated job may outlive the process that created the lease. Both the work PID and
+    # lease-owner PID are recorded and either live process keeps the lock held.
+    if ([string]::IsNullOrWhiteSpace($machine) -or $machine -ine $env:COMPUTERNAME) { return $true }
+    foreach ($field in @('processId', 'workProcessId', 'lockOwnerProcessId')) {
+        $pidText = Get-DqixExclusiveRecordField -Record $Record -Field $field
+        if ([string]::IsNullOrWhiteSpace($pidText)) { continue }
+        $processId = 0
+        if (![int]::TryParse($pidText, [ref]$processId) -or $processId -le 0) { return $true }
+        $process = $null
+        try {
+            $process = [Diagnostics.Process]::GetProcessById($processId)
+            try { if (!$process.HasExited) { return $true } } catch { return $true }
+        } catch [ArgumentException] {
+            # This recorded process exited. Check the next identity field; a surviving work
+            # process may still own the operation.
+        } catch {
+            return $true
+        } finally {
+            if ($null -ne $process) { $process.Dispose() }
+        }
     }
+    $holderPid = 0
+    $holderPidText = Get-DqixExclusiveRecordField -Record $Record -Field 'processId'
+    if ([int]::TryParse($holderPidText, [ref]$holderPid) -and $holderPid -gt 0) {
+        $descendantState = Test-DqixExclusiveProcessHasLiveChild -ProcessId $holderPid
+        if ($null -eq $descendantState -or $descendantState) { return $true }
+    }
+    # A dead helper PID does not prove that its delegated job ended. Retain a fresh lease until
+    # its bounded expiry; expired records with no live work/owner PID can be recovered.
+    return !(Test-DqixExclusiveRecordExpired -Record $Record -NowUtc ([DateTime]::UtcNow) -FallbackStaleAfterSeconds 14400)
+}
+
+function Test-DqixExclusiveProcessHasLiveChild {
+    param([Parameter(Mandatory = $true)][int]$ProcessId)
+    try {
+        $processes = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId -ErrorAction Stop)
+    } catch {
+        try { $processes = @(Get-WmiObject -Class Win32_Process -ErrorAction Stop) }
+        catch { return $null }
+    }
+    foreach ($process in $processes) {
+        $parentId = 0
+        $childId = 0
+        if ([int]::TryParse([string]$process.ParentProcessId, [ref]$parentId) -and
+            [int]::TryParse([string]$process.ProcessId, [ref]$childId) -and
+            $parentId -eq $ProcessId -and $childId -ne $ProcessId) { return $true }
+    }
+    return $false
 }
 function Enter-DqixExclusive {
     [CmdletBinding()]
@@ -133,6 +165,8 @@ function Enter-DqixExclusive {
         [double]$TimeoutSeconds = 0,
         [string]$Directory = '',
         [ValidateRange(1, 604800)][int]$StaleAfterSeconds = 14400,
+        # For helpers that delegate work, name the process that remains alive for the job.
+        [ValidateRange(1, 2147483647)][int]$WorkProcessId = 0,
         # Only used by Test-DqixCleanRoom.ps1: when the gate process that holds the gate lease
         # is a real ancestor of this process, run under that lease instead of refusing.
         # Any other holder, any other lock name and any non-descendant caller is still refused.
@@ -148,6 +182,16 @@ function Enter-DqixExclusive {
     $lockPath = Get-DqixExclusiveLockPath -Directory $Directory
     if ([string]::IsNullOrWhiteSpace($Owner)) { $Owner = ($env:USERNAME + '@' + $env:COMPUTERNAME) }
     if ([string]::IsNullOrWhiteSpace($Operation)) { $Operation = $Name }
+    if ($WorkProcessId -le 0) { $WorkProcessId = $PID }
+    $workProcess = $null
+    try {
+        $workProcess = [Diagnostics.Process]::GetProcessById($WorkProcessId)
+        if ($workProcess.HasExited) { throw "Work process $WorkProcessId has exited; refusing to create a lock for completed work." }
+    } catch [ArgumentException] {
+        throw "Work process $WorkProcessId does not exist; refusing to create a lock for unknown work."
+    } finally {
+        if ($null -ne $workProcess) { $workProcess.Dispose() }
+    }
     $started = [DateTime]::UtcNow
     $expires = $started.AddSeconds($StaleAfterSeconds)
     $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -181,7 +225,9 @@ function Enter-DqixExclusive {
                     kind             = 'dqix-exclusive-lock'
                     name             = $Name
                     owner            = $Owner
-                    processId        = $PID
+                    processId        = $WorkProcessId
+                    workProcessId    = $WorkProcessId
+                    lockOwnerProcessId = $PID
                     machine          = $env:COMPUTERNAME
                     startTimeUtc     = $started.ToString('o')
                     staleAfterSeconds = $StaleAfterSeconds
@@ -222,7 +268,9 @@ function Enter-DqixExclusive {
                 $holderName = Get-DqixExclusiveRecordField -Record $record -Field 'name'
                 $holderMachine = Get-DqixExclusiveRecordField -Record $record -Field 'machine'
                 $holderPid = 0
-                $holderPidOk = [int]::TryParse((Get-DqixExclusiveRecordField -Record $record -Field 'processId'), [ref]$holderPid)
+                $holderPidText = Get-DqixExclusiveRecordField -Record $record -Field 'lockOwnerProcessId'
+                if ([string]::IsNullOrWhiteSpace($holderPidText)) { $holderPidText = Get-DqixExclusiveRecordField -Record $record -Field 'processId' }
+                $holderPidOk = [int]::TryParse($holderPidText, [ref]$holderPid)
                 if ($holderName -ceq 'gate' -and ![string]::IsNullOrWhiteSpace($holderMachine) -and $holderMachine -ieq $env:COMPUTERNAME -and $holderPidOk -and (Test-DqixProcessIsAncestor -AncestorId $holderPid)) {
                     return [pscustomobject]@{
                         Name              = $Name
