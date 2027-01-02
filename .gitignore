@@ -92,6 +92,8 @@
 /tests/agent2/DqixFirstRunHandoffOffscreen/obj/
 /tests/agent1/egl-contracts/bin/
 /tests/agent1/egl-contracts/obj/
+/tests/agent1/avalonia-headless/bin/
+/tests/agent1/avalonia-headless/obj/
 /tests/agent1/DqixPreviewCloseTeardown/bin/
 /tests/agent1/DqixPreviewCloseTeardown/obj/
 !/data/

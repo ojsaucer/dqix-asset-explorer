@@ -653,7 +653,13 @@ public partial class MainWindow : Window
         if (_modelBrowserInitializationStarted) return;
         _modelBrowserInitializationStarted = true;
         ModelWorkflowContainer.Children.Clear();
-        ModelWorkflowContainer.Children.Add(new MonsterWorkflowNativeHost(_vm.WorkspaceRoot));
+        _monsterWorkflowHost = new MonsterWorkflowNativeHost(_vm.WorkspaceRoot)
+        {
+            IsVisible = _vm.IsMonstersPage || _vm.IsModelsPage
+        };
+        if (_vm.IsMonstersPage) _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
+        else if (_vm.IsModelsPage) _monsterWorkflowHost.SelectModelCode(SelectedModelCode());
+        ModelWorkflowContainer.Children.Add(_monsterWorkflowHost);
         ModelWorkflowContainer.IsVisible = _vm.ShowModelWorkspace;
 #endif
     }

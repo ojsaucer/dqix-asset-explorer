@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>DqixAvaloniaHeadless</AssemblyName>
+    <RootNamespace>DqixAvaloniaHeadless</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\DqixAvalonia\DqixAvalonia.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" Version="11.3.24" />
+    <!-- Runs the repository generator script in-process on Windows and Linux,
+         so a plain `dotnet run` needs no pwsh on PATH. -->
+    <PackageReference Include="Microsoft.PowerShell.SDK" Version="7.5.13" />
+  </ItemGroup>
+</Project>

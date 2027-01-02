@@ -2249,6 +2249,27 @@
                       "Note":  "ROM-free Avalonia GPU and portable-startup contract. Verifies platform context selection (WGL/EGL), clear missing-context status, DQIX_WORKSPACE resolution, main-window construction, and no Windows Desktop services assembly on net10.0."
                   },
                   {
+                      "Name":  "tests/agent1/Test-DqixAvaloniaHeadless.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\agent1\\Test-DqixAvaloniaHeadless.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2027-01-02"
+                                   },
+                      "Note":  "Avalonia.Headless real-interface test with the generated synthetic workspace. Asserts rendered pixels and visible counts for startup, Monsters stats, Equipment/Items icon links, missing/unsupported monsters, texture preview and clean close."
+                  },
+                  {
                       "Name":  "Test-DqixModelGeometryPreview.ps1",
                       "Area":  "model",
                       "Classification":  "rom-free",
@@ -6383,6 +6404,22 @@
                                    },
                       "Note":  "Agent 1 semantic index generator and consumer contract test. Gate default (no -Workspace) compiles the reader and verifies a synthetic manifest fixture: complete gate loads (also via checkpoint ROM hash), missing/incomplete/stale/unsupported/tampered/no-manifest rejected. With -Workspace \u003cprepared build\u003e -InventoryPath \u003cinventory\u003e it runs the real generator, validates 438 monster entities and 2185 verified names, manifest hashes, incremental unchanged and interrupted-manifest rebuild. Added to the ROM-free gate 2026-12-26.",
                       "Blocker":  ""
+                  },
+                  {
+                      "Name":  "Test-DqixSemanticIndexStartup.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "fixture-only",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Startup preference contract for the verified prebuilt semantic index (before prepared-table generation, no prepared tables in the fixture, neither-present diagnostics, prepared-tables fallback). Its default -Workspace is a machine-local synthetic fixture path, so it is registered as fixture-only and not part of the ROM-free gate."
                   },
                   {
                       "Name":  "Test-DqixMonsterSemanticViews.ps1",
