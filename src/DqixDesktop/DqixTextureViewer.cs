@@ -9750,7 +9750,12 @@ public sealed class DqixTextureViewer : Form
                 publishedSemanticIndex = index;
                 semanticStatus = summary ?? "";
                 PublishSemanticIndex(index);
-                status.Text = "Name index: verified semantic index ready.";
+                int verifiedResources = 0;
+                foreach (DqixSemanticEntity entity in index.Entities)
+                    foreach (DqixSemanticResource resource in entity.Resources)
+                        if (String.Equals(resource.Confidence, "verified", StringComparison.OrdinalIgnoreCase)) verifiedResources++;
+                status.Text = "Name index: verified semantic index ready (" + index.EntityCount.ToString(CultureInfo.InvariantCulture)
+                    + " entities, " + verifiedResources.ToString(CultureInfo.InvariantCulture) + " verified resources).";
             };
             try
             {
