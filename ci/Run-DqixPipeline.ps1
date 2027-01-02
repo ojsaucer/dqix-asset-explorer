@@ -66,12 +66,7 @@ $script:Checks = 0
 # Copy of the gate skip allowlist, names only, so the test stage can classify GATE-SUITE skip
 # lines. The validate stage compares it with scripts/Test-DqixPublicReadiness.ps1 and fails when
 # the two lists differ, so the copies cannot drift apart silently.
-$allowedSkipNames = @(
-    'Test-DqixPreviewBackground.ps1', 'Test-DqixSymbolNativeAudit.ps1', 'Test-DqixOptionalFonts.ps1',
-    'Test-DqixFontSealedExport.ps1', 'Test-DqixMapGeometryContract.ps1', 'Test-DqixGpcVerifier.ps1',
-    'Test-DqixObg.ps1', 'Test-DqixOverlayEvidence.ps1', 'Test-DqixPlayerPreviewRealSample.ps1',
-    'Test-DqixPlayerPreviewWorkspaceInventory.ps1', 'Test-DqixTextureCoverage.ps1', 'Test-DqixTextureEvidence.ps1'
-)
+$allowedSkipNames = @('Test-DqixObg.ps1', 'Test-DqixPlayerPreviewRealSample.ps1')
 
 function Write-Step([string]$Text) { Write-Host ('-- ' + $Text) }
 function Fail([string]$Text) { throw ('PIPELINE FAILED [' + $script:CurrentStage + ']: ' + $Text) }
