@@ -40,6 +40,11 @@
     <NoWarn>CS0169;CS0414;CS0649;CS8981;WFO1000</NoWarn>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
+  <!-- Allow SDK restore/build on Linux and other non-Windows hosts. On Windows this property
+       remains unset, preserving the existing restore and build behavior. -->
+  <PropertyGroup Condition="'$(OS)' != 'Windows_NT'">
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
   <ItemGroup>
     <!-- Windows PowerShell sorts with the NLS tables; the runtime default on Windows is ICU, which
          orders names differently. Preparation keeps the script's file order. -->
