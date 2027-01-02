@@ -33,6 +33,9 @@ public sealed class MonsterWorkflowNativeHost : UserControl, IPreviewCloseLifecy
     private readonly TextBlock _variantMarkerText;
     private readonly TextBlock _rendererStatus;
     private readonly TextBlock _selectionNote;
+    private readonly Border _previewUnavailablePanel;
+    private readonly TextBlock _previewUnavailableHeading;
+    private readonly TextBlock _previewUnavailableMessage;
     private readonly Slider _frameSlider;
     private readonly TextBlock _frameLabel;
     private readonly ComboBox _speedPicker;
@@ -147,9 +150,10 @@ public sealed class MonsterWorkflowNativeHost : UserControl, IPreviewCloseLifecy
         AttachedToVisualTree += OnAttachedToVisualTree;
         DetachedFromVisualTree += OnDetachedFromVisualTree;
         _heading = NewText("Loading verified monster data...", 16, FontWeight.SemiBold);
+        _heading.TextWrapping = TextWrapping.Wrap;
         _identityLine = NewText("", 10.5, FontWeight.Normal);
         _identityLine.Foreground = Brush("#A7B4C2");
-        _identityLine.TextTrimming = TextTrimming.CharacterEllipsis;
+        _identityLine.TextWrapping = TextWrapping.Wrap;
         _variantMarkerText = NewText("", 9, FontWeight.SemiBold);
         _variantMarkerText.Foreground = Brush("#D5F3E7");
         _variantMarker = new Border
@@ -238,6 +242,35 @@ public sealed class MonsterWorkflowNativeHost : UserControl, IPreviewCloseLifecy
         var stageContent = new Grid();
         stageContent.Children.Add(_viewport);
         stageContent.Children.Add(_surfaceHighlightOverlay);
+        _previewUnavailableHeading = NewText("Model preview unavailable", 14, FontWeight.SemiBold);
+        _previewUnavailableHeading.HorizontalAlignment = HorizontalAlignment.Center;
+        _previewUnavailableMessage = NewText("Choose a monster to inspect its verified model preview.", 11.5, FontWeight.Normal);
+        _previewUnavailableMessage.Foreground = Brush("#C1CBD5");
+        _previewUnavailableMessage.TextWrapping = TextWrapping.Wrap;
+        _previewUnavailableMessage.TextAlignment = TextAlignment.Center;
+        _previewUnavailableMessage.Width = 420;
+        var previewUnavailableContent = new StackPanel
+        {
+            Spacing = 7,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Children = { _previewUnavailableHeading, _previewUnavailableMessage }
+        };
+        _previewUnavailablePanel = new Border
+        {
+            Background = Brush("#E6121B25"),
+            BorderBrush = Brush("#405366"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(16, 13),
+            Margin = new Thickness(28),
+            MaxWidth = 520,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false,
+            Child = previewUnavailableContent
+        };
+        stageContent.Children.Add(_previewUnavailablePanel);
+        SetPreviewUnavailable("Choose a monster or model to preview its verified geometry.");
         stageContent.Children.Add(overlay);
 
         _previewPage = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 4, MinHeight = 0 };
@@ -443,9 +476,13 @@ public sealed class MonsterWorkflowNativeHost : UserControl, IPreviewCloseLifecy
         _selectedEntity = _semanticIndex.Get(_pendingEntityId);
         FlowDiagnostic("monster-selection", $"id={_pendingEntityId}; found={_selectedEntity is not null}; entityType={_selectedEntity?.EntityType ?? "unknown"}; indexLoaded={_semanticIndex.IsLoaded}; rendererIndexReady={_modelBrowser.IndexReady}");
         _selectedContextId = "";
+        SetPreviewUnavailable("Resolving the selected monster's verified model resource.");
         if (_showTextures) _ = LoadTextureInspectorAsync();
         if (_selectedEntity is null || !StringComparer.OrdinalIgnoreCase.Equals(_selectedEntity.EntityType, "monster"))
         {
+            SetPreviewUnavailable(_semanticIndex.IsLoaded
+                ? "The selected catalog row has no matching monster record in the verified index."
+                : "Monster data could not be loaded: " + _semanticIndex.StatusMessage);
             _heading.Text = "Select a monster";
             UpdateMonsterIdentityHeader();
             _selectionNote.Text = _semanticIndex.IsLoaded
@@ -466,6 +503,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl, IPreviewCloseLifecy
         _selectionNote.Text = resource is null
             ? "No verified body model resource is recorded for this monster."
             : "Verified body model: " + DqixSemanticEntity.FileNameOf(resource.RelativePath) + " · resolving renderer context...";
+        if (resource is null)
+            SetPreviewUnavailable("This monster has no verified body model resource, so there is no model to preview.");
         _animationList.Items.Clear();
         RebuildClipButtons(Array.Empty<ClipChoice>());
         if (_modelBrowser.IndexReady) SelectPendingModel();
@@ -482,11 +521,13 @@ public sealed class MonsterWorkflowNativeHost : UserControl, IPreviewCloseLifecy
         _selectedEntity = null;
         _pendingModelCode = Path.GetFileNameWithoutExtension(modelCode ?? "").Trim();
         _selectedContextId = "";
+        SetPreviewUnavailable("Resolving the selected model in the verified renderer index.");
         UpdateMonsterIdentityHeader();
         _animationList.Items.Clear();
         RebuildClipButtons(Array.Empty<ClipChoice>());
         if (_pendingModelCode.Length == 0)
         {
+            SetPreviewUnavailable("Choose a model to preview its verified geometry.");
             _heading.Text = "Select a model";
             _selectionNote.Text = "Choose a verified model row to preview its scene.";
             return;
@@ -495,6 +536,8 @@ public sealed class MonsterWorkflowNativeHost : UserControl, IPreviewCloseLifecy
         _selectionNote.Text = _modelBrowser.IndexFailed
             ? "Model index unavailable: " + (_modelBrowser.LastError ?? "the verified renderer index could not be read")
             : "Resolving the verified model context...";
+        if (_modelBrowser.IndexFailed)
+            SetPreviewUnavailable("The verified model index could not be read: " + (_modelBrowser.LastError ?? "no diagnostic was provided."));
         if (_modelBrowser.IndexReady) SelectPendingModel();
         else if (!_modelBrowser.IndexFailed && !_modelBrowser.IsBusy) _modelBrowser.StartIndex();
     }
@@ -667,6 +710,9 @@ public sealed class MonsterWorkflowNativeHost : UserControl, IPreviewCloseLifecy
             .ToArray();
         if (matches.Length != 1)
         {
+            SetPreviewUnavailable(matches.Length == 0
+                ? "Model " + _pendingModelCode + " is missing from the verified renderer index."
+                : "Model " + _pendingModelCode + " matches multiple renderer contexts, so no preview was selected.");
             _selectionNote.Text = matches.Length == 0
                 ? "Model " + _pendingModelCode + " was not found in the verified renderer index."
                 : "Model " + _pendingModelCode + " has multiple renderer contexts; no context was guessed.";
@@ -690,12 +736,16 @@ public sealed class MonsterWorkflowNativeHost : UserControl, IPreviewCloseLifecy
         var entity = _semanticIndex.Get(_pendingEntityId);
         if (entity is null || _modelBrowser.Index is null)
         {
+            SetPreviewUnavailable(entity is null
+                ? "The selected monster record is unavailable."
+                : "The verified renderer index is not available.");
             FlowDiagnostic("monster-context-resolution", $"stopped; entityFound={entity is not null}; rendererIndexReady={_modelBrowser.Index is not null}");
             return;
         }
         var resource = BodyModelResource(entity);
         if (resource is null)
         {
+            SetPreviewUnavailable("This monster has no verified body model resource, so there is no model to preview.");
             _selectionNote.Text = "No verified body model resource is recorded for this monster. Effects and unrelated models are not used as body fallbacks.";
             return;
         }
@@ -714,6 +764,9 @@ public sealed class MonsterWorkflowNativeHost : UserControl, IPreviewCloseLifecy
 
         if (matches.Length != 1)
         {
+            SetPreviewUnavailable(matches.Length == 0
+                ? "Verified model " + DqixSemanticEntity.FileNameOf(resource.RelativePath) + " is missing from the renderer index."
+                : "The verified body model matches multiple renderer contexts, so no preview was selected.");
             _selectionNote.Text = matches.Length == 0
                 ? "Verified body model " + DqixSemanticEntity.FileNameOf(resource.RelativePath) + " was not found in the renderer index."
                 : "Verified body model has multiple renderer contexts; no model was guessed.";
@@ -769,6 +822,13 @@ public sealed class MonsterWorkflowNativeHost : UserControl, IPreviewCloseLifecy
         if (_showTextures) _ = LoadTextureInspectorAsync();
     });
     private void OnModelSelectionChanged() => Dispatch(() => RefreshModelState(allowAutoplay: false));
+
+    private void SetPreviewUnavailable(string? reason)
+    {
+        var message = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        _previewUnavailablePanel.IsVisible = message is not null;
+        if (message is not null) _previewUnavailableMessage.Text = message;
+    }
 
     private void AlignCameraToThumbnailRecipe() => FitCameraToThumbnailRecipe(resetAngle: true);
 
@@ -884,6 +944,9 @@ public sealed class MonsterWorkflowNativeHost : UserControl, IPreviewCloseLifecy
             _modelBaseNote = modelMesh is null
                 ? "Model " + _pendingModelCode + " · no renderable geometry: " + (current?.LastDisposition ?? _modelBrowser.LastError ?? "renderer has no geometry result")
                 : modelMesh.Parts.Count.ToString("N0", CultureInfo.InvariantCulture) + " parts · " + RenderedTextureCount.ToString("N0", CultureInfo.InvariantCulture) + " textures";
+            SetPreviewUnavailable(modelMesh is { Parts.Count: > 0 }
+                ? null
+                : "Model " + _pendingModelCode + " has no renderable mesh. " + ModelUnavailableDetail(current?.LastDisposition, _modelBrowser.LastError));
             UpdateModelNotice();
             RefreshClips(allowAutoplay, forceAutoplay);
             RefreshBoneHierarchy();
@@ -897,9 +960,22 @@ public sealed class MonsterWorkflowNativeHost : UserControl, IPreviewCloseLifecy
         _modelBaseNote = mesh is null
             ? "No renderable geometry: " + (_modelBrowser.CurrentContext?.LastDisposition ?? _modelBrowser.LastError ?? "renderer has no geometry result")
             : mesh.Parts.Count.ToString("N0", CultureInfo.InvariantCulture) + " parts · " + RenderedTextureCount.ToString("N0", CultureInfo.InvariantCulture) + " textures";
+        SetPreviewUnavailable(mesh is { Parts.Count: > 0 }
+            ? null
+            : resource is null
+                ? "This monster has no verified body model resource, so there is no model to preview."
+                : "Verified model " + DqixSemanticEntity.FileNameOf(resource.RelativePath) + " has no renderable mesh. "
+                    + ModelUnavailableDetail(_modelBrowser.CurrentContext?.LastDisposition, _modelBrowser.LastError));
         UpdateModelNotice();
         RefreshClips(allowAutoplay, forceAutoplay);
         RefreshBoneHierarchy();
+    }
+
+    private static string ModelUnavailableDetail(string? disposition, string? error)
+    {
+        if (!string.IsNullOrWhiteSpace(error)) return "Load error: " + error.Trim();
+        if (!string.IsNullOrWhiteSpace(disposition)) return "Renderer result: " + disposition.Trim() + ".";
+        return "The renderer did not produce any mesh parts.";
     }
 
     private void UpdateMonsterIdentityHeader()

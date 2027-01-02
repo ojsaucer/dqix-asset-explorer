@@ -18,7 +18,37 @@ public sealed record ResourceRelation(string Role, string RelativePath, string? 
 public sealed record DetailRow(string Label, string Value);
 public sealed record StatisticRow(string Label, string Value, string Unit, string Status, string Source, string Offset, string Note)
 {
-    public string DisplayValue => Unit == "-" || string.IsNullOrWhiteSpace(Unit) ? Value : Value + " " + Unit;
+    public string DisplayValue
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(Value) || Value.Equals("Unknown", StringComparison.OrdinalIgnoreCase)) return Value;
+            if (bool.TryParse(Value, out var flag)) return flag ? "Yes" : "No";
+            if (Unit == "-" || string.IsNullOrWhiteSpace(Unit)) return Value;
+            if (Label.Equals("Level", StringComparison.OrdinalIgnoreCase)
+                && Unit.Equals("levels", StringComparison.OrdinalIgnoreCase)) return Value;
+
+            var displayUnit = Unit;
+            if (int.TryParse(Value, NumberStyles.Integer | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var count))
+            {
+                displayUnit = (displayUnit.ToLowerInvariant(), count) switch
+                {
+                    ("records", 1) => "record",
+                    ("vertices", 1) => "vertex",
+                    ("polygons", 1) => "polygon",
+                    ("triangles", 1) => "triangle",
+                    ("quads", 1) => "quad",
+                    ("materials", 1) => "material",
+                    ("textures", 1) => "texture",
+                    ("clips", 1) => "clip",
+                    ("files", 1) => "file",
+                    ("actions/turn", 1) => "action/turn",
+                    _ => displayUnit
+                };
+            }
+            return Value + " " + displayUnit;
+        }
+    }
     public string CopyText => Label + ": " + DisplayValue;
     public bool HasNote => !string.IsNullOrWhiteSpace(Note);
 }
