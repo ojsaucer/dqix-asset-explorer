@@ -32,8 +32,7 @@ $suites = @($gatePlan.Suites)
 # minus the explicit allowlisted skips below. Every allowlisted skip names its reason.
 $script:AllowedSkips = [ordered]@{
     'Test-DqixObg.ps1' = 'research proof CSV is outside this checkout; synthetic OBG checks ran'
-    'Test-DqixOverlayEvidence.ps1' = 'UNPACKED y9.bin is absent from this checkout'
-    'Test-DqixPlayerPreviewRealSample.ps1' = 'real player-model sample bundle and prepared workspace are absent from this checkout'
+    'Test-DqixPlayerPreviewRealSample.ps1' = 'player-model-samples-full-v2 manifest bundle is absent; prepared-workspace first-open proofs run separately'
 }
 $script:ExpectedSuiteCount = [int]$gatePlan.ExpectedTotal
 $script:ExpectedPassedSuites = $script:ExpectedSuiteCount - $script:AllowedSkips.Count
