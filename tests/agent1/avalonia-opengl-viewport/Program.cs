@@ -36,6 +36,15 @@ static class Program
         Check(frame is null && renderer.Status.Contains("GPU unavailable: GL context unavailable", StringComparison.Ordinal),
             "missing GL context exposes a clear unavailable status");
 
+        var texture = new DqixTextureInspectorTexture { Width = 2, Height = 2, FormatCode = 2, NativeData = new byte[] { 0xe4 } };
+        var palette = new DqixTextureInspectorPalette { Identity = "verified-pal", NativeData = new byte[] { 0, 0, 31, 0, 0xe0, 3, 0, 0x7c } };
+        texture.Palettes.Add(palette);
+        var rgbaPixels = DqixTextureInspectorPixels.DecodedRgbaPixels(texture, palette);
+        Check(rgbaPixels.SequenceEqual(new uint[] { 0x000000ff, 0xff0000ff, 0x00ff00ff, 0x0000ffff }),
+            "shared Core decoder emits the verified palette's RGBA pixels");
+        Check(DqixTextureInspectorPixels.PaletteIndexAt(texture, 1, 1) == 3 && DqixTextureInspectorPixels.PaletteIndexAt(texture, 2, 1) is null,
+            "shared Core palette lookup returns stored indices and refuses out-of-range texels");
+
         var model = new DqixNsbmdModel { ModelName = "synthetic", Source = "stored fixture" };
         model.Nodes.Add(new DqixNsbmdNode { Index = 0, Parent = -1, Name = "joint-0" });
         var shape = new DqixNsbmdShape { Index = 0, Name = "triangle", MaterialIndex = 0 };

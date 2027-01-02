@@ -170,6 +170,11 @@ internal static class Program
                         "cycle " + cycle + ": closing keeps the same renderer and viewport instances");
                     Check(container.Children.OfType<MonsterWorkflowNativeHost>().Contains(oldHost) && !ReadBool(oldBrowser, "IsDisposed") && !ReadBool(oldHost, "_disposed"),
                         "cycle " + cycle + ": closing keeps the host attached and does not dispose browser or host");
+                    Console.WriteLine("CLOSE_STATE|cycle=" + cycle + ";quiescent=" + ReadBool(oldBrowser, "IsQuiescent")
+                        + ";prewarm=" + ReadBool(oldBrowser, "PrewarmRunning")
+                        + ";resultNull=" + (ReadObject(oldBrowser, "CurrentResult") is null)
+                        + ";contextNull=" + (ReadObject(oldBrowser, "CurrentContext") is null)
+                        + ";hostReset=" + ReadBool(window, "_modelPreviewClosed"));
                     Check(ReadBool(oldBrowser, "IsQuiescent") && !ReadBool(oldBrowser, "PrewarmRunning") && ReadObject(oldBrowser, "CurrentResult") is null && ReadObject(oldBrowser, "CurrentContext") is null,
                         "cycle " + cycle + ": closing leaves no running work and clears the loaded model");
                     Check(Field(oldViewport, "_frame") is null && Field(oldHost, "_pendingFrameClock") is null,

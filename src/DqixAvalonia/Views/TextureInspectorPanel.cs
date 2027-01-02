@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using SkiaSharp;
 
 namespace DqixAvalonia.Views;
 
@@ -292,19 +293,21 @@ public sealed class TextureInspectorPanel : UserControl
 
     private static Bitmap? DecodeBitmap(DqixTextureInspectorTexture texture, DqixTextureInspectorPalette? palette)
     {
-        var path = Path.Combine(Path.GetTempPath(), "dqix-texture-inspector-" + Guid.NewGuid().ToString("N") + ".png");
         try
         {
-#if WINDOWS
-            DqixTextureInspector.ExportPng(texture, palette, path);
-            using var stream = File.OpenRead(path);
+            var pixels = DqixTextureInspectorPixels.DecodedRgbaPixels(texture, palette);
+            using var bitmap = new SKBitmap(texture.Width, texture.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+            for (var y = 0; y < texture.Height; y++)
+            for (var x = 0; x < texture.Width; x++)
+            {
+                var rgba = pixels[y * texture.Width + x];
+                bitmap.SetPixel(x, y, new SKColor((byte)(rgba >> 24), (byte)(rgba >> 16), (byte)(rgba >> 8), (byte)rgba));
+            }
+            using var encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            using var stream = encoded.AsStream();
             return new Bitmap(stream);
-#else
-            return null;
-#endif
         }
         catch { return null; }
-        finally { try { File.Delete(path); } catch { } }
     }
 
     private void Select(DqixTextureInspectorTexture texture)
@@ -313,7 +316,7 @@ public sealed class TextureInspectorPanel : UserControl
         _selectedPalette = PickPalette(_result!, texture);
         _selectedBinding = _result!.Bindings.FirstOrDefault(item => item.State == "Verified" && item.TextureIdentity == texture.Identity);
         _image.Source = _bitmaps.TryGetValue(texture.Identity, out var bitmap) ? bitmap : null;
-        try { _rgbaPixels = DqixTextureInspector.DecodedRgbaPixels(texture, _selectedPalette); }
+        try { _rgbaPixels = DqixTextureInspectorPixels.DecodedRgbaPixels(texture, _selectedPalette); }
         catch { _rgbaPixels = Array.Empty<uint>(); }
         // Zoom and pan are inspector-view state, so changing the selected texture keeps the
         // user's current inspection scale and position instead of silently returning to fit.
@@ -430,7 +433,7 @@ public sealed class TextureInspectorPanel : UserControl
         }
         var rgba = _rgbaPixels[y * _selected.Width + x];
         var r = (byte)(rgba >> 24); var g = (byte)(rgba >> 16); var b = (byte)(rgba >> 8); var a = (byte)rgba;
-        var paletteIndex = DqixTextureInspector.PaletteIndexAt(_selected, x, y);
+        var paletteIndex = DqixTextureInspectorPixels.PaletteIndexAt(_selected, x, y);
         _pixelReadout.Text = $"Pixel {x}, {y} · RGBA {r}, {g}, {b}, {a} · #{r:X2}{g:X2}{b:X2}{a:X2}"
             + (paletteIndex is int index ? $" · Palette index {index}" : "");
     }
@@ -610,7 +613,22 @@ public sealed class TextureInspectorPanel : UserControl
         DqixTextureInspector.ExportPng(_selected, _selectedPalette, path);
         _status.Text = "Saved PNG: " + Path.GetFileName(path);
 #else
-        _status.Text = "PNG texture export is unavailable on this target because the texture decoder is not yet in the shared core.";
+        try
+        {
+            var pixels = DqixTextureInspectorPixels.DecodedRgbaPixels(_selected, _selectedPalette);
+            using var bitmap = new SKBitmap(_selected.Width, _selected.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+            for (var y = 0; y < _selected.Height; y++)
+            for (var x = 0; x < _selected.Width; x++)
+            {
+                var rgba = pixels[y * _selected.Width + x];
+                bitmap.SetPixel(x, y, new SKColor((byte)(rgba >> 24), (byte)(rgba >> 16), (byte)(rgba >> 8), (byte)rgba));
+            }
+            using var encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            using var output = File.Create(path);
+            encoded.SaveTo(output);
+        }
+        catch (Exception error) { _status.Text = "Texture PNG export failed: " + error.GetBaseException().Message; return; }
+        _status.Text = "Saved PNG: " + Path.GetFileName(path);
 #endif
     }
 
@@ -626,7 +644,15 @@ public sealed class TextureInspectorPanel : UserControl
         var exported = DqixTextureInspector.ExportStoredBytes(_selected, stem);
         _status.Text = "Saved stored bytes: " + Path.GetFileName(exported.TexelDataPath) + " and " + Path.GetFileName(exported.ExtraDataPath);
 #else
-        _status.Text = "Stored texture export is unavailable on this target because the texture decoder is not yet in the shared core.";
+        var dataPath = stem + ".texel.bin";
+        var extraPath = stem + ".extra.bin";
+        try
+        {
+            File.WriteAllBytes(dataPath, _selected.NativeData);
+            File.WriteAllBytes(extraPath, _selected.NativeExtra ?? Array.Empty<byte>());
+            _status.Text = "Saved stored bytes: " + Path.GetFileName(dataPath) + " and " + Path.GetFileName(extraPath);
+        }
+        catch (Exception error) { _status.Text = "Stored texture export failed: " + error.GetBaseException().Message; }
 #endif
     }
 

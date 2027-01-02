@@ -15,5 +15,6 @@
     <Compile Include="WglContext.cs" />
     <Compile Include="EglContext.cs" />
     <Compile Include="OpenGLRenderBackend.cs" />
+    <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
 </Project>

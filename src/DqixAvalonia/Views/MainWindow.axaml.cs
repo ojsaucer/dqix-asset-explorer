@@ -36,6 +36,7 @@ public partial class MainWindow : Window
     private string _lastDetailScrollAssetId = "";
     private readonly Dictionary<string, double> _detailScrollOffsets = new(StringComparer.OrdinalIgnoreCase);
     private bool _modelBrowserInitializationStarted;
+    private bool _modelPreviewClosed;
     private bool _mapSceneInitializationStarted;
     private string? _pendingModelContextName;
 #if WINDOWS
@@ -274,6 +275,22 @@ public partial class MainWindow : Window
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(MainWindowViewModel.SelectedAsset)) RestoreDetailScrollForSelection();
+        if (e.PropertyName == nameof(MainWindowViewModel.ShowModelWorkspace))
+        {
+            if (!_vm.ShowModelWorkspace) CloseModelPreview();
+            else if (_modelPreviewClosed)
+            {
+                _modelPreviewClosed = false;
+#if WINDOWS
+                _modelBrowser?.ResumeScheduling();
+#endif
+                if (_monsterWorkflowHost is not null)
+                {
+                    if (_vm.IsMonstersPage) _monsterWorkflowHost.SelectMonsterEntity(_vm.SelectedAsset?.Record.Id);
+                    else if (_vm.IsModelsPage) _monsterWorkflowHost.SelectModelCode(SelectedModelCode());
+                }
+            }
+        }
         if ((e.PropertyName is nameof(MainWindowViewModel.ShowModelWorkspace) or nameof(MainWindowViewModel.IsModelWorkspacePage))
             && _vm.IsModelWorkspacePage)
         {
@@ -649,19 +666,31 @@ public partial class MainWindow : Window
         catch { }
     }
 
-    private void CloseModelPreview()
+    private async void CloseModelPreview()
     {
+        if (_modelPreviewClosed) return;
+#if WINDOWS
+        if (_monsterWorkflowHost is null && _modelBrowser is null) return;
+#else
+        if (_monsterWorkflowHost is null) return;
+#endif
+        _modelPreviewClosed = true;
 #if WINDOWS
         var browser = _modelBrowser;
-        if (browser is null) return;
-        browser.CancelPending();
-        browser.BeginCloseDrain();
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!browser.IsQuiescent && clock.ElapsedMilliseconds < 5000)
-            Thread.Sleep(5);
-        browser.ClearRenderTarget();
-        _monsterWorkflowHost?.ResetForClose();
+        if (_monsterWorkflowHost is not null) _monsterWorkflowHost.ResetForClose();
+        else if (browser is not null)
+        {
+            browser.CancelPending();
+            browser.BeginCloseDrain();
+            browser.ClearRenderTarget();
+        }
         ModelWorkflowContainer.IsVisible = false;
+        if (browser is not null)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (!browser.IsQuiescent && clock.ElapsedMilliseconds < 5000)
+                await Task.Delay(5);
+        }
 #else
         _monsterWorkflowHost?.ResetForClose();
         ModelWorkflowContainer.IsVisible = false;

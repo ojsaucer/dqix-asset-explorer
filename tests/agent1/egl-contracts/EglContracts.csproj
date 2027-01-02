@@ -3,8 +3,5 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\DqixRendering.OpenGL\DqixRendering.OpenGL.csproj" />
     <Compile Include="Program.cs" />
-    <Compile Include="..\..\..\src\DqixRendering.OpenGL\Gl.cs" Link="Gl.cs" />
-    <Compile Include="..\..\..\src\DqixRendering.OpenGL\WglContext.cs" Link="WglContext.cs" />
-    <Compile Include="..\..\..\src\DqixRendering.OpenGL\EglContext.cs" Link="EglContext.cs" />
   </ItemGroup>
 </Project>

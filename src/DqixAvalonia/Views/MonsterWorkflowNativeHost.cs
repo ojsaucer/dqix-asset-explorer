@@ -18,7 +18,7 @@ using DqixAvalonia.Services;
 namespace DqixAvalonia.Views;
 
 /// <summary>Avalonia-only monster preview and animation-resource view.</summary>
-public sealed class MonsterWorkflowNativeHost : UserControl
+public sealed class MonsterWorkflowNativeHost : UserControl, IPreviewCloseLifecycle
 {
     private static readonly object FlowDiagnosticGate = new();
     private readonly DqixSemanticIndex _semanticIndex;
@@ -610,7 +610,10 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     {
         if (_disposed) return;
         CancelPlaybackForSelectionChange();
-        _viewport.ClearFrame();
+        _modelBrowser.CancelPending();
+        _modelBrowser.BeginCloseDrain();
+        _modelBrowser.ClearRenderTarget();
+        _viewport.ResetSceneAndTarget();
         _surfaceHighlightOverlay.Update(null, null, new HashSet<int>());
         _pendingFrameClock = null;
         _pendingFrameContextId = "";
@@ -1782,7 +1785,7 @@ using Avalonia.Threading;
 namespace DqixAvalonia.Views;
 
 /// <summary>Portable native-model preview host for plain net10.0.</summary>
-public sealed class MonsterWorkflowNativeHost : UserControl
+public sealed class MonsterWorkflowNativeHost : UserControl, IPreviewCloseLifecycle
 {
     private readonly TextBlock _status;
     private readonly string _workspace;
@@ -1791,6 +1794,7 @@ public sealed class MonsterWorkflowNativeHost : UserControl
     private readonly DispatcherTimer _playbackTimer;
     private DqixPortableModelPlayback? _playback;
     private int _playbackFrame;
+    private bool _disposed;
 
     public MonsterWorkflowNativeHost(string workspace)
     {
@@ -1894,6 +1898,16 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         _status.Text = (string.IsNullOrWhiteSpace(label) ? "Native model" : label) + " · " + _viewport.Backend + " · " + _viewport.Reason;
     }
 
+    public void ResetForClose()
+    {
+        if (_disposed) return;
+        _playbackTimer.Stop();
+        _playback = null;
+        _playbackFrame = 0;
+        _viewport.ResetSceneAndTarget();
+        _status.Text = "Preview closed. Select a monster or model to load it again.";
+    }
+
     public void ShowRigAndBones(bool visible) { }
     public void ShowTexturesTab(bool visible) { }
     public void SelectMonsterEntity(string? entityId)
@@ -1907,6 +1921,11 @@ public sealed class MonsterWorkflowNativeHost : UserControl
         Select(_index.Entities.Find(entity => string.Equals(entity.ModelCode, modelCode, StringComparison.OrdinalIgnoreCase)));
     }
     public void ShowStatusMessage(string message) => _status.Text = message ?? "";
-    public void DisposeWorkflow() { _playbackTimer.Stop(); _playback = null; }
+    public void DisposeWorkflow()
+    {
+        if (_disposed) return;
+        ResetForClose();
+        _disposed = true;
+    }
 }
 #endif

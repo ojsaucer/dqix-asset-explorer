@@ -78,6 +78,14 @@ public sealed class DqixOpenGlViewportRenderer : IDisposable
         _scene = null;
     }
 
+    /// <summary>Releases uploaded GPU scene, target, and context while keeping the wrapper reusable.</summary>
+    public void Reset()
+    {
+        if (_disposed) return;
+        DisposeBackend();
+        Status = "OpenGL renderer reset; it will initialize on the next frame.";
+    }
+
     public void Dispose()
     {
         if (_disposed) return;

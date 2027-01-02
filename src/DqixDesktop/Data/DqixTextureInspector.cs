@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
@@ -519,66 +520,44 @@ public sealed class DqixTextureInspector
     public static void ExportPng(DqixTextureInspectorTexture texture, DqixTextureInspectorPalette palette, string outputPath)
     {
         if (texture == null || texture.NativeData == null || String.IsNullOrWhiteSpace(outputPath)) throw new ArgumentException("A verified texture and output path are required.");
-        if (palette != null && !texture.Palettes.Any(candidate => String.Equals(candidate.Identity, palette.Identity, StringComparison.Ordinal)))
-            throw new InvalidDataException("Palette is not an exact material-proved palette relationship for this texture member.");
         string full = Path.GetFullPath(outputPath);
-        using (var bitmap = DqixTextureEvidence.Decode(ToNativeTexture(texture), ToNativePalette(palette)))
+        uint[] pixels = DqixTextureInspectorPixels.DecodedRgbaPixels(texture, palette);
+        using (var bitmap = new Bitmap(texture.Width, texture.Height, PixelFormat.Format32bppArgb))
+        {
+            for (int y = 0; y < texture.Height; y++)
+            for (int x = 0; x < texture.Width; x++)
+            {
+                uint rgba = pixels[y * texture.Width + x];
+                bitmap.SetPixel(x, y, System.Drawing.Color.FromArgb((int)(rgba & 255), (int)((rgba >> 24) & 255),
+                    (int)((rgba >> 16) & 255), (int)((rgba >> 8) & 255)));
+            }
             bitmap.Save(full, ImageFormat.Png);
+        }
     }
 
     public static string DecodedRgbaSHA256(DqixTextureInspectorTexture texture, DqixTextureInspectorPalette palette)
     {
-        if (texture == null || texture.NativeData == null) throw new ArgumentException("A verified texture is required.");
-        if (palette != null && !texture.Palettes.Any(candidate => String.Equals(candidate.Identity, palette.Identity, StringComparison.Ordinal)))
-            throw new InvalidDataException("Palette is not an exact material-proved palette relationship for this texture member.");
-        using (var bitmap = DqixTextureEvidence.Decode(ToNativeTexture(texture), ToNativePalette(palette)))
-            return DqixTextureExport.NativeRgbaHash(bitmap);
+        uint[] pixels = DqixTextureInspectorPixels.DecodedRgbaPixels(texture, palette);
+        byte[] rgba = new byte[checked(pixels.Length * 4)];
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            uint pixel = pixels[i];
+            rgba[i * 4] = (byte)(pixel >> 24); rgba[i * 4 + 1] = (byte)(pixel >> 16);
+            rgba[i * 4 + 2] = (byte)(pixel >> 8); rgba[i * 4 + 3] = (byte)pixel;
+        }
+        using (var hash = SHA256.Create()) return BitConverter.ToString(hash.ComputeHash(rgba)).Replace("-", "").ToLowerInvariant();
     }
 
     /// <summary>Returns decoded pixels packed as 0xRRGGBBAA for the verified binding.</summary>
     public static uint[] DecodedRgbaPixels(DqixTextureInspectorTexture texture, DqixTextureInspectorPalette palette)
     {
-        if (texture == null || texture.NativeData == null) throw new ArgumentException("A verified texture is required.");
-        if (palette != null && !texture.Palettes.Any(candidate => String.Equals(candidate.Identity, palette.Identity, StringComparison.Ordinal)))
-            throw new InvalidDataException("Palette is not an exact material-proved palette relationship for this texture member.");
-        using (var bitmap = DqixTextureEvidence.Decode(ToNativeTexture(texture), ToNativePalette(palette)))
-        {
-            var pixels = new uint[checked(bitmap.Width * bitmap.Height)];
-            for (int y = 0; y < bitmap.Height; y++)
-            for (int x = 0; x < bitmap.Width; x++)
-            {
-                var color = bitmap.GetPixel(x, y);
-                pixels[y * bitmap.Width + x] = ((uint)color.R << 24) | ((uint)color.G << 16) | ((uint)color.B << 8) | color.A;
-            }
-            return pixels;
-        }
+        return DqixTextureInspectorPixels.DecodedRgbaPixels(texture, palette);
     }
 
     /// <summary>Returns the stored palette index at a texel, or null for direct-colour formats.</summary>
     public static int? PaletteIndexAt(DqixTextureInspectorTexture texture, int x, int y)
     {
-        if (texture == null || texture.NativeData == null || x < 0 || y < 0 || x >= texture.Width || y >= texture.Height) return null;
-        var native = ToNativeTexture(texture);
-        int pixel = checked(y * native.Width + x);
-        switch (native.Format)
-        {
-            case 1: return (uint)pixel < (uint)native.Data.Length ? native.Data[pixel] & 31 : (int?)null;
-            case 2: return (uint)(pixel / 4) < (uint)native.Data.Length ? (native.Data[pixel / 4] >> ((pixel & 3) * 2)) & 3 : (int?)null;
-            case 3: return (uint)(pixel / 2) < (uint)native.Data.Length ? (native.Data[pixel / 2] >> ((pixel & 1) * 4)) & 15 : (int?)null;
-            case 4: return (uint)pixel < (uint)native.Data.Length ? native.Data[pixel] : (int?)null;
-            case 5:
-                if (native.Extra == null || native.Width % 4 != 0 || native.Height % 4 != 0) return null;
-                int block = (y / 4) * (native.Width / 4) + x / 4;
-                int blockOffset = checked(block * 2), texelOffset = checked(block * 4);
-                if (blockOffset > native.Extra.Length - 2 || texelOffset > native.Data.Length - 4) return null;
-                int bits = 2 * (4 * (y & 3) + (x & 3));
-                int texel = (int)((((uint)native.Data[texelOffset] | (uint)native.Data[texelOffset + 1] << 8
-                    | (uint)native.Data[texelOffset + 2] << 16 | (uint)native.Data[texelOffset + 3] << 24) >> bits) & 3);
-                int extra = native.Extra[blockOffset] | native.Extra[blockOffset + 1] << 8;
-                return (extra & 16383) * 2 + texel;
-            case 6: return (uint)pixel < (uint)native.Data.Length ? native.Data[pixel] & 7 : (int?)null;
-            default: return null;
-        }
+        return DqixTextureInspectorPixels.PaletteIndexAt(texture, x, y);
     }
 
     /// <summary>Reads the original encoded segment at the reported member-relative offset, for byte proofs.</summary>

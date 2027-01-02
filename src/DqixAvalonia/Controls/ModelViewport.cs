@@ -160,6 +160,16 @@ public sealed class ModelViewport : Control
         InvalidateVisual();
     }
 
+    /// <summary>Clears scene and visible frame, and releases the renderer's GPU context and resources.</summary>
+    public void ResetSceneAndTarget()
+    {
+        _nativeModelScene = null;
+        _selectionThumbnail = null;
+        _showSelectionThumbnail = false;
+        _gpuRenderer?.Reset();
+        ClearFrame();
+    }
+
     public void PresentFrame(int width, int height, ReadOnlyMemory<byte> bgraPixels, string backend, string reason)
     {
         if (width <= 0 || height <= 0 || width > 8192 || height > 8192)

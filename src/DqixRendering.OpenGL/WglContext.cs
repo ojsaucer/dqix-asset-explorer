@@ -10,6 +10,19 @@ using System.Runtime.InteropServices;
 
 namespace Dqix.Rendering.OpenGL
 {
+    public enum OpenGlContextKind { Wgl, Egl }
+
+    /// <summary>The platform selection rule used by the production offscreen renderer.</summary>
+    public static class OpenGlContextSelector
+    {
+        public static OpenGlContextKind Select(bool isWindows, bool isLinux)
+        {
+            if (isWindows) return OpenGlContextKind.Wgl;
+            if (isLinux) return OpenGlContextKind.Egl;
+            throw new PlatformNotSupportedException("OpenGL offscreen rendering supports Windows WGL and Linux EGL.");
+        }
+    }
+
     internal interface IGlContext : IDisposable
     {
         void Create();
@@ -23,9 +36,8 @@ namespace Dqix.Rendering.OpenGL
     {
         internal static IGlContext Create(bool isWindows, bool isLinux)
         {
-            if (isWindows) return new WglContext();
-            if (isLinux) return new EglContext();
-            throw new PlatformNotSupportedException("OpenGL offscreen rendering supports Windows WGL and Linux EGL.");
+            return OpenGlContextSelector.Select(isWindows, isLinux) == OpenGlContextKind.Wgl
+                ? (IGlContext)new WglContext() : new EglContext();
         }
     }
 
