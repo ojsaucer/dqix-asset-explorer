@@ -15,7 +15,7 @@ trap { $failure=$_; if($ownTestRoot){Clear-DqixTestRun -Path $ArtifactDirectory 
 # synthetic, so it hands the script an empty table of its own instead of the developer's prepared tree.
 [IO.Directory]::CreateDirectory("$run\workspace\TEXTURE_2D") | Out-Null
 [IO.File]::WriteAllText("$run\workspace\TEXTURE_2D\files.csv", ('"Id","Source","Path","Status","Detail"' + "`r`n"))
-$sourcePath = "$run\source.bin"
+$sourcePath = Join-Path "$run\workspace" 'source.bin'
 [IO.File]::WriteAllText($sourcePath,'synthetic non-text image source')
 $source = 'data\bin\icon.nsarc > tsubo_01.spr'
 $row = [pscustomobject]@{
@@ -42,6 +42,7 @@ function Assert([string]$name,[bool]$condition) {
     if (!$condition) { throw "FAIL: $name" }
     $results.Add([pscustomobject]@{Test=$name;Passed=$true})
 }
+Assert 'Synthetic reviewed source stays inside the supplied workspace' ([IO.Path]::GetFullPath($sourcePath).StartsWith([IO.Path]::GetFullPath("$run\workspace").TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase))
 function Context([string]$name) {
     & "$PSScriptRoot\Set-DqixCandidateContext.ps1" -CandidateDirectory "$run\input" `
         -OutputDirectory "$run\$name" -LanguageEvidencePath "$run\evidence.json" -Workspace "$run\workspace" | Out-Null

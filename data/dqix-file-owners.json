@@ -156,6 +156,7 @@
         "DqixPreparationCache.ps1": "A1",
         "src/DqixDesktop/Preparation/DqixPreparationFiles.cs": "A1",
         "DqixPreparationStages.ps1": "A1",
+        "DqixWorkspaceSourcePaths.ps1": "A3",
         "src/DqixDesktop/Export/DqixPreviewExport.cs": "A3",
         "src/DqixDesktop/Export/DqixMonsterExportPackage.cs": "A3",
         "src/DqixDesktop/Export/DqixPreviewTiming.cs": "A3",
