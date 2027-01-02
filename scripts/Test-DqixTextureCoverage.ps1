@@ -20,10 +20,18 @@ if(!$ArtifactDirectory){$ArtifactDirectory=New-DqixTestRun 'tc' -PathOnly;$ownTe
 if(!$LibraryDirectory){$LibraryDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY')}
 if(!$CandidatePath){$CandidatePath=(Join-Path $PSScriptRoot 'TEXTURE_CONTEXT_FINAL\candidates.csv')}
 if([string]::IsNullOrWhiteSpace($Workspace)){$Workspace=[string]$env:DQIX_PREPARED_WORKSPACE}
-$sourceRoot=$PSScriptRoot
-if(![string]::IsNullOrWhiteSpace($Workspace)){$sourceRoot=[IO.Path]::GetFullPath($Workspace)}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$artifact = [IO.Path]::GetFullPath($ArtifactDirectory)
+trap { $failure=$_; if($ownTestRoot){Clear-DqixTestRun -Path $artifact -Quiet}; throw $failure }
+$script:checks = 0
+function Assert([bool]$condition, [string]$message) {
+    if (-not $condition) { throw "FAILED: $message" }
+    $script:checks++
+}
+Assert (-not [string]::IsNullOrWhiteSpace($artifact)) 'artifact path is initialized before workspace preflight and cleanup trap'
+$sourceRoot=$PSScriptRoot
+if(![string]::IsNullOrWhiteSpace($Workspace)){$sourceRoot=[IO.Path]::GetFullPath($Workspace)}
 # This suite's shared-leaf case reads one real effect model. The export folder id differs per build,
 # so the file is resolved by name under TEXTURE_EFFECTS, then a prepared TEXTURE_EXPORT or DQIX_DATA
 # tree. When no tree holds it the suite skips loudly instead of failing on a missing folder; the
@@ -45,19 +53,12 @@ if (!(Test-Path -LiteralPath $sharedLeafFixture)) {
     Write-Output 'SKIPPED: Test-DqixTextureCoverage.ps1 (missing ev999993200.nsbmd in TEXTURE_EFFECTS).'
     exit 0
 }
-$artifact = [IO.Path]::GetFullPath($ArtifactDirectory)
-trap { $failure=$_; if($ownTestRoot){Clear-DqixTestRun -Path $artifact -Quiet}; throw $failure }
 if (Test-Path -LiteralPath $artifact) { throw "Artifact directory must be fresh: $artifact" }
 $fixture = Join-Path $artifact 'fixture'
 $data = Join-Path $fixture 'UNPACKED\data'
 $library = Join-Path $fixture 'LIBRARY'
 $inventory = Join-Path $fixture 'EXPORT'
 foreach ($dir in @($data,$library,$inventory)) { [IO.Directory]::CreateDirectory($dir) | Out-Null }
-$script:checks = 0
-function Assert([bool]$condition, [string]$message) {
-    if (-not $condition) { throw "FAILED: $message" }
-    $script:checks++
-}
 function Bytes([string]$text) { return ,([Text.Encoding]::ASCII.GetBytes($text)) }
 function Put([string]$name, [byte[]]$bytes) { [IO.File]::WriteAllBytes((Join-Path $data $name), $bytes) }
 function U16([byte[]]$bytes, [int]$offset, [int]$value) { [Buffer]::BlockCopy([BitConverter]::GetBytes([uint16]$value),0,$bytes,$offset,2) }

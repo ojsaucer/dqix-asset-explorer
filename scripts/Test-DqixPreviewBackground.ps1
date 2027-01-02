@@ -4,7 +4,11 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run with Windows PowerShell -STA.'}
 . "$PSScriptRoot\DqixTestOutput.ps1"
+$checks=[Collections.Generic.List[object]]::new()
+$viewer=$null
+$standalone=$null
 $run=New-DqixTestRun 'pb'
+try{
 foreach($name in @('compiler-work','fixture','exports')){[void][IO.Directory]::CreateDirectory("$run\$name")}
 $env:TEMP="$run\compiler-work";$env:TMP=$env:TEMP
 $preparedWorkspace=$Workspace
@@ -13,7 +17,6 @@ if([string]::IsNullOrWhiteSpace($preparedWorkspace) -or !(Test-Path -LiteralPath
     Write-Output ('SKIP Preview background font export: pass -Workspace or set DQIX_PREPARED_WORKSPACE to a prepared workspace containing UNPACKED\data\data\pack_lv5\fi_s7.bin. The four font-mask export cases did not run.')
     return
 }
-$checks=[Collections.Generic.List[object]]::new()
 function Assert([string]$Name,[bool]$Value){$checks.Add([pscustomobject]@{Test=$Name;Passed=$Value});if(!$Value){throw "FAIL: $Name"}}
 function Field($Object,[string]$Name){return $Object.GetType().GetField($Name,[Reflection.BindingFlags]'Instance,NonPublic').GetValue($Object)}
 function PaintCanvas($Canvas){
@@ -73,8 +76,7 @@ $helpers += @('DqixPlayerAnimationSampler.cs','DqixPaletteContexts.cs','DqixAsse
 $helpers += @('DqixAllFilesBrowser.cs','DqixWork.cs')
 $framework=[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
 if (!('DqixPixelCanvas' -as [type])) { & "$PSScriptRoot\CompileAll2.ps1" 6>$null }
-$viewer=$null;$standalone=[DqixPixelCanvas]::new()
-try{
+$standalone=[DqixPixelCanvas]::new()
     $image=MakeImage
     try{$image.Save("$run\fixture\native.png",[Drawing.Imaging.ImageFormat]::Png)}finally{$image.Dispose()}
     $thumbnailImage=MakeThumbnail
@@ -248,4 +250,7 @@ try{
 }catch{
     [ordered]@{Status='failed';Error=$_.Exception.ToString();Checks=$checks.ToArray();Run=$run}|ConvertTo-Json -Depth 8|Set-Content "$run\summary.json" -Encoding UTF8
     throw
-}finally{$standalone.Dispose();if($null -ne $viewer){$viewer.Dispose()};Clear-DqixTestRun -Path $run -Quiet}
+}finally{
+    try{if($null -ne $standalone){$standalone.Dispose()}}
+    finally{try{if($null -ne $viewer){$viewer.Dispose()}}finally{Clear-DqixTestRun -Path $run}}
+}

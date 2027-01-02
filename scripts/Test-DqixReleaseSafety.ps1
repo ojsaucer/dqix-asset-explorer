@@ -36,7 +36,7 @@ $spec=Get-Content -LiteralPath "$PSScriptRoot\..\data\dqix-release-files.json" -
 # The desktop project compiles every root .cs. Each one must ship, or be named here as an analysis
 # helper that only its own Measure-/Test- script runs. The counts are checked on both sides, so a new
 # helper cannot slip out of the bundle unseen.
-$analysisOnly=@('src/DqixDesktop/Analysis/DqixAdditiveCohort.cs','src/DqixDesktop/Analysis/DqixContactSheet.cs','src/DqixDesktop/Analysis/DqixContextRefinement20261012.cs','src/DqixDesktop/Analysis/DqixCoverage.cs','src/DqixDesktop/Analysis/DqixSymbolNativeAudit.cs','src/DqixDesktop/Analysis/DqixTextureGapAnalysis.cs','src/DqixDesktop/Analysis/DqixTextureRoundTrip.cs','src/DqixDesktop/Semantic/DqixSemanticIndexGenerator.cs','src/DqixDesktop/Semantic/DqixSemanticEquipmentItems.cs')
+$analysisOnly=@('src/DqixDesktop/Analysis/DqixAdditiveCohort.cs','src/DqixDesktop/Analysis/DqixContactSheet.cs','src/DqixDesktop/Analysis/DqixContextRefinement20261012.cs','src/DqixDesktop/Analysis/DqixCoverage.cs','src/DqixDesktop/Analysis/DqixSymbolNativeAudit.cs','src/DqixDesktop/Analysis/DqixTextureGapAnalysis.cs','src/DqixDesktop/Analysis/DqixTextureRoundTrip.cs')
 $srcRoot=Join-Path $codeRoot 'src\DqixDesktop'
 $allSrcCs=@(Get-ChildItem -LiteralPath $srcRoot -Recurse -File -Filter '*.cs' | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | ForEach-Object { 'src/DqixDesktop/' + $_.FullName.Substring($srcRoot.Length+1).Replace('\','/') })
 $applicationSources=@('src/DqixDesktop/DqixJsonSerializer.cs','src/DqixDesktop/DqixPackageJson.cs','src/DqixDesktop/DqixRow.cs','src/DqixDesktop/Program.cs','src/DqixDesktop/SystemWebScriptSerialization.cs',
@@ -46,6 +46,8 @@ $applicationSources=@('src/DqixDesktop/DqixJsonSerializer.cs','src/DqixDesktop/D
 $sourceCs=@($allSrcCs | Where-Object { $applicationSources -notcontains $_ })
 $shippedCs=@($spec.Files | Where-Object { $_ -like '*.cs' })
 $testOnly=@($sourceCs | Where-Object { $_ -like '*/Tests/Test-*.cs' })
+$overlap=@($analysisOnly | Where-Object { $_ -in $shippedCs -or $_ -in $testOnly })
+Assert ($overlap.Count -eq 0) ('An analysis-only source is classified in another group: ' + ($overlap -join ', '))
 $unaccounted=@($sourceCs | Where-Object { $shippedCs -notcontains $_ -and $testOnly -notcontains $_ -and $analysisOnly -notcontains $_ })
 Assert ($unaccounted.Count -eq 0) ('A source .cs is neither in dqix-release-files.json nor named as analysis-only: ' + ($unaccounted -join ', '))
 Assert (($shippedCs.Count + $testOnly.Count + $analysisOnly.Count) -eq $sourceCs.Count) ('The release set and its exclusions do not add up: ' + $shippedCs.Count + ' shipped + ' + $testOnly.Count + ' test-only + ' + $analysisOnly.Count + ' analysis-only != ' + $sourceCs.Count + ' source .cs')
