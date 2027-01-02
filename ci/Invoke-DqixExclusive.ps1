@@ -104,6 +104,26 @@ function Test-DqixProcessIsAncestor {
     return $false
 }
 
+function Test-DqixExclusiveHolderProcessLive {
+    param([Parameter(Mandatory = $true)]$Record)
+    $machine = Get-DqixExclusiveRecordField -Record $Record -Field 'machine'
+    $pidText = Get-DqixExclusiveRecordField -Record $Record -Field 'processId'
+    $processId = 0
+    # Unknown/remote ownership is treated as live: this host cannot safely prove it dead.
+    if ([string]::IsNullOrWhiteSpace($machine) -or $machine -ine $env:COMPUTERNAME -or
+        ![int]::TryParse($pidText, [ref]$processId) -or $processId -le 0) { return $true }
+    $process = $null
+    try {
+        $process = [Diagnostics.Process]::GetProcessById($processId)
+        try { return !$process.HasExited } catch { return $true }
+    } catch [ArgumentException] {
+        return $false
+    } catch {
+        return $true
+    } finally {
+        if ($null -ne $process) { $process.Dispose() }
+    }
+}
 function Enter-DqixExclusive {
     [CmdletBinding()]
     param(
@@ -135,12 +155,26 @@ function Enter-DqixExclusive {
     $token = [Guid]::NewGuid().ToString('N')
     $previousRecord = Read-DqixExclusiveRecord -LockPath $lockPath
     $staleReplaced = $false
-    $takeoverAttempts = 0
     while ($true) {
         $stream = $null
         try {
             $share = [IO.FileShare]::Read -bor [IO.FileShare]::Delete
             $stream = New-Object IO.FileStream($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, $share)
+            $currentRecord = Read-DqixExclusiveRecord -LockPath $lockPath
+            if ($stream.Length -gt 0 -and $null -eq $currentRecord) {
+                throw 'Existing exclusive lock metadata is unreadable; refusing to overwrite it.'
+            }
+            if ($null -ne $currentRecord) {
+                $currentToken = Get-DqixExclusiveRecordField -Record $currentRecord -Field 'token'
+                if ([string]::IsNullOrWhiteSpace($currentToken)) {
+                    throw 'Existing exclusive lock has no ownership token; refusing to overwrite it.'
+                }
+                if (Test-DqixExclusiveHolderProcessLive -Record $currentRecord) {
+                    throw ("Existing exclusive lock token '{0}' belongs to a live or unverifiable holder; refusing to overwrite it." -f $currentToken)
+                }
+                $staleReplaced = Test-DqixExclusiveRecordExpired -Record $currentRecord -NowUtc $started -FallbackStaleAfterSeconds $StaleAfterSeconds
+                $previousRecord = $currentRecord
+            }
             try {
                 $meta = [ordered]@{
                     schemaVersion    = 1
@@ -166,11 +200,7 @@ function Enter-DqixExclusive {
                 $stream = $null
                 throw
             }
-            if ($null -ne $previousRecord) {
-                if (Test-DqixExclusiveRecordExpired -Record $previousRecord -NowUtc $started -FallbackStaleAfterSeconds $StaleAfterSeconds) {
-                    $staleReplaced = $true
-                }
-            }
+
             return [pscustomobject]@{
                 Name              = $Name
                 LockPath          = $lockPath
@@ -211,15 +241,7 @@ function Enter-DqixExclusive {
                     }
                 }
             }
-            $expired = Test-DqixExclusiveRecordExpired -Record $record -NowUtc ([DateTime]::UtcNow) -FallbackStaleAfterSeconds $StaleAfterSeconds
-            if ($expired -and $takeoverAttempts -lt 3) {
-                $takeoverAttempts++
-                try {
-                    if (Test-Path -LiteralPath $lockPath -PathType Leaf) { [IO.File]::Delete($lockPath) }
-                    $previousRecord = $record
-                    continue
-                } catch { }
-            }
+
             $elapsed = $watch.Elapsed.TotalSeconds
             if ($TimeoutSeconds -le 0 -or $elapsed -ge $TimeoutSeconds) {
                 $holderName = 'unknown'

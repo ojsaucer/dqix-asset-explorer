@@ -131,12 +131,15 @@ try {
         $readyWait = [Diagnostics.Stopwatch]::StartNew()
         while (!(Test-Path -LiteralPath $foreignReady) -and $readyWait.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 100 }
         Assert (Test-Path -LiteralPath $foreignReady) 'the foreign gate holder started'
+        $foreignRecordBefore = Get-Record (Get-DqixExclusiveLockPath -Directory $foreignDir)
         $foreignReject = ''
         try {
             $foreignLease = Enter-DqixExclusive -Name 'gate' -Operation 'non-descendant caller' -Directory $foreignDir -AcceptEnclosingGateLease -TimeoutSeconds 0
             Exit-DqixExclusive -Lease $foreignLease
         } catch { $foreignReject = $_.Exception.Message }
+        $foreignRecordAfter = Get-Record (Get-DqixExclusiveLockPath -Directory $foreignDir)
         Assert ($foreignReject -match "DQIX exclusive operation 'gate' refused" -and $foreignReject -match "held by operation 'gate' for 'foreign gate lease'") 'a non-descendant caller is still refused by an enclosing-gate request'
+        Assert ($null -ne $foreignRecordBefore -and $null -ne $foreignRecordAfter -and [string]$foreignRecordAfter.token -ceq [string]$foreignRecordBefore.token) 'a live foreign token is refused and left unchanged'
     } finally {
         [IO.File]::WriteAllText($foreignStop, 'stop')
         [void]$foreignProcess.WaitForExit(10000)
@@ -151,23 +154,25 @@ try {
     $lease2 = Enter-DqixExclusive -Name 'rom-prep' -Operation 'after release' -Directory $lockDir -StaleAfterSeconds 1
     Assert (Test-Path -LiteralPath $lockPath -PathType Leaf) 'another operation can take the lock after release'
 
-    # 4. An expired lease is replaced by the next caller; the old holder cannot delete the new lock.
+    # 4. Expiry alone cannot replace a live holder. Preserve the foreign token until it releases.
     Start-Sleep -Milliseconds 1300
-    $lease3 = Enter-DqixExclusive -Name 'benchmark' -Operation 'stale takeover' -Directory $lockDir -StaleAfterSeconds 60
-    $record3 = Get-Record $lockPath
-    Assert ($lease3.StaleReplaced -eq $true -and $null -ne $record3 -and [string]$record3.name -ceq 'benchmark' -and [string]$record3.operation -ceq 'stale takeover') 'a lease older than its bounded age is stale and is replaced'
+    $liveRecord = Get-Record $lockPath
+    $expiredLiveReject = ''
+    try {
+        $lease3 = Enter-DqixExclusive -Name 'benchmark' -Operation 'stale takeover' -Directory $lockDir -StaleAfterSeconds 1 -TimeoutSeconds 0
+        Exit-DqixExclusive -Lease $lease3
+        $lease3 = $null
+    } catch { $expiredLiveReject = $_.Exception.Message }
+    $recordStill = Get-Record $lockPath
+    Assert ($expiredLiveReject -match "DQIX exclusive operation 'benchmark' refused" -and $null -ne $recordStill -and [string]$recordStill.token -ceq [string]$liveRecord.token) 'a live foreign token is refused and left unchanged'
     Exit-DqixExclusive -Lease $lease2
     $lease2 = $null
-    $recordStill = Get-Record $lockPath
-    Assert ($null -ne $recordStill -and [string]$recordStill.name -ceq 'benchmark') 'the old expired holder release does not delete the new lock'
-    Exit-DqixExclusive -Lease $lease3
-    $lease3 = $null
-    Assert (!(Test-Path -LiteralPath $lockPath)) 'releasing the new holder removes the shared lock file'
+    Assert (!(Test-Path -LiteralPath $lockPath)) 'releasing the original holder removes its own lock file'
 
     # 5. A leftover expired lock file with no live handle is also replaced.
     $oldStart = [DateTime]::UtcNow.AddHours(-2)
     $oldMeta = [ordered]@{
-        schemaVersion = 1; kind = 'dqix-exclusive-lock'; name = 'coverage'; owner = 'dead-owner'; processId = 999999;
+        schemaVersion = 1; kind = 'dqix-exclusive-lock'; name = 'coverage'; owner = 'dead-owner'; processId = 2147483000;
         machine = $env:COMPUTERNAME; startTimeUtc = $oldStart.ToString('o'); staleAfterSeconds = 60;
         expiresAtUtc = $oldStart.AddSeconds(60).ToString('o'); operation = 'crashed coverage'; token = 'stale'
     }
