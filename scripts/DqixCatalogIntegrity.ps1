@@ -13,7 +13,8 @@ function Assert-DqixCatalogIntegrity([string]$ManifestDirectory, [string]$Source
         return $p
     }
     function NativePath([string]$Path) {
-        $p = Get-DqixLocalPath $Path
+        if ([IO.Path]::IsPathRooted($Path)) { $p = Get-DqixLocalPath $Path }
+        else { $p = Resolve-DqixSafeRelativePath $SourceRoot $Path 'Native input' }
         if (!(Test-DqixInside $p $SourceRoot)) { throw 'Native input escapes source root.' }
         if (!(Test-Path -LiteralPath $p -PathType Leaf)) { throw "Missing native input: $p" }
         return $p

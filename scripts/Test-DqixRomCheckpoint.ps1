@@ -8,13 +8,19 @@ Add-Type -AssemblyName System.Drawing
 $png=Join-Path $run 'native.png';$bitmap=[Drawing.Bitmap]::new(2,2)
 try{$bitmap.SetPixel(0,0,[Drawing.Color]::Red);$bitmap.Save($png,[Drawing.Imaging.ImageFormat]::Png)}finally{$bitmap.Dispose()}
 $candidate=Join-Path $run 'candidates.csv'
-[pscustomobject]@{ImagePath=$png;Source='synthetic-native';SourcePath=$png;SourceSHA256=(Get-FileHash -LiteralPath $png -Algorithm SHA256).Hash;SourceTexture='synthetic';Palette='embedded';Evidence='synthetic fixture';Kind='sprite-part';Category='UI';Language='English';OriginalId='fixture:1';Layout='row-major'} |
+[pscustomobject]@{ImagePath=$png;Source='synthetic-native';SourcePath='native.png';SourceSHA256=(Get-FileHash -LiteralPath $png -Algorithm SHA256).Hash;SourceTexture='synthetic';Palette='embedded';Evidence='synthetic fixture';Kind='sprite-part';Category='UI';Language='English';OriginalId='fixture:1';Layout='row-major'} |
     Export-Csv -LiteralPath $candidate -NoTypeInformation
 $library=Join-Path $run 'library'
 & "$PSScriptRoot\..\Build-DqixTextureLibrary.ps1" -CandidatePath $candidate -OutputDirectory $library | Out-Null
 $checks=0
 function Assert([bool]$Ok,[string]$Message){if(!$Ok){throw $Message};$script:checks++}
-function Checkpoint {& "$PSScriptRoot\New-DqixRomCheckpoint.ps1" -ManifestDirectory $library -SourceRoot $run -OutputDirectory (Join-Path $run ('checkpoint-'+[guid]::NewGuid().ToString('N'))) -RomSHA256 ('a'*64)}
+function Checkpoint {
+    $foreignWorkingDirectory = Join-Path $env:TEMP ('opencode\dqix-checkpoint-cwd-' + [guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($foreignWorkingDirectory)
+    Push-Location -LiteralPath $foreignWorkingDirectory
+    try { & "$PSScriptRoot\New-DqixRomCheckpoint.ps1" -ManifestDirectory $library -SourceRoot $run -OutputDirectory (Join-Path $run ('checkpoint-'+[guid]::NewGuid().ToString('N'))) -RomSHA256 ('a'*64) }
+    finally { Pop-Location; Remove-Item -LiteralPath $foreignWorkingDirectory -Force -Recurse }
+}
 function Reject([scriptblock]$Action,[string]$Pattern){$message='';try{& $Action|Out-Null}catch{$message=$_.Exception.ToString()};Assert ($message -match $Pattern) "Expected '$Pattern', got '$message'."}
 # Library builder emits review/summary, but checkpoint also requires the candidates receipt.
 Copy-Item -LiteralPath $candidate -Destination (Join-Path $library 'candidates.csv')
